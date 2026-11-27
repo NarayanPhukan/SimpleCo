@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
+import { REAL_ADMIN_PRODUCTS } from "./data/realProducts";
 
 type IconName =
   | "search"
@@ -104,71 +105,67 @@ function Icon({
   );
 }
 
-type Product = {
+export type ProductColor = {
+  name: string;
+  hex: string;
+};
+
+export type Product = {
   id: number | string;
   name: string;
   category: string;
+  categorySlug?: string;
+  subcategory?: string;
+  subcategoryName?: string;
   price: number;
+  originalPrice?: number;
   image: string;
+  images?: string[];
   tag?: string;
+  badge?: string;
+  description?: string;
+  colors?: ProductColor[];
+  sizes?: string[];
+  inStock?: boolean;
+  sku?: string;
 };
-const initialProducts: Product[] = [
-  {
-    id: 1,
-    name: "The Forever Rose Bouquet",
-    category: "Flowers & Bouquets",
-    price: 1890,
-    image: "roses",
-    tag: "BESTSELLER",
-  },
-  {
-    id: 2,
-    name: "The Little Heirloom Bear",
-    category: "Amigurumi",
-    price: 1290,
-    image: "bear",
-    tag: "NEW",
-  },
-  { id: 3, name: "The Sunday Carryall", category: "Bags & Accessories", price: 2490, image: "bag" },
-  {
-    id: 4,
-    name: "A Little Sunshine Tulips",
-    category: "Flowers & Bouquets",
-    price: 1490,
-    image: "tulips",
-    tag: "BESTSELLER",
-  },
-  {
-    id: 5,
-    name: "The Everyday Cardigan",
-    category: "Clothing",
-    price: 4290,
-    image: "cardigan",
-    tag: "NEW",
-  },
-  { id: 6, name: "The Woven Home Basket", category: "Home & Living", price: 1690, image: "basket" },
-];
+
 const categories = [
-  { name: "Flowers & Bouquets", image: "roses", note: "A little love, forever." },
-  { name: "Amigurumi", image: "bear", note: "Small companions. Big hearts." },
-  { name: "Bags & Accessories", image: "bag", note: "For your everyday stories." },
-  { name: "Clothing", image: "cardigan", note: "Comfort, thoughtfully crafted." },
+  { name: "Hair Accessories", image: "blueberry-bliss-crochet-scrunchie-626", note: "Soft stitches for everyday beauty." },
+  { name: "Flowers & Bouquets", image: "scarlet-romance-handmade-crochet-rose-bouquet-417", note: "A little love, forever." },
+  { name: "Clothing & Wearables", image: "sage-serenity-handmade-crochet-scarf-932", note: "Comfort, thoughtfully crafted." },
+  { name: "Jewellery & Keychains", image: "cherry-blossom-handmade-crochet-keychain-985", note: "Little keepsakes to carry close." },
+  { name: "Amigurumi & Plushies", image: "bear", note: "Small companions. Big hearts." },
+  { name: "Bags & Purses", image: "bag", note: "For your everyday stories." },
   { name: "Home & Living", image: "basket", note: "A softer kind of home." },
 ];
+
+const CLOUD_API_BASE = "https://simpleco.onrender.com/api";
+const isLocalhost =
+  typeof window !== "undefined" &&
+  (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1");
+const API_BASE = isLocalhost ? "/api" : (import.meta.env.VITE_API_URL || CLOUD_API_BASE);
+
 const money = (value: number) => `₹${value.toLocaleString("en-IN")}`;
-const img = (name: string) => {
-  if (!name) return "/images/roses.jpg";
-  if (name.startsWith("http://") || name.startsWith("https://") || name.startsWith("/")) return name;
-  return `/images/${name}.jpg`;
-};
+
 type CartItem = { product: Product; quantity: number; color: string };
 type Panel = "bag" | "search" | "account" | "menu" | null;
 
 function App() {
   const [page, setPage] = useState("home");
   const [panel, setPanel] = useState<Panel>(null);
-  const [products, setProducts] = useState<Product[]>(initialProducts);
-  const [activeProduct, setActiveProduct] = useState<Product>(initialProducts[0]);
+  const [products, setProducts] = useState<Product[]>(() => {
+    try {
+      const cached = localStorage.getItem("bgc_cached_catalog");
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch (e) {}
+    return REAL_ADMIN_PRODUCTS;
+  });
+  const [activeProduct, setActiveProduct] = useState<Product>(REAL_ADMIN_PRODUCTS[0]);
+  const [selectedImage, setSelectedImage] = useState<string>("");
   const [category, setCategory] = useState("All pieces");
   const [sort, setSort] = useState("Featured");
   const [filterOpen, setFilterOpen] = useState(false);
@@ -192,27 +189,52 @@ function App() {
   const [checkoutDone, setCheckoutDone] = useState(false);
 
   useEffect(() => {
-    fetch('/api/products')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
+    const fetchCatalog = async () => {
+      try {
+        const res = await fetch(`${API_BASE}/products`);
+        if (!res.ok) return;
+        const data = await res.json();
         if (Array.isArray(data) && data.length > 0) {
           const mapped: Product[] = data.map((p: any) => ({
-            id: p._id || p.id || String(Math.random()),
+            id: p.id || String(p._id),
             name: p.name,
             category: p.categoryName || p.category || "Handcrafted Pieces",
-            price: Number(p.price) || 999,
+            categorySlug: p.category,
+            subcategory: p.subcategory || "",
+            subcategoryName: p.subcategoryName || "",
+            price: Number(p.price) || 0,
+            originalPrice: p.originalPrice ? Number(p.originalPrice) : undefined,
             image: p.image || "roses",
-            tag: p.badge || (p.featured ? "BESTSELLER" : undefined),
+            images: Array.isArray(p.images) && p.images.length > 0 ? p.images : (p.image ? [p.image] : []),
+            tag: p.badge && p.badge !== "Published" ? p.badge : (p.inStock === false ? "SOLD OUT" : undefined),
+            badge: p.badge,
+            description: p.description || "Artisanal crochet piece hand-stitched with premium milk cotton yarn.",
+            colors: p.colors || [],
+            sizes: p.sizes || [],
+            inStock: p.inStock !== false,
+            sku: p.sku || "",
           }));
-          setProducts((prev) => {
-            const existingNames = new Set(prev.map((item) => item.name.toLowerCase()));
-            const extra = mapped.filter((item) => !existingNames.has(item.name.toLowerCase()));
-            return [...prev, ...extra];
-          });
+          setProducts(mapped);
+          try {
+            localStorage.setItem("bgc_cached_catalog", JSON.stringify(mapped));
+          } catch (e) {}
         }
-      })
-      .catch(() => {});
+      } catch (err) {
+        console.warn("[Catalog] API sync error:", err);
+      }
+    };
+    fetchCatalog();
   }, []);
+
+  const img = (name: string) => {
+    if (!name) return "/images/roses.jpg";
+    if (name.startsWith("data:") || name.startsWith("http://") || name.startsWith("https://") || name.startsWith("/")) {
+      return name;
+    }
+    const found = products.find((p) => p.id === name);
+    if (found && found.image) return found.image;
+    return `/images/${name}.jpg`;
+  };
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 24);
@@ -248,8 +270,9 @@ function App() {
   };
   const showProduct = (product: Product) => {
     setActiveProduct(product);
+    setSelectedImage(product.image);
     setQuantity(1);
-    setColor("Natural ivory");
+    setColor(product.colors && product.colors.length > 0 ? product.colors[0].name : "Natural ivory");
     navigate("product");
   };
   const toggleWish = (id: number | string) =>
@@ -277,12 +300,13 @@ function App() {
     .filter(
       (product) =>
         (category === "All pieces" ||
-          (category === "New arrivals" && product.tag === "NEW") ||
-          (category === "Bestsellers" && product.tag === "BESTSELLER") ||
-          product.category === category) &&
+          (category === "New arrivals" && (product.tag === "NEW" || product.tag === "New")) ||
+          (category === "Bestsellers" && (product.tag === "BESTSELLER" || product.badge === "Published" || product.price > 500)) ||
+          product.category.toLowerCase() === category.toLowerCase() ||
+          product.categorySlug?.toLowerCase() === category.toLowerCase()) &&
         (!underBudget || product.price < 2000) &&
         (!query ||
-          `${product.name} ${product.category}`.toLowerCase().includes(query.toLowerCase())),
+          `${product.name} ${product.category} ${product.subcategory || ""} ${product.description || ""}`.toLowerCase().includes(query.toLowerCase())),
     )
     .sort((a, b) =>
       sort === "Price: low to high"
@@ -490,7 +514,7 @@ function App() {
           </div>
           {link("Discover bestsellers", () => shop("Bestsellers"))}
         </div>
-        {productGrid([products[3], products[2], products[5], products[4]])}
+        {productGrid(products.slice(4, 8).length ? products.slice(4, 8) : products.slice(0, 4))}
       </section>
 
       <section className="studio-promo">
@@ -582,7 +606,10 @@ function App() {
         <p>Thoughtfully crafted, never quite the same. Find the piece that feels like you.</p>
       </div>
       <div className="category-tabs">
-        {["All pieces", ...categories.map((c) => c.name)].map((name) => (
+        {[
+          "All pieces",
+          ...Array.from(new Set([...categories.map((c) => c.name), ...products.map((p) => p.category)])),
+        ].map((name) => (
           <button
             className={category === name ? "active" : ""}
             key={name}
@@ -664,48 +691,72 @@ function App() {
         <div className="product-gallery">
           <img
             className="detail-main-image"
-            src={img(activeProduct.image)}
+            src={img(selectedImage || activeProduct.image)}
             alt={activeProduct.name}
           />
           <div className="detail-thumbnails">
-            <img src={img(activeProduct.image)} alt="Product front view" />
-            <div>
-              <Icon name="flower" size={25} />
-              <span>
-                Every stitch,
-                <br />
-                thoughtfully made.
-              </span>
-            </div>
+            {activeProduct.images && activeProduct.images.length > 1 ? (
+              activeProduct.images.slice(0, 2).map((imgUrl, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() => setSelectedImage(imgUrl)}
+                  style={{ border: (selectedImage || activeProduct.image) === imgUrl ? "1px solid #a68a70" : "none", padding: 0, background: "none" }}
+                >
+                  <img src={img(imgUrl)} alt={`${activeProduct.name} view ${i + 1}`} />
+                </button>
+              ))
+            ) : (
+              <>
+                <img src={img(activeProduct.image)} alt="Product front view" />
+                <div>
+                  <Icon name="flower" size={25} />
+                  <span>
+                    Every stitch,
+                    <br />
+                    thoughtfully made.
+                  </span>
+                </div>
+              </>
+            )}
           </div>
         </div>
         <div className="product-info">
-          <span className="eyebrow">{activeProduct.tag || "THE HANDMADE EDIT"}</span>
+          <span className="eyebrow">{activeProduct.tag || activeProduct.badge || "THE HANDMADE EDIT"}</span>
           <h1>{activeProduct.name}</h1>
           <p className="detail-price">
             {money(activeProduct.price)}
+            {activeProduct.originalPrice && activeProduct.originalPrice > activeProduct.price ? (
+              <span style={{ textDecoration: "line-through", color: "#a8a29e", marginLeft: "8px", fontSize: "13px" }}>
+                {money(activeProduct.originalPrice)}
+              </span>
+            ) : null}
             <span>Inclusive of all taxes</span>
           </p>
           <p className="detail-description">
-            A little piece of forever, made just for you. Lovingly crocheted with soft cotton yarn
-            and the kind of attention that makes every detail matter.
+            {activeProduct.description ||
+              "A little piece of forever, made just for you. Lovingly crocheted with soft cotton yarn and the kind of attention that makes every detail matter."}
           </p>
-          <div className="variant-label">
-            Colour <span>— {color}</span>
-          </div>
-          <div className="swatches">
-            {["Natural ivory", "Butter yellow", "Sage green"].map((c, i) => (
-              <button
-                title={c}
-                aria-label={c}
-                aria-pressed={color === c}
-                key={c}
-                className={color === c ? "selected" : ""}
-                style={{ background: ["#e7dfcf", "#ddc783", "#9aa58d"][i] }}
-                onClick={() => setColor(c)}
-              />
-            ))}
-          </div>
+          {activeProduct.colors && activeProduct.colors.length > 0 && (
+            <>
+              <div className="variant-label">
+                Colour <span>— {color}</span>
+              </div>
+              <div className="swatches">
+                {activeProduct.colors.map((c) => (
+                  <button
+                    title={c.name}
+                    aria-label={c.name}
+                    aria-pressed={color === c.name}
+                    key={c.name}
+                    className={color === c.name ? "selected" : ""}
+                    style={{ background: c.hex }}
+                    onClick={() => setColor(c.name)}
+                  />
+                ))}
+              </div>
+            </>
+          )}
           <label className="personalise-label" htmlFor="gift-note">
             Make it personal <span>(optional)</span>
           </label>
@@ -1903,7 +1954,7 @@ function App() {
                 </div>
                 <span className="eyebrow">
                   {query
-                    ? `${products.filter((p) => `${p.name} ${p.category}`.toLowerCase().includes(query.toLowerCase())).length} LITTLE DISCOVERIES`
+                    ? `${products.filter((p) => `${p.name} ${p.category} ${p.subcategory || ""} ${p.description || ""}`.toLowerCase().includes(query.toLowerCase())).length} LITTLE DISCOVERIES`
                     : "A FEW FAVOURITES"}
                 </span>
                 <div className="search-results">
@@ -1911,7 +1962,9 @@ function App() {
                     .filter(
                       (p) =>
                         !query ||
-                        `${p.name} ${p.category}`.toLowerCase().includes(query.toLowerCase()),
+                        `${p.name} ${p.category} ${p.subcategory || ""} ${p.description || ""}`
+                          .toLowerCase()
+                          .includes(query.toLowerCase()),
                     )
                     .map((product) => (
                       <button key={product.id} onClick={() => showProduct(product)}>
