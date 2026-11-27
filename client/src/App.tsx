@@ -1,0 +1,1994 @@
+import { useEffect, useState } from "react";
+import type { ReactNode } from "react";
+
+type IconName =
+  | "search"
+  | "user"
+  | "heart"
+  | "bag"
+  | "arrow"
+  | "close"
+  | "plus"
+  | "minus"
+  | "menu"
+  | "chevron"
+  | "check"
+  | "instagram"
+  | "truck"
+  | "gift"
+  | "flower";
+function Icon({
+  name,
+  size = 20,
+  ...props
+}: {
+  name: IconName;
+  size?: number;
+  className?: string;
+}) {
+  const paths: Record<IconName, ReactNode> = {
+    search: (
+      <>
+        <circle cx="10.8" cy="10.8" r="6.8" />
+        <path d="m16 16 4.5 4.5" />
+      </>
+    ),
+    user: (
+      <>
+        <circle cx="12" cy="7.5" r="3.5" />
+        <path d="M4.5 21v-2a7.5 7.5 0 0 1 15 0v2" />
+      </>
+    ),
+    heart: (
+      <path d="M20.5 5.5a5.2 5.2 0 0 0-7.3 0L12 6.8l-1.2-1.3a5.2 5.2 0 0 0-7.3 7.4L12 21l8.5-8.1a5.2 5.2 0 0 0 0-7.4Z" />
+    ),
+    bag: (
+      <>
+        <path d="M5 7h14l1 14H4L5 7Z" />
+        <path d="M8 8V6a4 4 0 0 1 8 0v2" />
+      </>
+    ),
+    arrow: (
+      <>
+        <path d="M3 12h17M15 7l5 5-5 5" />
+      </>
+    ),
+    close: <path d="m6 6 12 12M6 18 18 6" />,
+    plus: <path d="M12 5v14M5 12h14" />,
+    minus: <path d="M5 12h14" />,
+    menu: <path d="M3 7h18M3 12h18M3 17h18" />,
+    chevron: <path d="m6 9 6 6 6-6" />,
+    check: <path d="m5 12 4 4L19 6" />,
+    instagram: (
+      <>
+        <rect x="3" y="3" width="18" height="18" rx="5" />
+        <circle cx="12" cy="12" r="4" />
+        <path d="M17.5 6.5h.01" />
+      </>
+    ),
+    truck: (
+      <>
+        <path d="M2 5h12v12H2zM14 9h4l4 5v3h-8" />
+        <circle cx="6" cy="18" r="2" />
+        <circle cx="18" cy="18" r="2" />
+      </>
+    ),
+    gift: (
+      <>
+        <path d="M3 8h18v4H3zM5 12v9h14v-9M12 8v13" />
+        <path d="M12 8C3 8 6 0 10 4l2 4Zm0 0c9 0 6-8 2-4l-2 4Z" />
+      </>
+    ),
+    flower: (
+      <>
+        <path d="M12 9c-6-9-12 1-5 4-5 7 5 11 6 3 7 5 12-5 4-6 3-8-8-10-5-1Z" />
+        <circle cx="12" cy="12" r="2" />
+      </>
+    ),
+  };
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.35"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      {...props}
+    >
+      {paths[name]}
+    </svg>
+  );
+}
+
+type Product = {
+  id: number | string;
+  name: string;
+  category: string;
+  price: number;
+  image: string;
+  tag?: string;
+};
+const initialProducts: Product[] = [
+  {
+    id: 1,
+    name: "The Forever Rose Bouquet",
+    category: "Flowers & Bouquets",
+    price: 1890,
+    image: "roses",
+    tag: "BESTSELLER",
+  },
+  {
+    id: 2,
+    name: "The Little Heirloom Bear",
+    category: "Amigurumi",
+    price: 1290,
+    image: "bear",
+    tag: "NEW",
+  },
+  { id: 3, name: "The Sunday Carryall", category: "Bags & Accessories", price: 2490, image: "bag" },
+  {
+    id: 4,
+    name: "A Little Sunshine Tulips",
+    category: "Flowers & Bouquets",
+    price: 1490,
+    image: "tulips",
+    tag: "BESTSELLER",
+  },
+  {
+    id: 5,
+    name: "The Everyday Cardigan",
+    category: "Clothing",
+    price: 4290,
+    image: "cardigan",
+    tag: "NEW",
+  },
+  { id: 6, name: "The Woven Home Basket", category: "Home & Living", price: 1690, image: "basket" },
+];
+const categories = [
+  { name: "Flowers & Bouquets", image: "roses", note: "A little love, forever." },
+  { name: "Amigurumi", image: "bear", note: "Small companions. Big hearts." },
+  { name: "Bags & Accessories", image: "bag", note: "For your everyday stories." },
+  { name: "Clothing", image: "cardigan", note: "Comfort, thoughtfully crafted." },
+  { name: "Home & Living", image: "basket", note: "A softer kind of home." },
+];
+const money = (value: number) => `₹${value.toLocaleString("en-IN")}`;
+const img = (name: string) => {
+  if (!name) return "/images/roses.jpg";
+  if (name.startsWith("http://") || name.startsWith("https://") || name.startsWith("/")) return name;
+  return `/images/${name}.jpg`;
+};
+type CartItem = { product: Product; quantity: number; color: string };
+type Panel = "bag" | "search" | "account" | "menu" | null;
+
+function App() {
+  const [page, setPage] = useState("home");
+  const [panel, setPanel] = useState<Panel>(null);
+  const [products, setProducts] = useState<Product[]>(initialProducts);
+  const [activeProduct, setActiveProduct] = useState<Product>(initialProducts[0]);
+  const [category, setCategory] = useState("All pieces");
+  const [sort, setSort] = useState("Featured");
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [underBudget, setUnderBudget] = useState(false);
+  const [wishlist, setWishlist] = useState<(number | string)[]>([]);
+  const [cart, setCart] = useState<CartItem[]>([]);
+  const [quantity, setQuantity] = useState(1);
+  const [color, setColor] = useState("Natural ivory");
+  const [query, setQuery] = useState("");
+  const [toast, setToast] = useState("");
+  const [scrolled, setScrolled] = useState(false);
+  const [loginMode, setLoginMode] = useState("login");
+  const [customer, setCustomer] = useState("");
+  const [accountTab, setAccountTab] = useState("Overview");
+  const [studioFlowers, setStudioFlowers] = useState("Roses");
+  const [studioPalette, setStudioPalette] = useState("Ivory & sage");
+  const [studioSize, setStudioSize] = useState("Classic · 5 stems");
+  const [policy, setPolicy] = useState("Shipping & delivery");
+  const [tracking, setTracking] = useState(false);
+  const [addressSaved, setAddressSaved] = useState(false);
+  const [checkoutDone, setCheckoutDone] = useState(false);
+
+  useEffect(() => {
+    fetch('/api/products')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (Array.isArray(data) && data.length > 0) {
+          const mapped: Product[] = data.map((p: any) => ({
+            id: p._id || p.id || String(Math.random()),
+            name: p.name,
+            category: p.categoryName || p.category || "Handcrafted Pieces",
+            price: Number(p.price) || 999,
+            image: p.image || "roses",
+            tag: p.badge || (p.featured ? "BESTSELLER" : undefined),
+          }));
+          setProducts((prev) => {
+            const existingNames = new Set(prev.map((item) => item.name.toLowerCase()));
+            const extra = mapped.filter((item) => !existingNames.has(item.name.toLowerCase()));
+            return [...prev, ...extra];
+          });
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 24);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(""), 3400);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+  useEffect(() => {
+    document.body.style.overflow = panel ? "hidden" : "";
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setPanel(null);
+    };
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.body.style.overflow = "";
+      document.removeEventListener("keydown", escape);
+    };
+  }, [panel]);
+
+  const navigate = (next: string) => {
+    setPage(next);
+    setPanel(null);
+    window.scrollTo({ top: 0, behavior: "instant" });
+  };
+  const shop = (next = "All pieces") => {
+    setCategory(next);
+    setQuery("");
+    navigate("shop");
+  };
+  const showProduct = (product: Product) => {
+    setActiveProduct(product);
+    setQuantity(1);
+    setColor("Natural ivory");
+    navigate("product");
+  };
+  const toggleWish = (id: number | string) =>
+    setWishlist((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
+  const addToBag = (product: Product, count = 1, variant = "Natural ivory") => {
+    setCart((prev) => {
+      const exists = prev.find((item) => item.product.id === product.id && item.color === variant);
+      return exists
+        ? prev.map((item) =>
+            item === exists ? { ...item, quantity: item.quantity + count } : item,
+          )
+        : [...prev, { product, quantity: count, color: variant }];
+    });
+    setToast(`${product.name} added to your bag`);
+  };
+  const changeQuantity = (index: number, delta: number) =>
+    setCart((prev) =>
+      prev
+        .map((item, i) => (i === index ? { ...item, quantity: item.quantity + delta } : item))
+        .filter((item) => item.quantity > 0),
+    );
+  const itemCount = cart.reduce((sum, item) => sum + item.quantity, 0);
+  const total = cart.reduce((sum, item) => sum + item.product.price * item.quantity, 0);
+  const filtered = products
+    .filter(
+      (product) =>
+        (category === "All pieces" ||
+          (category === "New arrivals" && product.tag === "NEW") ||
+          (category === "Bestsellers" && product.tag === "BESTSELLER") ||
+          product.category === category) &&
+        (!underBudget || product.price < 2000) &&
+        (!query ||
+          `${product.name} ${product.category}`.toLowerCase().includes(query.toLowerCase())),
+    )
+    .sort((a, b) =>
+      sort === "Price: low to high"
+        ? a.price - b.price
+        : sort === "Price: high to low"
+          ? b.price - a.price
+          : typeof a.id === "number" && typeof b.id === "number"
+            ? a.id - b.id
+            : String(a.id).localeCompare(String(b.id)),
+    );
+  const link = (text: string, action: () => void, cls = "") => (
+    <button className={`text-link ${cls}`} onClick={action}>
+      {text}
+      <Icon name="arrow" size={17} />
+    </button>
+  );
+
+  function ProductCard({ product }: { product: Product }) {
+    return (
+      <article className="product-card">
+        <div className="product-image-wrap">
+          <button
+            className="product-picture"
+            onClick={() => showProduct(product)}
+            aria-label={`View ${product.name}`}
+          >
+            <img src={img(product.image)} alt={product.name} loading="lazy" />
+          </button>
+          {product.tag && <span className="product-tag">{product.tag}</span>}
+          <button
+            className={`wish-button ${wishlist.includes(product.id) ? "is-saved" : ""}`}
+            onClick={() => toggleWish(product.id)}
+            aria-label={`${wishlist.includes(product.id) ? "Remove from" : "Add to"} wishlist`}
+          >
+            <Icon name="heart" size={19} />
+          </button>
+          <button className="quick-add" onClick={() => addToBag(product)}>
+            Quick add
+            <Icon name="plus" size={16} />
+          </button>
+        </div>
+        <div className="product-meta">
+          <button onClick={() => showProduct(product)}>{product.name}</button>
+          <span>{money(product.price)}</span>
+        </div>
+        <p className="product-subtitle">{product.category}</p>
+      </article>
+    );
+  }
+  const productGrid = (items: Product[]) => (
+    <div className="product-grid">
+      {items.map((product) => (
+        <ProductCard key={product.id} product={product} />
+      ))}
+    </div>
+  );
+
+  function Newsletter() {
+    return (
+      <section className="newsletter">
+        <div>
+          <span className="eyebrow">LET GOOD THINGS FIND YOU</span>
+          <h2>A little something, just for you.</h2>
+          <p>New collections, studio stories, and thoughtful things. Occasionally.</p>
+        </div>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            setToast("You’re on the list. Welcome to our world.");
+            event.currentTarget.reset();
+          }}
+        >
+          <label className="sr-only" htmlFor="newsletter-email">
+            Email address
+          </label>
+          <input id="newsletter-email" type="email" placeholder="Your email address" required />
+          <button aria-label="Subscribe to our newsletter">
+            <Icon name="arrow" />
+          </button>
+        </form>
+      </section>
+    );
+  }
+
+  const home = (
+    <>
+      <section className="hero">
+        <div className="hero-copy">
+          <span className="eyebrow">
+            <span className="short-line" /> THE ART OF SLOW LIVING
+          </span>
+          <h1>
+            Handcrafted.
+            <br />
+            Timeless. <em>Yours.</em>
+          </h1>
+          <p>
+            Thoughtfully made by hand.
+            <br />
+            For the moments, and the people, that matter.
+          </p>
+          <button className="button button-dark" onClick={() => shop()}>
+            Shop the collection
+            <Icon name="arrow" size={18} />
+          </button>
+          <div className="hero-footnote">
+            <Icon name="flower" size={17} /> Made slowly. Loved for a lifetime.
+          </div>
+        </div>
+        <div className="hero-image">
+          <img
+            src="/images/bouquet-editorial.png"
+            alt="Handcrafted ivory and butter-yellow crochet bouquet on sunlit linen"
+            fetchPriority="high"
+          />
+          <div className="image-caption">
+            <span>THE FOREVER COLLECTION</span>
+            <button onClick={() => showProduct(products[0])}>
+              Flowers that never fade
+              <Icon name="arrow" size={18} />
+            </button>
+          </div>
+          <div className="hero-image-number">01 — 03</div>
+        </div>
+      </section>
+      <div className="values-strip">
+        <span>
+          <Icon name="flower" size={17} /> Thoughtfully handmade
+        </span>
+        <span>
+          <Icon name="gift" size={18} /> Made for meaningful gifting
+        </span>
+        <span>
+          <Icon name="truck" size={20} /> Delivered with love, across India
+        </span>
+      </div>
+
+      <section className="section collections-section" id="collections">
+        <div className="section-heading">
+          <div>
+            <span className="eyebrow">LITTLE THINGS. LASTING JOY.</span>
+            <h2>A world of handmade.</h2>
+          </div>
+          {link("Explore all collections", () => shop())}
+        </div>
+        <div className="collection-grid">
+          {categories.map((item, i) => (
+            <button className="collection-card" key={item.name} onClick={() => shop(item.name)}>
+              <div className="collection-image">
+                <img src={img(item.image)} alt={item.name} loading="lazy" />
+                <span className="collection-number">0{i + 1}</span>
+              </div>
+              <div className="collection-title">
+                <h3>{item.name}</h3>
+                <Icon name="arrow" size={18} />
+              </div>
+              <p>{item.note}</p>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <section className="section featured-section">
+        <div className="section-heading">
+          <div>
+            <span className="eyebrow">FROM OUR HANDS TO YOURS</span>
+            <h2>Pieces to fall in love with.</h2>
+          </div>
+          {link("Shop all pieces", () => shop())}
+        </div>
+        {productGrid(products.slice(0, 4))}
+        <div className="center-link mobile-only">{link("Shop all pieces", () => shop())}</div>
+      </section>
+
+      <section className="brand-story">
+        <div className="story-image">
+          <img
+            src="/images/craft-editorial.png"
+            alt="An artisan carefully crocheting an ivory flower in a sunlit studio"
+            loading="lazy"
+          />
+          <span className="photo-note">A little patience. A lot of heart.</span>
+        </div>
+        <div className="story-copy">
+          <span className="eyebrow">NOT MASS-MADE. MEANINGFULLY MADE.</span>
+          <h2>
+            Made by Hand.
+            <br />
+            <em>Made to Last.</em>
+          </h2>
+          <p>
+            Every loop holds a little patience, every piece a little soul. We create thoughtful,
+            one-of-a-kind keepsakes to be loved today, tomorrow, and for years to come.
+          </p>
+          {link("The story behind the stitches", () => navigate("about"))}
+          <span className="signature">With love, BabyyGurll</span>
+        </div>
+      </section>
+
+      <section className="section bestsellers-section">
+        <div className="section-heading">
+          <div>
+            <span className="eyebrow">YOUR FOREVER FAVOURITES</span>
+            <h2>Loved, for a reason.</h2>
+          </div>
+          {link("Discover bestsellers", () => shop("Bestsellers"))}
+        </div>
+        {productGrid([products[3], products[2], products[5], products[4]])}
+      </section>
+
+      <section className="studio-promo">
+        <div className="studio-promo-copy">
+          <span className="eyebrow">A BOUQUET AS UNIQUE AS YOUR STORY</span>
+          <h2>
+            Your flowers.
+            <br />
+            Your colours.
+            <br />
+            <em>Your kind of forever.</em>
+          </h2>
+          <p>
+            Choose the blooms, find your palette, and let us handcraft something that could only be
+            yours.
+          </p>
+          <button className="button button-dark" onClick={() => navigate("bouquet")}>
+            Enter the bouquet studio
+            <Icon name="arrow" size={18} />
+          </button>
+          <span className="small-note">Thoughtfully personalised. Beautifully handmade.</span>
+        </div>
+        <div className="studio-promo-image">
+          <img
+            src="/images/bouquet-editorial.png"
+            alt="Custom forever bouquet with ivory roses and golden tulips"
+            loading="lazy"
+          />
+          <span className="studio-seal">
+            THE BOUQUET
+            <br />
+            <em>Studio</em>
+            <span>MADE JUST FOR YOU</span>
+          </span>
+        </div>
+      </section>
+
+      <section className="section journal-section">
+        <div className="section-heading">
+          <div>
+            <span className="eyebrow">THE EVERYDAY, A LITTLE SOFTER</span>
+            <h2>A glimpse into our world.</h2>
+          </div>
+          <a
+            className="text-link"
+            href="https://www.instagram.com/"
+            target="_blank"
+            rel="noreferrer"
+          >
+            <Icon name="instagram" size={17} />
+            @babyygurll.crochet
+            <Icon name="arrow" size={17} />
+          </a>
+        </div>
+        <div className="journal-grid">
+          <img
+            src="/images/craft-editorial.png"
+            alt="A quiet moment in our crochet studio"
+            loading="lazy"
+          />
+          <img src={img("bag")} alt="A handmade carryall for slow Sundays" loading="lazy" />
+          <img
+            src="/images/bouquet-editorial.png"
+            alt="Forever flowers in the afternoon light"
+            loading="lazy"
+          />
+          <img
+            src={img("cardigan")}
+            alt="The intricate texture of our handmade knitwear"
+            loading="lazy"
+          />
+        </div>
+        <p className="journal-caption">Small moments. Beautiful things. A life made by hand.</p>
+      </section>
+      <Newsletter />
+    </>
+  );
+
+  const shopPage = (
+    <main className="section catalog-page">
+      <div className="breadcrumb">
+        <button onClick={() => navigate("home")}>Home</button>
+        <span>/</span>
+        <span>The collection</span>
+      </div>
+      <div className="page-intro">
+        <span className="eyebrow">CONSIDERED PIECES. EVERYDAY JOY.</span>
+        <h1>{category === "All pieces" ? "The handmade edit." : category}</h1>
+        <p>Thoughtfully crafted, never quite the same. Find the piece that feels like you.</p>
+      </div>
+      <div className="category-tabs">
+        {["All pieces", ...categories.map((c) => c.name)].map((name) => (
+          <button
+            className={category === name ? "active" : ""}
+            key={name}
+            onClick={() => setCategory(name)}
+          >
+            {name}
+          </button>
+        ))}
+      </div>
+      <div className="catalog-toolbar">
+        <span>{filtered.length} considered pieces</span>
+        <div>
+          <button onClick={() => setFilterOpen(!filterOpen)}>
+            Filter{underBudget ? " (1)" : ""}
+            <Icon name="plus" size={15} />
+          </button>
+          <label>
+            <span className="sr-only">Sort products</span>
+            <select value={sort} onChange={(event) => setSort(event.target.value)}>
+              <option>Featured</option>
+              <option>Price: low to high</option>
+              <option>Price: high to low</option>
+            </select>
+          </label>
+        </div>
+      </div>
+      {filterOpen && (
+        <div className="filter-bar">
+          <label>
+            <input
+              type="checkbox"
+              checked={underBudget}
+              onChange={(event) => setUnderBudget(event.target.checked)}
+            />{" "}
+            Under ₹2,000
+          </label>
+          <button
+            className="text-link"
+            onClick={() => {
+              setUnderBudget(false);
+              setCategory("All pieces");
+            }}
+          >
+            Clear filters
+          </button>
+        </div>
+      )}
+      {filtered.length ? (
+        productGrid(filtered)
+      ) : (
+        <div className="empty-state">
+          <h2>No pieces found.</h2>
+          <p>Try a different category or clear your filters.</p>
+          <button
+            className="button button-outline"
+            onClick={() => {
+              setUnderBudget(false);
+              setCategory("All pieces");
+              setQuery("");
+            }}
+          >
+            View all pieces
+          </button>
+        </div>
+      )}
+    </main>
+  );
+
+  const productPage = (
+    <main className="section product-page">
+      <div className="breadcrumb">
+        <button onClick={() => navigate("home")}>Home</button>
+        <span>/</span>
+        <button onClick={() => shop(activeProduct.category)}>{activeProduct.category}</button>
+        <span>/</span>
+        <span>{activeProduct.name}</span>
+      </div>
+      <div className="product-detail">
+        <div className="product-gallery">
+          <img
+            className="detail-main-image"
+            src={img(activeProduct.image)}
+            alt={activeProduct.name}
+          />
+          <div className="detail-thumbnails">
+            <img src={img(activeProduct.image)} alt="Product front view" />
+            <div>
+              <Icon name="flower" size={25} />
+              <span>
+                Every stitch,
+                <br />
+                thoughtfully made.
+              </span>
+            </div>
+          </div>
+        </div>
+        <div className="product-info">
+          <span className="eyebrow">{activeProduct.tag || "THE HANDMADE EDIT"}</span>
+          <h1>{activeProduct.name}</h1>
+          <p className="detail-price">
+            {money(activeProduct.price)}
+            <span>Inclusive of all taxes</span>
+          </p>
+          <p className="detail-description">
+            A little piece of forever, made just for you. Lovingly crocheted with soft cotton yarn
+            and the kind of attention that makes every detail matter.
+          </p>
+          <div className="variant-label">
+            Colour <span>— {color}</span>
+          </div>
+          <div className="swatches">
+            {["Natural ivory", "Butter yellow", "Sage green"].map((c, i) => (
+              <button
+                title={c}
+                aria-label={c}
+                aria-pressed={color === c}
+                key={c}
+                className={color === c ? "selected" : ""}
+                style={{ background: ["#e7dfcf", "#ddc783", "#9aa58d"][i] }}
+                onClick={() => setColor(c)}
+              />
+            ))}
+          </div>
+          <label className="personalise-label" htmlFor="gift-note">
+            Make it personal <span>(optional)</span>
+          </label>
+          <input
+            className="field"
+            id="gift-note"
+            placeholder="A little note for someone special…"
+            maxLength={160}
+          />
+          <div className="add-to-bag-row">
+            <div className="quantity">
+              <button
+                aria-label="Decrease quantity"
+                onClick={() => setQuantity(Math.max(1, quantity - 1))}
+              >
+                <Icon name="minus" size={15} />
+              </button>
+              <span>{quantity}</span>
+              <button aria-label="Increase quantity" onClick={() => setQuantity(quantity + 1)}>
+                <Icon name="plus" size={15} />
+              </button>
+            </div>
+            <button
+              className="button button-dark"
+              onClick={() => {
+                addToBag(activeProduct, quantity, color);
+                setPanel("bag");
+              }}
+            >
+              Add to bag — {money(activeProduct.price * quantity)}
+              <Icon name="bag" size={18} />
+            </button>
+            <button
+              className={`detail-wish ${wishlist.includes(activeProduct.id) ? "is-saved" : ""}`}
+              aria-label="Save to wishlist"
+              onClick={() => toggleWish(activeProduct.id)}
+            >
+              <Icon name="heart" />
+            </button>
+          </div>
+          <p className="delivery-note">
+            <Icon name="truck" size={19} /> Made to order. Ships in 5–7 working days.
+          </p>
+          {[
+            [
+              "The little details",
+              "Each piece is handcrafted individually. Small variations in shape and stitch are part of its unique character. Beautifully wrapped and ready for gifting.",
+            ],
+            [
+              "Materials & care",
+              "Made from premium soft cotton yarn. Gently spot clean with a damp cloth and mild soap. Air dry flat, away from direct sunlight.",
+            ],
+            [
+              "Delivery & returns",
+              "Complimentary delivery on orders over ₹2,500 across India. Made-to-order pieces ship in 5–7 working days. Contact us within 48 hours of delivery if your piece arrives damaged.",
+            ],
+          ].map(([title, text]) => (
+            <details key={title}>
+              <summary>
+                {title}
+                <Icon name="plus" size={16} />
+              </summary>
+              <p>{text}</p>
+            </details>
+          ))}
+        </div>
+      </div>
+      <div className="section-heading related-heading">
+        <div>
+          <span className="eyebrow">BETTER TOGETHER</span>
+          <h2>A few more forever things.</h2>
+        </div>
+      </div>
+      {productGrid(products.filter((p) => p.id !== activeProduct.id).slice(0, 4))}
+    </main>
+  );
+
+  function BagContents({ full = false }: { full?: boolean }) {
+    return cart.length ? (
+      <>
+        <div className="bag-items">
+          {cart.map((item, index) => (
+            <div className="bag-item" key={`${item.product.id}-${item.color}`}>
+              <button onClick={() => showProduct(item.product)}>
+                <img src={img(item.product.image)} alt={item.product.name} />
+              </button>
+              <div>
+                <button className="bag-product-name" onClick={() => showProduct(item.product)}>
+                  {item.product.name}
+                </button>
+                <p>{item.color}</p>
+                <span>{money(item.product.price)}</span>
+                <div className="bag-quantity-row">
+                  <div className="quantity">
+                    <button
+                      aria-label="Decrease quantity"
+                      onClick={() => changeQuantity(index, -1)}
+                    >
+                      <Icon name="minus" size={13} />
+                    </button>
+                    <span>{item.quantity}</span>
+                    <button aria-label="Increase quantity" onClick={() => changeQuantity(index, 1)}>
+                      <Icon name="plus" size={13} />
+                    </button>
+                  </div>
+                  <button
+                    className="remove-link"
+                    onClick={() => setCart((prev) => prev.filter((_, i) => i !== index))}
+                  >
+                    Remove
+                  </button>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="bag-summary">
+          <div>
+            <span>Subtotal</span>
+            <span>{money(total)}</span>
+          </div>
+          <p>
+            {total >= 2500
+              ? "Your order qualifies for complimentary delivery."
+              : `You’re ${money(2500 - total)} away from complimentary delivery.`}
+          </p>
+          <button
+            className="button button-dark"
+            onClick={() => {
+              setCheckoutDone(false);
+              navigate("checkout");
+            }}
+          >
+            Continue to checkout
+            <Icon name="arrow" size={17} />
+          </button>
+          {!full && (
+            <button className="continue-shopping" onClick={() => navigate("cart")}>
+              View shopping bag
+            </button>
+          )}
+          <span className="small-note">A little joy, beautifully wrapped.</span>
+        </div>
+      </>
+    ) : (
+      <div className="empty-state">
+        <Icon name="bag" size={38} />
+        <h2>A little room for joy.</h2>
+        <p>Your bag is waiting for something special.</p>
+        <button className="button button-dark" onClick={() => shop()}>
+          Explore the collection
+          <Icon name="arrow" size={17} />
+        </button>
+      </div>
+    );
+  }
+
+  const accountForm = (
+    <form
+      className="stack-form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const data = new FormData(event.currentTarget);
+        setCustomer(String(data.get("name") || String(data.get("email")).split("@")[0]));
+        navigate("account");
+        setToast("Welcome to your preview account. No data is stored.");
+      }}
+    >
+      <span className="eyebrow">YOUR OWN LITTLE CORNER</span>
+      <h2>{loginMode === "register" ? "Join our world." : "Welcome back."}</h2>
+      <p>
+        {loginMode === "register"
+          ? "Save the pieces you love and make yourself at home."
+          : "A world of thoughtful things awaits."}
+      </p>
+      {loginMode === "register" && (
+        <label>
+          Your name
+          <input name="name" autoComplete="name" required />
+        </label>
+      )}
+      <label>
+        Email address
+        <input type="email" name="email" autoComplete="email" required />
+      </label>
+      <label>
+        Password
+        <input
+          type="password"
+          name="password"
+          minLength={6}
+          autoComplete={loginMode === "register" ? "new-password" : "current-password"}
+          required
+        />
+      </label>
+      <button className="button button-dark">
+        {loginMode === "register" ? "Create preview account" : "Sign in to preview"}
+        <Icon name="arrow" size={17} />
+      </button>
+      <span className="small-note">
+        Design preview only. No account is created or authenticated.
+      </span>
+      <button
+        type="button"
+        className="switch-login"
+        onClick={() => setLoginMode(loginMode === "login" ? "register" : "login")}
+      >
+        {loginMode === "login"
+          ? "New here? Create an account"
+          : "Already part of our world? Sign in"}
+      </button>
+    </form>
+  );
+
+  const studioPage = (
+    <main className="studio-page">
+      <div className="studio-heading">
+        <span className="eyebrow">SOMETHING ONLY YOU COULD DREAM UP</span>
+        <h1>{page === "bouquet" ? "The Bouquet Studio." : "The Commission Studio."}</h1>
+        <p>
+          {page === "bouquet"
+            ? "Pick your blooms. Find your colours. Make it yours, forever."
+            : "Your imagination, our hands. Let’s make something meaningful."}
+        </p>
+      </div>
+      <div className="studio-layout">
+        <div className="studio-preview">
+          <img
+            src={
+              page === "bouquet" ? "/images/bouquet-editorial.png" : "/images/craft-editorial.png"
+            }
+            alt={
+              page === "bouquet"
+                ? "Inspiration for your bespoke crochet bouquet"
+                : "Your bespoke piece begins in our atelier"
+            }
+          />
+          <span>Every creation begins with a little inspiration.</span>
+        </div>
+        {page === "bouquet" ? (
+          <div className="studio-controls">
+            <span className="eyebrow">YOUR FOREVER FLOWERS</span>
+            <h2>A little more you.</h2>
+            <p>Handcrafted to order, in the colours you love.</p>
+            <fieldset>
+              <legend>
+                01 <span>Choose your blooms</span>
+              </legend>
+              <div className="choice-buttons">
+                {["Roses", "Tulips", "A little of both"].map((option) => (
+                  <button
+                    className={studioFlowers === option ? "selected" : ""}
+                    key={option}
+                    onClick={() => setStudioFlowers(option)}
+                  >
+                    {option}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend>
+                02 <span>Find your palette</span>
+              </legend>
+              <div className="choice-buttons">
+                {["Ivory & sage", "Butter & cream", "Earthy neutrals"].map((option) => (
+                  <button
+                    className={studioPalette === option ? "selected" : ""}
+                    key={option}
+                    onClick={() => setStudioPalette(option)}
+                  >
+                    {option}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend>
+                03 <span>Make room for love</span>
+              </legend>
+              <select
+                className="field"
+                value={studioSize}
+                onChange={(event) => setStudioSize(event.target.value)}
+              >
+                <option>Petite · 3 stems</option>
+                <option>Classic · 5 stems</option>
+                <option>Abundant · 9 stems</option>
+              </select>
+            </fieldset>
+            <label className="studio-note">
+              A note for our maker
+              <textarea
+                className="field"
+                placeholder="Tell us who it’s for, or what you’re dreaming of…"
+              />
+            </label>
+            <div className="studio-total">
+              <span>Made just for you</span>
+              <strong>
+                {money(
+                  studioSize.startsWith("Petite")
+                    ? 1490
+                    : studioSize.startsWith("Classic")
+                      ? 2290
+                      : 3490,
+                )}
+              </strong>
+            </div>
+            <button
+              className="button button-dark"
+              onClick={() =>
+                addToBag(
+                  {
+                    id: 100,
+                    name: `Your ${studioFlowers} Bouquet`,
+                    category: "Custom creation",
+                    price: studioSize.startsWith("Petite")
+                      ? 1490
+                      : studioSize.startsWith("Classic")
+                        ? 2290
+                        : 3490,
+                    image: "roses",
+                  },
+                  1,
+                  `${studioPalette} · ${studioSize}`,
+                )
+              }
+            >
+              Add your creation to bag
+              <Icon name="arrow" size={17} />
+            </button>
+            <span className="small-note">
+              Preview selections only. Each real piece would be made to order.
+            </span>
+          </div>
+        ) : (
+          <form
+            className="stack-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              setToast("Your commission preview is ready. Enquiries are not sent in this demo.");
+            }}
+          >
+            <h2>Let’s bring it to life.</h2>
+            <label>
+              Your name
+              <input required />
+            </label>
+            <label>
+              Email address
+              <input type="email" required />
+            </label>
+            <label>
+              What are you dreaming of?
+              <select>
+                <option>A one-of-a-kind gift</option>
+                <option>A wearable piece</option>
+                <option>Something for my home</option>
+                <option>Something entirely different</option>
+              </select>
+            </label>
+            <label>
+              Tell us a little more
+              <textarea
+                rows={4}
+                placeholder="Colours, inspiration, the story behind it…"
+                required
+              />
+            </label>
+            <label>
+              Your budget
+              <select>
+                <option>₹1,000 – ₹2,500</option>
+                <option>₹2,500 – ₹5,000</option>
+                <option>₹5,000+</option>
+              </select>
+            </label>
+            <button className="button button-dark">
+              Preview your enquiry
+              <Icon name="arrow" size={17} />
+            </button>
+            <span className="small-note">Design demo — no enquiry is sent.</span>
+          </form>
+        )}
+      </div>
+    </main>
+  );
+
+  const aboutPage = (
+    <main>
+      <section className="about-hero">
+        <span className="eyebrow">A SLOWER KIND OF BEAUTIFUL</span>
+        <h1>
+          Made with intention.
+          <br />
+          <em>Kept with love.</em>
+        </h1>
+        <p>
+          BabyyGurll is a little world of handmade things, created to bring a little more meaning to
+          the everyday.
+        </p>
+      </section>
+      <section className="brand-story">
+        <div className="story-image">
+          <img src="/images/craft-editorial.png" alt="Our maker at work" />
+        </div>
+        <div className="story-copy">
+          <span className="eyebrow">THE HANDS BEHIND THE BRAND</span>
+          <h2>
+            Small beginnings.
+            <br />
+            Endless possibilities.
+          </h2>
+          <p>
+            What began with a hook, a ball of yarn, and a little curiosity became a love for making
+            meaningful things. We believe in fewer, better pieces — things with a story, a purpose,
+            and a little soul.
+          </p>
+          <p>
+            Each BabyyGurll creation is made slowly, by hand, in India. No assembly lines. Just
+            thoughtful materials, careful stitches, and a whole lot of heart.
+          </p>
+          {link("Find your forever piece", () => shop())}
+        </div>
+      </section>
+      <section className="about-values">
+        <div>
+          <Icon name="flower" size={28} />
+          <h3>Made slowly.</h3>
+          <p>Time, care, and intention in every stitch.</p>
+        </div>
+        <div>
+          <Icon name="heart" size={28} />
+          <h3>Made meaningfully.</h3>
+          <p>Thoughtful pieces for the stories that matter.</p>
+        </div>
+        <div>
+          <Icon name="gift" size={28} />
+          <h3>Made for keeping.</h3>
+          <p>A little joy, to love for a long time.</p>
+        </div>
+      </section>
+      <Newsletter />
+    </main>
+  );
+
+  const checkoutPage = (
+    <main className="section checkout-page">
+      {checkoutDone ? (
+        <div className="empty-state">
+          <Icon name="check" size={40} />
+          <span className="eyebrow">A LITTLE PREVIEW OF SOMETHING LOVELY</span>
+          <h1>Thank you, thoughtfully.</h1>
+          <p>
+            You’ve completed the checkout design preview.
+            <br />
+            No payment was taken and no order was placed.
+          </p>
+          <button className="button button-dark" onClick={() => shop()}>
+            Back to the collection
+            <Icon name="arrow" size={17} />
+          </button>
+        </div>
+      ) : (
+        <>
+          <div className="page-intro">
+            <span className="eyebrow">ALMOST YOURS</span>
+            <h1>The finishing touches.</h1>
+            <p>Frontend preview — no payments or orders are processed.</p>
+          </div>
+          <div className="checkout-layout">
+            <form
+              id="checkout-form"
+              className="stack-form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                setCheckoutDone(true);
+                window.scrollTo({ top: 0 });
+              }}
+            >
+              <h3>01 · Your details</h3>
+              <label>
+                Email address
+                <input type="email" required autoComplete="email" />
+              </label>
+              <div className="form-row">
+                <label>
+                  First name
+                  <input required autoComplete="given-name" />
+                </label>
+                <label>
+                  Last name
+                  <input required autoComplete="family-name" />
+                </label>
+              </div>
+              <h3>02 · A place to call home</h3>
+              <label>
+                Street address
+                <input required autoComplete="street-address" />
+              </label>
+              <div className="form-row">
+                <label>
+                  City
+                  <input required autoComplete="address-level2" />
+                </label>
+                <label>
+                  PIN code
+                  <input required pattern="[0-9]{6}" autoComplete="postal-code" />
+                </label>
+              </div>
+              <div className="form-row">
+                <label>
+                  State
+                  <input required autoComplete="address-level1" />
+                </label>
+                <label>
+                  Country
+                  <select>
+                    <option>India</option>
+                  </select>
+                </label>
+              </div>
+              <label>
+                Phone number
+                <input type="tel" required autoComplete="tel" />
+              </label>
+              <h3>03 · Payment</h3>
+              <div className="preview-notice">
+                <Icon name="check" size={19} />
+                <p>
+                  This is a design preview. No card details are collected, and no payment will be
+                  taken.
+                </p>
+              </div>
+              <button className="button button-dark" disabled={!cart.length}>
+                Complete checkout preview
+                <Icon name="arrow" size={17} />
+              </button>
+            </form>
+            <aside className="checkout-summary">
+              <h2>A few lovely things.</h2>
+              {cart.map((item, index) => (
+                <div className="checkout-item" key={index}>
+                  <img src={img(item.product.image)} alt={item.product.name} />
+                  <div>
+                    <span>{item.product.name}</span>
+                    <p>
+                      {item.quantity} × {money(item.product.price)}
+                    </p>
+                  </div>
+                  <span>{money(item.product.price * item.quantity)}</span>
+                </div>
+              ))}
+              <div className="summary-line">
+                <span>Subtotal</span>
+                <span>{money(total)}</span>
+              </div>
+              <div className="summary-line">
+                <span>Delivery</span>
+                <span>{total >= 2500 || !total ? "Complimentary" : money(99)}</span>
+              </div>
+              <div className="summary-line total">
+                <span>Total</span>
+                <span>{money(total + (total && total < 2500 ? 99 : 0))}</span>
+              </div>
+              <span className="small-note">Made with care. Wrapped with love.</span>
+            </aside>
+          </div>
+        </>
+      )}
+    </main>
+  );
+
+  const dashboard = (
+    <main className="section dashboard-page">
+      <div className="page-intro">
+        <span className="eyebrow">YOUR OWN LITTLE CORNER</span>
+        <h1>Hello, {customer || "lovely"}.</h1>
+        <p>Your favourite pieces, thoughtful details, and little things to look forward to.</p>
+      </div>
+      <div className="dashboard-layout">
+        <nav className="account-tabs">
+          {["Overview", "My orders", "Saved addresses", "Account details"].map((tab) => (
+            <button
+              className={accountTab === tab ? "active" : ""}
+              onClick={() => setAccountTab(tab)}
+              key={tab}
+            >
+              {tab}
+              <Icon name="arrow" size={15} />
+            </button>
+          ))}
+          <button onClick={() => navigate("wishlist")}>
+            My wishlist
+            <Icon name="heart" size={15} />
+          </button>
+          <button
+            onClick={() => {
+              setCustomer("");
+              navigate("home");
+              setToast("You have signed out of the preview.");
+            }}
+          >
+            Sign out
+          </button>
+        </nav>
+        <div className="dashboard-content">
+          {accountTab === "Overview" ? (
+            <>
+              <span className="eyebrow">MAKE YOURSELF AT HOME</span>
+              <h2>Good things take time.</h2>
+              <p>Your handmade story is only just beginning.</p>
+              <div className="dashboard-boxes">
+                <button onClick={() => setAccountTab("My orders")}>
+                  <Icon name="bag" size={25} />
+                  <h3>Your orders</h3>
+                  <p>No orders yet. Your next favourite awaits.</p>
+                </button>
+                <button onClick={() => navigate("wishlist")}>
+                  <Icon name="heart" size={25} />
+                  <h3>Your little loves</h3>
+                  <p>{wishlist.length} pieces saved for another day.</p>
+                </button>
+              </div>
+            </>
+          ) : accountTab === "My orders" ? (
+            <div className="empty-state">
+              <Icon name="bag" size={32} />
+              <h2>A story waiting to begin.</h2>
+              <p>You haven’t placed any orders yet.</p>
+              <button className="button button-dark" onClick={() => shop()}>
+                Find something lovely
+                <Icon name="arrow" size={17} />
+              </button>
+            </div>
+          ) : accountTab === "Saved addresses" ? (
+            <form
+              className="stack-form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                setAddressSaved(true);
+                setToast("Address saved for this preview session.");
+              }}
+            >
+              <h2>
+                {addressSaved ? "Your address, thoughtfully kept." : "A place for lovely things."}
+              </h2>
+              <label>
+                Full name
+                <input defaultValue={customer} required />
+              </label>
+              <label>
+                Street address
+                <input required />
+              </label>
+              <div className="form-row">
+                <label>
+                  City
+                  <input required />
+                </label>
+                <label>
+                  PIN code
+                  <input pattern="[0-9]{6}" required />
+                </label>
+              </div>
+              <label>
+                Phone number
+                <input type="tel" required />
+              </label>
+              <button className="button button-dark">
+                {addressSaved ? "Update preview address" : "Save preview address"}
+                <Icon name="arrow" size={17} />
+              </button>
+            </form>
+          ) : (
+            <form
+              className="stack-form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                setCustomer(String(new FormData(event.currentTarget).get("name")));
+                setToast("Your preview details have been updated.");
+              }}
+            >
+              <h2>The little details.</h2>
+              <label>
+                Name
+                <input name="name" defaultValue={customer} required />
+              </label>
+              <label>
+                Email address
+                <input type="email" required />
+              </label>
+              <button className="button button-dark">
+                Save preview details
+                <Icon name="arrow" size={17} />
+              </button>
+            </form>
+          )}
+        </div>
+      </div>
+    </main>
+  );
+
+  const simplePage = (
+    <main className="section simple-page">
+      {page === "contact" ? (
+        <>
+          <div className="page-intro">
+            <span className="eyebrow">LET’S MAKE A CONNECTION</span>
+            <h1>A little hello.</h1>
+            <p>Questions, ideas, or just a kind word. We’d love to hear from you.</p>
+          </div>
+          <div className="contact-layout">
+            <div>
+              <h2>
+                Good conversations
+                <br />
+                start with hello.
+              </h2>
+              <p>
+                For questions about our pieces, custom creations, or an existing order, drop us a
+                note.
+              </p>
+              <a className="text-link" href="mailto:hello@babyygurll.com">
+                hello@babyygurll.com
+                <Icon name="arrow" size={17} />
+              </a>
+              <p className="small-note">
+                Monday – Friday · 10am – 6pm IST
+                <br />
+                We usually respond within 2 working days.
+              </p>
+            </div>
+            <form
+              className="stack-form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                setToast("Your message preview is ready. Messages are not sent in this demo.");
+              }}
+            >
+              <label>
+                Your name
+                <input required />
+              </label>
+              <label>
+                Email address
+                <input type="email" required />
+              </label>
+              <label>
+                What’s on your mind?
+                <select>
+                  <option>A little question</option>
+                  <option>My order</option>
+                  <option>A custom creation</option>
+                  <option>Collaborations</option>
+                </select>
+              </label>
+              <label>
+                Your message
+                <textarea rows={5} required />
+              </label>
+              <button className="button button-dark">
+                Preview your message
+                <Icon name="arrow" size={17} />
+              </button>
+              <span className="small-note">Design preview — no message is sent.</span>
+            </form>
+          </div>
+        </>
+      ) : page === "tracking" ? (
+        <div className="tracking-form">
+          <span className="eyebrow">GOOD THINGS ARE ON THEIR WAY</span>
+          <h1>Follow your little joy.</h1>
+          <p>Enter your order details to preview the tracking experience.</p>
+          <form
+            className="stack-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              setTracking(true);
+            }}
+          >
+            <label>
+              Order number
+              <input placeholder="BG-1001" required />
+            </label>
+            <label>
+              Email address
+              <input type="email" required />
+            </label>
+            <button className="button button-dark">
+              Preview tracking
+              <Icon name="arrow" size={17} />
+            </button>
+          </form>
+          {tracking && (
+            <div className="tracking-result">
+              <span className="eyebrow">EXAMPLE ORDER · DESIGN PREVIEW</span>
+              <h2>A little love in the making.</h2>
+              {[
+                "Order received",
+                "Being lovingly handmade",
+                "Beautifully wrapped",
+                "On its way to you",
+              ].map((step, index) => (
+                <div key={step} className={index < 2 ? "complete" : ""}>
+                  <span>{index < 2 ? <Icon name="check" size={13} /> : index + 1}</span>
+                  <p>{step}</p>
+                </div>
+              ))}
+              <p className="small-note">Illustrative status only. No real order was looked up.</p>
+            </div>
+          )}
+        </div>
+      ) : (
+        <>
+          <div className="page-intro">
+            <span className="eyebrow">THE THOUGHTFUL DETAILS</span>
+            <h1>A little peace of mind.</h1>
+          </div>
+          <div className="policy-layout">
+            <nav className="account-tabs">
+              {[
+                "Shipping & delivery",
+                "Returns & exchanges",
+                "Care guide",
+                "Privacy policy",
+                "Terms & conditions",
+              ].map((title) => (
+                <button
+                  className={policy === title ? "active" : ""}
+                  key={title}
+                  onClick={() => setPolicy(title)}
+                >
+                  {title}
+                  <Icon name="arrow" size={15} />
+                </button>
+              ))}
+            </nav>
+            <article>
+              <h2>{policy}</h2>
+              {policy === "Shipping & delivery" ? (
+                <>
+                  <h3>Made slowly. Sent with care.</h3>
+                  <p>
+                    Every piece is handmade to order. Please allow 5–7 working days for your
+                    creation to be crafted before dispatch. Custom commissions may take a little
+                    longer.
+                  </p>
+                  <h3>Across India, with love.</h3>
+                  <p>
+                    Standard delivery is ₹99, with complimentary shipping on orders above ₹2,500.
+                    Once dispatched, your parcel usually arrives within 3–7 working days.
+                  </p>
+                </>
+              ) : policy === "Returns & exchanges" ? (
+                <>
+                  <h3>Thoughtfully made, just for you.</h3>
+                  <p>
+                    As each piece is handmade to order, we do not accept change-of-mind returns on
+                    personalised or custom creations.
+                  </p>
+                  <h3>If something isn’t quite right.</h3>
+                  <p>
+                    Please contact us within 48 hours of delivery with your order number and
+                    photographs if your piece arrives damaged or incorrect. We’ll work with you to
+                    make things right.
+                  </p>
+                </>
+              ) : policy === "Care guide" ? (
+                <>
+                  <h3>A little care goes a long way.</h3>
+                  <p>
+                    Spot clean your crochet pieces gently with cool water and mild soap. Avoid
+                    wringing, bleach, and machine washing.
+                  </p>
+                  <h3>Keep your forever things, forever.</h3>
+                  <p>
+                    Air dry flat and store in a cool, dry place away from direct sunlight. Reshape
+                    gently by hand when needed.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <h3>Your trust matters.</h3>
+                  <p>
+                    This storefront is a frontend design preview. No real customer account, payment,
+                    or order data is stored or processed. All shopping and account interactions are
+                    temporary demonstrations.
+                  </p>
+                  <h3>A note on our handmade pieces.</h3>
+                  <p>
+                    Natural variations in colour, shape, and stitching are part of what makes every
+                    handmade piece unique. Product photographs are editorial design references.
+                  </p>
+                </>
+              )}
+              {link("Still have a question? Say hello", () => navigate("contact"))}
+            </article>
+          </div>
+        </>
+      )}
+    </main>
+  );
+
+  return (
+    <>
+      <div className="announcement">
+        <span>Thoughtfully handmade. Beautifully yours.</span>
+        <span className="announcement-delivery">
+          Complimentary shipping on orders above ₹2,500 <Icon name="arrow" size={13} />
+        </span>
+      </div>
+      <header className={`header ${scrolled ? "scrolled" : ""}`}>
+        <div className="header-inner">
+          <button
+            className="mobile-menu icon-button"
+            aria-label="Open menu"
+            onClick={() => setPanel("menu")}
+          >
+            <Icon name="menu" />
+          </button>
+          <button
+            className="wordmark"
+            onClick={() => navigate("home")}
+            aria-label="BabyyGurll home"
+          >
+            BabyyGurll<span>THE CROCHET ATELIER</span>
+          </button>
+          <nav className="desktop-nav">
+            <button className={page === "shop" ? "nav-active" : ""} onClick={() => shop()}>
+              Shop
+              <Icon name="chevron" size={12} />
+            </button>
+            <button
+              onClick={() => {
+                if (page !== "home") {
+                  navigate("home");
+                  window.setTimeout(
+                    () =>
+                      document
+                        .getElementById("collections")
+                        ?.scrollIntoView({ behavior: "smooth" }),
+                    50,
+                  );
+                } else
+                  document.getElementById("collections")?.scrollIntoView({ behavior: "smooth" });
+              }}
+            >
+              Collections
+            </button>
+            <button onClick={() => navigate("bouquet")}>Custom Orders</button>
+            <button onClick={() => navigate("about")}>Our Story</button>
+          </nav>
+          <div className="header-actions">
+            <button className="icon-button" aria-label="Search" onClick={() => setPanel("search")}>
+              <Icon name="search" />
+            </button>
+            <button
+              className="icon-button account-icon"
+              aria-label="My account"
+              onClick={() => (customer ? navigate("account") : setPanel("account"))}
+            >
+              <Icon name="user" />
+            </button>
+            <button
+              className="icon-button wishlist-icon"
+              aria-label={`Wishlist, ${wishlist.length} saved pieces`}
+              onClick={() => navigate("wishlist")}
+            >
+              <Icon name="heart" />
+              {wishlist.length > 0 && <span className="icon-count">{wishlist.length}</span>}
+            </button>
+            <button
+              className="icon-button bag-icon"
+              aria-label={`Shopping bag, ${itemCount} items`}
+              onClick={() => setPanel("bag")}
+            >
+              <Icon name="bag" />
+              <span className="bag-count">{itemCount}</span>
+            </button>
+          </div>
+        </div>
+      </header>
+      {page === "home" ? (
+        <main>{home}</main>
+      ) : page === "shop" ? (
+        shopPage
+      ) : page === "product" ? (
+        productPage
+      ) : page === "bouquet" || page === "commission" ? (
+        studioPage
+      ) : page === "about" ? (
+        aboutPage
+      ) : page === "cart" ? (
+        <main className="section cart-page">
+          <div className="page-intro">
+            <span className="eyebrow">A FEW GOOD THINGS</span>
+            <h1>Your shopping bag.</h1>
+          </div>
+          <div className="full-bag">
+            <BagContents full />
+          </div>
+        </main>
+      ) : page === "wishlist" ? (
+        <main className="section wishlist-page">
+          <div className="page-intro">
+            <span className="eyebrow">A LITTLE LOVE, SAVED FOR LATER</span>
+            <h1>Your forever favourites.</h1>
+            <p>For the pieces you can’t stop thinking about.</p>
+          </div>
+          {wishlist.length ? (
+            productGrid(products.filter((product) => wishlist.includes(product.id)))
+          ) : (
+            <div className="empty-state">
+              <Icon name="heart" size={38} />
+              <h2>Love at first stitch.</h2>
+              <p>Tap the heart on a piece to keep it close.</p>
+              <button className="button button-dark" onClick={() => shop()}>
+                Find your favourites
+                <Icon name="arrow" size={17} />
+              </button>
+            </div>
+          )}
+        </main>
+      ) : page === "checkout" ? (
+        checkoutPage
+      ) : page === "account" ? (
+        dashboard
+      ) : (
+        simplePage
+      )}
+      <footer className="footer">
+        <div className="footer-main">
+          <div className="footer-brand">
+            <button className="wordmark" onClick={() => navigate("home")}>
+              BabyyGurll<span>THE CROCHET ATELIER</span>
+            </button>
+            <p>
+              Thoughtful things.
+              <br />
+              Made by hand. Kept by heart.
+            </p>
+            <a
+              href="https://www.instagram.com/"
+              aria-label="Instagram"
+              target="_blank"
+              rel="noreferrer"
+            >
+              <Icon name="instagram" size={19} />
+            </a>
+          </div>
+          <div className="footer-column">
+            <h3>EXPLORE</h3>
+            <button onClick={() => shop()}>All pieces</button>
+            <button onClick={() => shop("Bestsellers")}>Bestsellers</button>
+            <button onClick={() => shop("New arrivals")}>New arrivals</button>
+            <button onClick={() => navigate("bouquet")}>Bouquet Studio</button>
+            <button onClick={() => navigate("commission")}>Custom commissions</button>
+          </div>
+          <div className="footer-column">
+            <h3>HERE TO HELP</h3>
+            <button onClick={() => navigate("contact")}>Contact us</button>
+            <button onClick={() => navigate("tracking")}>Track your order</button>
+            <button
+              onClick={() => {
+                setPolicy("Shipping & delivery");
+                navigate("policies");
+              }}
+            >
+              Shipping & delivery
+            </button>
+            <button
+              onClick={() => {
+                setPolicy("Returns & exchanges");
+                navigate("policies");
+              }}
+            >
+              Returns & exchanges
+            </button>
+            <button
+              onClick={() => {
+                setPolicy("Care guide");
+                navigate("policies");
+              }}
+            >
+              Care guide
+            </button>
+          </div>
+          <div className="footer-column footer-last">
+            <h3>THE LITTLE DETAILS</h3>
+            <button onClick={() => navigate("about")}>Our story</button>
+            <button
+              onClick={() => {
+                setPolicy("Privacy policy");
+                navigate("policies");
+              }}
+            >
+              Privacy policy
+            </button>
+            <button
+              onClick={() => {
+                setPolicy("Terms & conditions");
+                navigate("policies");
+              }}
+            >
+              Terms & conditions
+            </button>
+            <a
+              href="/download/app"
+              target="_blank"
+              rel="noreferrer"
+              style={{ fontSize: "10px", color: "var(--muted)", textAlign: "left", transition: "color 0.2s" }}
+            >
+              Customer Android App (.apk)
+            </a>
+            <a
+              href="/download/admin"
+              target="_blank"
+              rel="noreferrer"
+              style={{ fontSize: "10px", color: "var(--muted)", textAlign: "left", transition: "color 0.2s" }}
+            >
+              Store Admin App (.apk)
+            </a>
+            <span>
+              Handcrafted in India.
+              <br />
+              Made for everywhere.
+            </span>
+          </div>
+        </div>
+        <div className="footer-bottom">
+          <span>© {new Date().getFullYear()} BabyyGurll. All things, thoughtfully made.</span>
+          <a
+            href="/downloads/babyygurll-website.zip"
+            download="babyygurll-website.zip"
+            className="underline underline-offset-4"
+          >
+            Download website files
+          </a>
+          <span>
+            INDIA · INR ₹<span className="footer-dot" /> A slower kind of beautiful.
+          </span>
+        </div>
+      </footer>
+      {panel && (
+        <div className="overlay" onClick={() => setPanel(null)}>
+          <section
+            className={`drawer ${panel === "search" ? "search-drawer" : ""}`}
+            role="dialog"
+            aria-modal="true"
+            aria-label={
+              panel === "bag"
+                ? "Your shopping bag"
+                : panel === "account"
+                  ? "Account sign in"
+                  : panel === "search"
+                    ? "Search the collection"
+                    : "Navigation menu"
+            }
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="drawer-heading">
+              <span>
+                {panel === "bag"
+                  ? `Your bag (${itemCount})`
+                  : panel === "search"
+                    ? "Find a little something."
+                    : panel === "account"
+                      ? "Your little world."
+                      : "Explore our world."}
+              </span>
+              <button
+                className="icon-button"
+                aria-label="Close panel"
+                onClick={() => setPanel(null)}
+              >
+                <Icon name="close" />
+              </button>
+            </div>
+            {panel === "bag" ? (
+              <BagContents />
+            ) : panel === "account" ? (
+              accountForm
+            ) : panel === "search" ? (
+              <div className="search-content">
+                <div className="search-input">
+                  <Icon name="search" />
+                  <input
+                    autoFocus
+                    value={query}
+                    placeholder="Search for your next forever thing…"
+                    onChange={(event) => setQuery(event.target.value)}
+                  />
+                </div>
+                <span className="eyebrow">
+                  {query
+                    ? `${products.filter((p) => `${p.name} ${p.category}`.toLowerCase().includes(query.toLowerCase())).length} LITTLE DISCOVERIES`
+                    : "A FEW FAVOURITES"}
+                </span>
+                <div className="search-results">
+                  {products
+                    .filter(
+                      (p) =>
+                        !query ||
+                        `${p.name} ${p.category}`.toLowerCase().includes(query.toLowerCase()),
+                    )
+                    .map((product) => (
+                      <button key={product.id} onClick={() => showProduct(product)}>
+                        <img src={img(product.image)} alt={product.name} />
+                        <div>
+                          <span>{product.name}</span>
+                          <p>{money(product.price)}</p>
+                        </div>
+                        <Icon name="arrow" size={17} />
+                      </button>
+                    ))}
+                </div>
+              </div>
+            ) : (
+              <nav className="mobile-navigation">
+                <button onClick={() => shop()}>
+                  Shop all pieces
+                  <Icon name="arrow" />
+                </button>
+                {categories.map((item) => (
+                  <button key={item.name} onClick={() => shop(item.name)}>
+                    {item.name}
+                    <Icon name="arrow" />
+                  </button>
+                ))}
+                <hr />
+                <button onClick={() => navigate("bouquet")}>
+                  The Bouquet Studio
+                  <Icon name="arrow" />
+                </button>
+                <button onClick={() => navigate("commission")}>
+                  Custom commissions
+                  <Icon name="arrow" />
+                </button>
+                <button onClick={() => navigate("about")}>
+                  Our story
+                  <Icon name="arrow" />
+                </button>
+                <button onClick={() => navigate("wishlist")}>
+                  Wishlist ({wishlist.length})<Icon name="heart" />
+                </button>
+                <button onClick={() => (customer ? navigate("account") : setPanel("account"))}>
+                  My account
+                  <Icon name="user" />
+                </button>
+                <a
+                  href="/download/app"
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    width: "100%",
+                    padding: "16px 0",
+                    fontFamily: "var(--serif)",
+                    fontSize: "24px",
+                  }}
+                >
+                  Download App (.apk)
+                  <Icon name="arrow" />
+                </a>
+              </nav>
+            )}
+          </section>
+        </div>
+      )}
+      {toast && (
+        <div className="toast" role="status">
+          <Icon name="check" size={17} />
+          {toast}
+          <button onClick={() => setToast("")} aria-label="Dismiss notification">
+            <Icon name="close" size={15} />
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+export default App;
