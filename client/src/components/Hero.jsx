@@ -62,7 +62,7 @@ export const Hero = ({ onExplore }) => {
                 <IconAward size={18} />
               </div>
               <div className="floating-meta">
-                <h4>Strawberry Cow</h4>
+                <h4>Blueberry Bliss Scrunchie</h4>
                 <p>Artisanal Studio Signature</p>
               </div>
             </div>

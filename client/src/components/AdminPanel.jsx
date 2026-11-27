@@ -23,7 +23,7 @@ import { BOUTIQUE_CATEGORIES, getCategoryById } from '../constants/categories';
 
 // Studio Photo Presets (curated luxury photography)
 const STUDIO_PHOTO_PRESETS = [
-  { id: 'cow', title: 'Strawberry Cow Amigurumi', url: '/assets/images/strawberry-cow.jpg' },
+  { id: 'scrunchie', title: 'Blueberry Bliss Scrunchie', url: '/assets/images/scrunchie.jpg' },
   { id: 'tulip', title: 'Everlasting Tulip Bouquet', url: '/assets/images/tulip-bouquet.jpg' },
   { id: 'hat', title: 'Daisy Garden Bucket Hat', url: '/assets/images/bucket-hat.jpg' },
   { id: 'cardigan', title: 'Pastel Cloud Cardigan', url: '/assets/images/crochet-cardigan.jpg' },

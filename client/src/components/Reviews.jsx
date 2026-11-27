@@ -26,7 +26,7 @@ export const Reviews = ({ onShowToast }) => {
   const [formHoverRating, setFormHoverRating] = useState(0);
   const [formName, setFormName] = useState('');
   const [formCity, setFormCity] = useState('');
-  const [formProduct, setFormProduct] = useState('Strawberry Cow Amigurumi Plush');
+  const [formProduct, setFormProduct] = useState('Blueberry Bliss Crochet Scrunchie');
   const [formQuote, setFormQuote] = useState('');
   const [formPhoto, setFormPhoto] = useState('');
 
@@ -249,7 +249,7 @@ export const Reviews = ({ onShowToast }) => {
                   value={formProduct}
                   onChange={(e) => setFormProduct(e.target.value)}
                 >
-                  <option value="Strawberry Cow Amigurumi Plush">Strawberry Cow Amigurumi Plush</option>
+                  <option value="Blueberry Bliss Crochet Scrunchie">Blueberry Bliss Crochet Scrunchie</option>
                   <option value="Everlasting Pastel Tulip Bouquet">Everlasting Pastel Tulip Bouquet</option>
                   <option value="Daisy Granny Square Tote Bag">Daisy Granny Square Tote Bag</option>
                   <option value="Pastel Cloud Cardigan">Pastel Cloud Cardigan</option>

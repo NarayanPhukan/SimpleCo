@@ -14,7 +14,7 @@ export const WishlistDrawer = ({ isOpen, onClose, products = [], onShowToast, on
     // Fallback if catalog is still loading or product was customized
     return {
       id,
-      name: id === 'bgc-cow-01' ? 'Strawberry Cow Amigurumi Plush' :
+      name: id === 'blueberry-bliss-crochet-scrunchie-626' ? 'Blueberry Bliss Crochet Scrunchie' :
             id === 'bgc-tulip-02' ? 'Everlasting Pastel Tulip Bouquet' : 'Handmade Crochet Creation',
       price: id === 'bgc-cow-01' ? 1299 : id === 'bgc-tulip-02' ? 899 : 999,
       image: id === 'bgc-cow-01' ? '/assets/images/strawberry-cow.jpg' :

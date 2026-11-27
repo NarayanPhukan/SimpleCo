@@ -130,15 +130,15 @@ export type Product = {
   sku?: string;
 };
 
-const categories = [
-  { name: "Hair Accessories", image: "blueberry-bliss-crochet-scrunchie-626", note: "Soft stitches for everyday beauty." },
-  { name: "Flowers & Bouquets", image: "scarlet-romance-handmade-crochet-rose-bouquet-417", note: "A little love, forever." },
-  { name: "Clothing & Wearables", image: "sage-serenity-handmade-crochet-scarf-932", note: "Comfort, thoughtfully crafted." },
-  { name: "Jewellery & Keychains", image: "cherry-blossom-handmade-crochet-keychain-985", note: "Little keepsakes to carry close." },
-  { name: "Amigurumi & Plushies", image: "bear", note: "Small companions. Big hearts." },
-  { name: "Bags & Purses", image: "bag", note: "For your everyday stories." },
-  { name: "Home & Living", image: "basket", note: "A softer kind of home." },
-];
+const CATEGORY_METADATA: Record<string, { note: string; defaultImage?: string }> = {
+  "Hair Accessories": { note: "Soft stitches for everyday beauty." },
+  "Flowers & Bouquets": { note: "A little love, forever." },
+  "Clothing & Wearables": { note: "Comfort, thoughtfully crafted." },
+  "Jewellery & Keychains": { note: "Little keepsakes to carry close." },
+  "Bags & Purses": { note: "For your everyday stories." },
+  "Amigurumi & Plushies": { note: "Small companions. Big hearts." },
+  "Home & Living": { note: "A softer kind of home." },
+};
 
 const CLOUD_API_BASE = "https://simpleco.onrender.com/api";
 const isLocalhost =
@@ -188,50 +188,159 @@ function App() {
   const [addressSaved, setAddressSaved] = useState(false);
   const [checkoutDone, setCheckoutDone] = useState(false);
 
+  // Dynamically derive categories exclusively from active admin-uploaded products
+  const categories = Array.from(new Set(products.map((p) => p.category))).map((catName) => {
+    const sampleProduct = products.find((p) => p.category === catName);
+    return {
+      name: catName,
+      image: sampleProduct?.image || sampleProduct?.id || "",
+      note: CATEGORY_METADATA[catName]?.note || "Handmade with care and attention to detail.",
+      count: products.filter((p) => p.category === catName).length,
+    };
+  });
+
+  // Keep activeProduct in sync whenever products are updated or synced
   useEffect(() => {
+    if (products.length > 0) {
+      setActiveProduct((prev) => {
+        const found = products.find((p) => p.id === prev?.id);
+        return found || products[0];
+      });
+    }
+  }, [products]);
+
+  // Continuous anytime live synchronization with admin uploaded catalog
+  useEffect(() => {
+    let isMounted = true;
+
     const fetchCatalog = async () => {
-      try {
-        const res = await fetch(`${API_BASE}/products`);
-        if (!res.ok) return;
-        const data = await res.json();
-        if (Array.isArray(data) && data.length > 0) {
-          const mapped: Product[] = data.map((p: any) => ({
-            id: p.id || String(p._id),
-            name: p.name,
-            category: p.categoryName || p.category || "Handcrafted Pieces",
-            categorySlug: p.category,
-            subcategory: p.subcategory || "",
-            subcategoryName: p.subcategoryName || "",
-            price: Number(p.price) || 0,
-            originalPrice: p.originalPrice ? Number(p.originalPrice) : undefined,
-            image: p.image || "roses",
-            images: Array.isArray(p.images) && p.images.length > 0 ? p.images : (p.image ? [p.image] : []),
-            tag: p.badge && p.badge !== "Published" ? p.badge : (p.inStock === false ? "SOLD OUT" : undefined),
-            badge: p.badge,
-            description: p.description || "Artisanal crochet piece hand-stitched with premium milk cotton yarn.",
-            colors: p.colors || [],
-            sizes: p.sizes || [],
-            inStock: p.inStock !== false,
-            sku: p.sku || "",
-          }));
-          setProducts(mapped);
-          try {
-            localStorage.setItem("bgc_cached_catalog", JSON.stringify(mapped));
-          } catch (e) {}
+      const endpoints = [
+        `${API_BASE}/products`,
+        `${CLOUD_API_BASE}/products`,
+      ];
+
+      for (const endpoint of endpoints) {
+        try {
+          const controller = new AbortController();
+          const timeoutId = setTimeout(() => controller.abort(), 7500);
+          const res = await fetch(endpoint, {
+            signal: controller.signal,
+            headers: { Accept: "application/json" },
+          });
+          clearTimeout(timeoutId);
+          if (!res.ok) continue;
+
+          const json = await res.json();
+          const rawList = Array.isArray(json)
+            ? json
+            : Array.isArray(json?.data)
+              ? json.data
+              : null;
+
+          if (isMounted && rawList && rawList.length > 0) {
+            const mapped: Product[] = rawList.map((p: any) => ({
+              id: p.id || String(p._id),
+              name: p.name,
+              category:
+                p.categoryName ||
+                (p.category
+                  ? p.category.replace(/-/g, " ").replace(/\b\w/g, (c: string) => c.toUpperCase())
+                  : "Handcrafted Pieces"),
+              categorySlug: p.category,
+              subcategory: p.subcategory || "",
+              subcategoryName: p.subcategoryName || "",
+              price: Number(p.price) || 0,
+              originalPrice: p.originalPrice ? Number(p.originalPrice) : undefined,
+              image: p.image || "/images/craft-editorial.png",
+              images:
+                Array.isArray(p.images) && p.images.length > 0
+                  ? p.images
+                  : p.image
+                    ? [p.image]
+                    : [],
+              tag:
+                p.badge && p.badge !== "Published"
+                  ? p.badge
+                  : p.inStock === false
+                    ? "SOLD OUT"
+                    : undefined,
+              badge: p.badge,
+              description:
+                p.description ||
+                "Artisanal crochet piece hand-stitched with premium milk cotton yarn.",
+              colors: Array.isArray(p.colors) ? p.colors : [],
+              sizes: Array.isArray(p.sizes) ? p.sizes : [],
+              inStock: p.inStock !== false,
+              sku: p.sku || "",
+            }));
+
+            setProducts(mapped);
+            try {
+              localStorage.setItem("bgc_cached_catalog", JSON.stringify(mapped));
+            } catch (e) {}
+            break; // Successfully fetched from primary or fallback
+          }
+        } catch (err) {
+          // Fall through to next endpoint
         }
-      } catch (err) {
-        console.warn("[Catalog] API sync error:", err);
       }
     };
+
+    // Immediate initial sync
     fetchCatalog();
+
+    // 1. Anytime background sync: Poll every 20 seconds
+    const intervalId = setInterval(fetchCatalog, 20000);
+
+    // 2. Tab focus & visibility change: Sync immediately when admin/user switches to page
+    const handleFocus = () => {
+      fetchCatalog();
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") {
+        fetchCatalog();
+      }
+    };
+
+    // 3. Network reconnect: Sync immediately when reconnected
+    window.addEventListener("focus", handleFocus);
+    document.addEventListener("visibilitychange", handleVisibility);
+    window.addEventListener("online", handleFocus);
+
+    // 4. Multi-tab storage sync: Sync if changed in another window/tab
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === "bgc_cached_catalog" && e.newValue) {
+        try {
+          const parsed = JSON.parse(e.newValue);
+          if (Array.isArray(parsed) && parsed.length > 0 && isMounted) {
+            setProducts(parsed);
+          }
+        } catch {}
+      }
+    };
+    window.addEventListener("storage", handleStorage);
+
+    return () => {
+      isMounted = false;
+      clearInterval(intervalId);
+      window.removeEventListener("focus", handleFocus);
+      document.removeEventListener("visibilitychange", handleVisibility);
+      window.removeEventListener("online", handleFocus);
+      window.removeEventListener("storage", handleStorage);
+    };
   }, []);
 
   const img = (name: string) => {
-    if (!name) return "/images/roses.jpg";
-    if (name.startsWith("data:") || name.startsWith("http://") || name.startsWith("https://") || name.startsWith("/")) {
+    if (!name) return "/images/craft-editorial.png";
+    if (
+      name.startsWith("data:") ||
+      name.startsWith("http://") ||
+      name.startsWith("https://") ||
+      name.startsWith("/")
+    ) {
       return name;
     }
-    const found = products.find((p) => p.id === name);
+    const found = products.find((p) => p.id === name || p.image === name);
     if (found && found.image) return found.image;
     return `/images/${name}.jpg`;
   };
@@ -575,14 +684,30 @@ function App() {
             alt="A quiet moment in our crochet studio"
             loading="lazy"
           />
-          <img src={img("bag")} alt="A handmade carryall for slow Sundays" loading="lazy" />
+          <img
+            src={
+              products.find((p) => p.category.toLowerCase().includes("hair"))?.image ||
+              products[0]?.image ||
+              "/images/bouquet-editorial.png"
+            }
+            alt="Handcrafted crochet scrunchies and accessories"
+            loading="lazy"
+          />
           <img
             src="/images/bouquet-editorial.png"
             alt="Forever flowers in the afternoon light"
             loading="lazy"
           />
           <img
-            src={img("cardigan")}
+            src={
+              products.find(
+                (p) =>
+                  p.category.toLowerCase().includes("clothing") ||
+                  p.category.toLowerCase().includes("wearables"),
+              )?.image ||
+              products[1]?.image ||
+              "/images/craft-editorial.png"
+            }
             alt="The intricate texture of our handmade knitwear"
             loading="lazy"
           />
@@ -1079,7 +1204,9 @@ function App() {
                       : studioSize.startsWith("Classic")
                         ? 2290
                         : 3490,
-                    image: "roses",
+                    image:
+                      products.find((p) => p.category.toLowerCase().includes("flower"))?.image ||
+                      "/images/bouquet-editorial.png",
                   },
                   1,
                   `${studioPalette} · ${studioSize}`,
