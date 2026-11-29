@@ -3129,6 +3129,58 @@ dialog::backdrop {
     line-height: 1.9;
   }
 }
+
+/* ==========================================================================
+   Editorial Skeleton Shimmer & Loading States
+   ========================================================================== */
+@keyframes skeleton-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.skeleton-box {
+  background: linear-gradient(
+    90deg,
+    #eee9df 25%,
+    #fbf9f4 50%,
+    #eee9df 75%
+  );
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.8s ease-in-out infinite;
+  border-radius: 2px;
+}
+
+.skeleton-card {
+  display: flex;
+  flex-direction: column;
+  pointer-events: none;
+  min-width: 0;
+}
+
+.skeleton-card .skeleton-image {
+  width: 100%;
+  aspect-ratio: 0.85;
+}
+
+.skeleton-card .skeleton-collection-image {
+  width: 100%;
+  aspect-ratio: 0.84;
+}
+
+.skeleton-text {
+  height: 14px;
+}
+
+.skeleton-text-sub {
+  width: 38%;
+  height: 11px;
+  margin-top: 7px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

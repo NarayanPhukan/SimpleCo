@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { REAL_ADMIN_PRODUCTS } from "./data/realProducts";
 
 type IconName =
   | "search"
@@ -154,17 +153,9 @@ type Panel = "bag" | "search" | "account" | "menu" | null;
 function App() {
   const [page, setPage] = useState("home");
   const [panel, setPanel] = useState<Panel>(null);
-  const [products, setProducts] = useState<Product[]>(() => {
-    try {
-      const cached = localStorage.getItem("bgc_cached_catalog");
-      if (cached) {
-        const parsed = JSON.parse(cached);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-    } catch (e) {}
-    return REAL_ADMIN_PRODUCTS;
-  });
-  const [activeProduct, setActiveProduct] = useState<Product>(REAL_ADMIN_PRODUCTS[0]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [activeProduct, setActiveProduct] = useState<Product | null>(null);
   const [selectedImage, setSelectedImage] = useState<string>("");
   const [category, setCategory] = useState("All pieces");
   const [sort, setSort] = useState("Featured");
@@ -193,7 +184,7 @@ function App() {
     const sampleProduct = products.find((p) => p.category === catName);
     return {
       name: catName,
-      image: sampleProduct?.image || sampleProduct?.id || "",
+      image: String(sampleProduct?.image || sampleProduct?.id || ""),
       note: CATEGORY_METADATA[catName]?.note || "Handmade with care and attention to detail.",
       count: products.filter((p) => p.category === catName).length,
     };
@@ -203,7 +194,8 @@ function App() {
   useEffect(() => {
     if (products.length > 0) {
       setActiveProduct((prev) => {
-        const found = products.find((p) => p.id === prev?.id);
+        if (!prev) return products[0];
+        const found = products.find((p) => p.id === prev.id);
         return found || products[0];
       });
     }
@@ -222,7 +214,7 @@ function App() {
       for (const endpoint of endpoints) {
         try {
           const controller = new AbortController();
-          const timeoutId = setTimeout(() => controller.abort(), 7500);
+          const timeoutId = setTimeout(() => controller.abort(), 8500);
           const res = await fetch(endpoint, {
             signal: controller.signal,
             headers: { Accept: "application/json" },
@@ -275,6 +267,7 @@ function App() {
             }));
 
             setProducts(mapped);
+            setLoading(false);
             try {
               localStorage.setItem("bgc_cached_catalog", JSON.stringify(mapped));
             } catch (e) {}
@@ -283,6 +276,9 @@ function App() {
         } catch (err) {
           // Fall through to next endpoint
         }
+      }
+      if (isMounted) {
+        setLoading(false);
       }
     };
 
@@ -314,6 +310,7 @@ function App() {
           const parsed = JSON.parse(e.newValue);
           if (Array.isArray(parsed) && parsed.length > 0 && isMounted) {
             setProducts(parsed);
+            setLoading(false);
           }
         } catch {}
       }
@@ -330,20 +327,76 @@ function App() {
     };
   }, []);
 
-  const img = (name: string) => {
+  const img = (name: string | number | undefined) => {
     if (!name) return "/images/craft-editorial.png";
+    const str = String(name);
     if (
-      name.startsWith("data:") ||
-      name.startsWith("http://") ||
-      name.startsWith("https://") ||
-      name.startsWith("/")
+      str.startsWith("data:") ||
+      str.startsWith("http://") ||
+      str.startsWith("https://") ||
+      str.startsWith("/")
     ) {
-      return name;
+      return str;
     }
-    const found = products.find((p) => p.id === name || p.image === name);
+    const found = products.find((p) => p.id === name || p.image === str);
     if (found && found.image) return found.image;
-    return `/images/${name}.jpg`;
+    return `/images/${str}.jpg`;
   };
+
+  function SkeletonProductCard() {
+    return (
+      <article className="product-card skeleton-card" aria-hidden="true">
+        <div className="product-image-wrap">
+          <div className="skeleton-box skeleton-image" />
+        </div>
+        <div className="product-meta" style={{ marginTop: 14 }}>
+          <div className="skeleton-box skeleton-text" style={{ width: "65%" }} />
+          <div className="skeleton-box skeleton-text" style={{ width: "22%" }} />
+        </div>
+        <div className="skeleton-box skeleton-text-sub" />
+      </article>
+    );
+  }
+
+  function SkeletonCollectionCard() {
+    return (
+      <div className="collection-card skeleton-card" aria-hidden="true">
+        <div className="collection-image">
+          <div className="skeleton-box skeleton-collection-image" />
+        </div>
+        <div className="collection-title" style={{ marginTop: 16 }}>
+          <div className="skeleton-box skeleton-text" style={{ width: "75%", height: 18 }} />
+        </div>
+        <div className="skeleton-box skeleton-text" style={{ width: "90%", height: 10, marginTop: 8 }} />
+      </div>
+    );
+  }
+
+  const skeletonProductGrid = (count = 4) => (
+    <div
+      className="product-grid"
+      role="status"
+      aria-label="Loading handcrafted pieces"
+      aria-busy="true"
+    >
+      {Array.from({ length: count }).map((_, i) => (
+        <SkeletonProductCard key={`skel-prod-${i}`} />
+      ))}
+    </div>
+  );
+
+  const skeletonCollectionGrid = (count = 4) => (
+    <div
+      className="collection-grid"
+      role="status"
+      aria-label="Loading collections"
+      aria-busy="true"
+    >
+      {Array.from({ length: count }).map((_, i) => (
+        <SkeletonCollectionCard key={`skel-col-${i}`} />
+      ))}
+    </div>
+  );
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 24);
@@ -533,7 +586,7 @@ function App() {
           />
           <div className="image-caption">
             <span>THE FOREVER COLLECTION</span>
-            <button onClick={() => showProduct(products[0])}>
+            <button onClick={() => (products.length > 0 ? showProduct(products[0]) : shop())}>
               Flowers that never fade
               <Icon name="arrow" size={18} />
             </button>
@@ -561,21 +614,25 @@ function App() {
           </div>
           {link("Explore all collections", () => shop())}
         </div>
-        <div className="collection-grid">
-          {categories.map((item, i) => (
-            <button className="collection-card" key={item.name} onClick={() => shop(item.name)}>
-              <div className="collection-image">
-                <img src={img(item.image)} alt={item.name} loading="lazy" />
-                <span className="collection-number">0{i + 1}</span>
-              </div>
-              <div className="collection-title">
-                <h3>{item.name}</h3>
-                <Icon name="arrow" size={18} />
-              </div>
-              <p>{item.note}</p>
-            </button>
-          ))}
-        </div>
+        {loading && categories.length === 0 ? (
+          skeletonCollectionGrid(4)
+        ) : (
+          <div className="collection-grid">
+            {categories.map((item, i) => (
+              <button className="collection-card" key={item.name} onClick={() => shop(item.name)}>
+                <div className="collection-image">
+                  <img src={img(item.image)} alt={item.name} loading="lazy" />
+                  <span className="collection-number">0{i + 1}</span>
+                </div>
+                <div className="collection-title">
+                  <h3>{item.name}</h3>
+                  <Icon name="arrow" size={18} />
+                </div>
+                <p>{item.note}</p>
+              </button>
+            ))}
+          </div>
+        )}
       </section>
 
       <section className="section featured-section">
@@ -586,7 +643,11 @@ function App() {
           </div>
           {link("Shop all pieces", () => shop())}
         </div>
-        {productGrid(products.slice(0, 4))}
+        {loading && products.length === 0 ? (
+          skeletonProductGrid(4)
+        ) : (
+          productGrid(products.slice(0, 4))
+        )}
         <div className="center-link mobile-only">{link("Shop all pieces", () => shop())}</div>
       </section>
 
@@ -731,21 +792,29 @@ function App() {
         <p>Thoughtfully crafted, never quite the same. Find the piece that feels like you.</p>
       </div>
       <div className="category-tabs">
-        {[
-          "All pieces",
-          ...Array.from(new Set([...categories.map((c) => c.name), ...products.map((p) => p.category)])),
-        ].map((name) => (
-          <button
-            className={category === name ? "active" : ""}
-            key={name}
-            onClick={() => setCategory(name)}
-          >
-            {name}
-          </button>
-        ))}
+        {loading && categories.length === 0 ? (
+          ["All pieces", "Hair Accessories", "Clothing & Wearables", "Jewellery & Keychains"].map((name, i) => (
+            <button key={i} className={i === 0 ? "active" : ""} style={{ pointerEvents: "none", opacity: 0.65 }}>
+              {name}
+            </button>
+          ))
+        ) : (
+          [
+            "All pieces",
+            ...Array.from(new Set([...categories.map((c) => c.name), ...products.map((p) => p.category)])),
+          ].map((name) => (
+            <button
+              className={category === name ? "active" : ""}
+              key={name}
+              onClick={() => setCategory(name)}
+            >
+              {name}
+            </button>
+          ))
+        )}
       </div>
       <div className="catalog-toolbar">
-        <span>{filtered.length} considered pieces</span>
+        <span>{loading && products.length === 0 ? "Loading pieces…" : `${filtered.length} considered pieces`}</span>
         <div>
           <button onClick={() => setFilterOpen(!filterOpen)}>
             Filter{underBudget ? " (1)" : ""}
@@ -782,7 +851,9 @@ function App() {
           </button>
         </div>
       )}
-      {filtered.length ? (
+      {loading && products.length === 0 ? (
+        skeletonProductGrid(8)
+      ) : filtered.length ? (
         productGrid(filtered)
       ) : (
         <div className="empty-state">
@@ -803,7 +874,7 @@ function App() {
     </main>
   );
 
-  const productPage = (
+  const productPage = activeProduct ? (
     <main className="section product-page">
       <div className="breadcrumb">
         <button onClick={() => navigate("home")}>Home</button>
@@ -956,6 +1027,21 @@ function App() {
         </div>
       </div>
       {productGrid(products.filter((p) => p.id !== activeProduct.id).slice(0, 4))}
+    </main>
+  ) : (
+    <main className="section product-page" role="status" aria-label="Loading product details">
+      <div className="product-detail">
+        <div className="product-gallery">
+          <div className="skeleton-box skeleton-image" style={{ aspectRatio: 0.85 }} />
+        </div>
+        <div className="product-info">
+          <div className="skeleton-box skeleton-text-sub" />
+          <div className="skeleton-box skeleton-text" style={{ width: "75%", height: 32, marginTop: 14 }} />
+          <div className="skeleton-box skeleton-text" style={{ width: "30%", height: 22, marginTop: 14 }} />
+          <div className="skeleton-box skeleton-text" style={{ width: "100%", height: 70, marginTop: 20 }} />
+          <div className="skeleton-box skeleton-text" style={{ width: "100%", height: 48, marginTop: 24, borderRadius: 30 }} />
+        </div>
+      </div>
     </main>
   );
 

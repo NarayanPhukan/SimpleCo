@@ -8,21 +8,15 @@ export const WishlistDrawer = ({ isOpen, onClose, products = [], onShowToast, on
   if (!isOpen) return null;
 
   // Resolve wishlisted items from catalog products
-  const wishlistedItems = wishlist.map(id => {
-    const found = products.find(p => p.id === id || p._id === id);
-    if (found) return found;
-    // Fallback if catalog is still loading or product was customized
-    return {
-      id,
-      name: id === 'blueberry-bliss-crochet-scrunchie-626' ? 'Blueberry Bliss Crochet Scrunchie' :
-            id === 'bgc-tulip-02' ? 'Everlasting Pastel Tulip Bouquet' : 'Handmade Crochet Creation',
-      price: id === 'bgc-cow-01' ? 1299 : id === 'bgc-tulip-02' ? 899 : 999,
-      image: id === 'bgc-cow-01' ? '/assets/images/strawberry-cow.jpg' :
-             id === 'bgc-tulip-02' ? '/assets/images/tulip-bouquet.jpg' : '/assets/images/strawberry-cow.jpg',
-      categoryName: 'Artisanal Studio',
-      badge: 'Bestseller'
-    };
-  });
+  const wishlistedItems = wishlist
+    .map((item) => {
+      const targetId = typeof item === 'object' && item !== null ? (item.id || item._id) : item;
+      const found = products.find((p) => p.id === targetId || p._id === targetId);
+      if (found) return found;
+      if (typeof item === 'object' && item !== null && item.name) return item;
+      return null;
+    })
+    .filter(Boolean);
 
   const handleShareWishlist = () => {
     if (wishlist.length === 0) {
