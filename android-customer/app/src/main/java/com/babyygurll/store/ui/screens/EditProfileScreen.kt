@@ -112,7 +112,7 @@ fun EditProfileScreen(
                     Box(
                         modifier = Modifier
                             .size(92.dp)
-                            .background(Color(0xFFDBEAFE), CircleShape)
+                            .background(BrandLightBlue, CircleShape)
                             .padding(4.dp)
                     ) {
                         Surface(
@@ -341,7 +341,7 @@ fun EditProfileScreen(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Surface(
-                                color = Color(0xFFEFF6FF),
+                                color = BrandLightBlue,
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier.size(40.dp)
                             ) {
@@ -404,7 +404,7 @@ fun EditProfileScreen(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Surface(
-                                color = Color(0xFFEFF6FF),
+                                color = BrandLightBlue,
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier.size(40.dp)
                             ) {
@@ -457,7 +457,7 @@ fun EditProfileScreen(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Surface(
-                                color = Color(0xFFEFF6FF),
+                                color = BrandLightBlue,
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier.size(40.dp)
                             ) {

@@ -141,7 +141,7 @@ class MainActivity : ComponentActivity() {
                                     modifier = Modifier.fillMaxWidth(),
                                     color = Color.White,
                                     shadowElevation = 8.dp,
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFF1F5F9))
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, com.babyygurll.admin.ui.theme.BrandBorder)
                                 ) {
                                     Row(
                                         modifier = Modifier

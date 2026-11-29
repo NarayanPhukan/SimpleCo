@@ -258,7 +258,7 @@ fun DashboardScreen(
                                         text = "${state.metrics.todayOrdersCount} today",
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = Color(0xFF60A5FA)
+                                        color = Color(0xFFD6C6AF)
                                     )
                                 }
                             }
@@ -365,7 +365,7 @@ fun DashboardScreen(
                                 modifier = Modifier
                                     .size(42.dp)
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(Color(0xFFEEF4FF)),
+                                    .background(BrandPrimaryLight),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -382,7 +382,7 @@ fun DashboardScreen(
                         // Segmented Period Filter: 7 Days | 30 Days | 12 Months
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = Color(0xFFF1F5F9),
+                            color = BrandPrimaryLight,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
@@ -547,7 +547,7 @@ fun DashboardScreen(
                             label = "Pending payment",
                             subtext = "orders",
                             count = pendingPaymentCount,
-                            color = Color(0xFF93C5FD),
+                            color = Color(0xFFD6C6AF),
                             onClick = { onNavigateOrders("pending") }
                         )
                         HorizontalDivider(color = BrandBorder.copy(alpha = 0.5f))
@@ -603,7 +603,7 @@ fun DashboardScreen(
                         Spacer(modifier = Modifier.width(8.dp))
                         Surface(
                             shape = CircleShape,
-                            color = Color(0xFFEEF4FF)
+                            color = BrandPrimaryLight
                         ) {
                             Text(
                                 text = "$totalAttention",
@@ -777,7 +777,7 @@ fun MetricWhiteCard(
                     modifier = Modifier
                         .size(28.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xFFEEF4FF)),
+                        .background(BrandPrimaryLight),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -834,7 +834,7 @@ fun QuickActionButton(
                 modifier = Modifier
                     .size(38.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFFEEF4FF)),
+                    .background(BrandPrimaryLight),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -936,7 +936,7 @@ fun AttentionCard(
                 modifier = Modifier
                     .size(36.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFFEEF4FF)),
+                    .background(BrandPrimaryLight),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -1007,19 +1007,19 @@ fun RevenueCurveChart(
 
             // Y-axis guide lines at 15%, 55%, 85%
             drawLine(
-                color = Color(0xFFF1F5F9),
+                color = BrandBorder,
                 start = Offset(0f, height * 0.15f),
                 end = Offset(width, height * 0.15f),
                 strokeWidth = 1.dp.toPx()
             )
             drawLine(
-                color = Color(0xFFF1F5F9),
+                color = BrandBorder,
                 start = Offset(0f, height * 0.55f),
                 end = Offset(width, height * 0.55f),
                 strokeWidth = 1.dp.toPx()
             )
             drawLine(
-                color = Color(0xFFF8FAFC),
+                color = BrandBackground,
                 start = Offset(0f, height * 0.85f),
                 end = Offset(width, height * 0.85f),
                 strokeWidth = 1.dp.toPx()
@@ -1157,7 +1157,7 @@ fun RecentOrderRowCard(
                 modifier = Modifier
                     .size(48.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFFF1F5F9)),
+                    .background(BrandPrimaryLight),
                 contentAlignment = Alignment.Center
             ) {
                 AdminProductImage(
@@ -1182,7 +1182,7 @@ fun RecentOrderRowCard(
                     Spacer(modifier = Modifier.width(8.dp))
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = Color(0xFFEEF4FF)
+                        color = BrandPrimaryLight
                     ) {
                         Text(
                             text = order.statusLabel,

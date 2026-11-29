@@ -2,29 +2,30 @@ package com.babyygurll.store.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Quiet Luxury Navy & Royal Blue Design System (BabyyGurll Boutique)
-val BrandPrimary = Color(0xFF2563EB)         // Vibrant Royal Blue for CTAs, highlights & tags
-val BrandDarkNavy = Color(0xFF0A1940)        // Deep Midnight Navy for headers, hero cards, logo & text
-val BrandSecondary = Color(0xFF0A1940)       // Deep Midnight Navy
-val BrandAccent = Color(0xFF3B82F6)          // Soft Cobalt Accent
-val BrandLightBlue = Color(0xFFEFF6FF)       // Soft Sky Blue tint for free delivery & step badges
-val BrandBlueBorder = Color(0xFFDBEAFE)      // Subtle Blue Outline
+// Atelier Quiet Luxury Design System (BabyyGurll Artisanal Boutique)
+// Matching website: Ivory Linen (#FAF9F6), Warm Artisanal Taupe (#A68A70), Deep Ink (#202020)
+val BrandPrimary = Color(0xFFA68A70)         // Warm Artisanal Taupe for CTAs, highlights & tags
+val BrandDarkNavy = Color(0xFF202020)        // Deep Ink Black for headers, hero cards, logo & text
+val BrandSecondary = Color(0xFF202020)       // Deep Ink Black
+val BrandAccent = Color(0xFF9A856B)          // Deeper Warm Taupe / Bronze Accent
+val BrandLightBlue = Color(0xFFF4EFEA)       // Warm Linen tint for badges, delivery tags & chips
+val BrandBlueBorder = Color(0xFFE8E5DF)      // Delicate Linen Outline
 val BrandCream = Color(0xFFFFFFFF)           // Clean Pure White
-val BrandBackground = Color(0xFFF8FAFC)      // Ultra-soft neutral canvas background
+val BrandBackground = Color(0xFFFAF9F6)      // Ivory Linen canvas background
 
-val TextPrimary = Color(0xFF0A1940)          // Crisp Deep Midnight Navy for headlines
-val TextSecondary = Color(0xFF475569)        // Slate Grey for body copy
-val TextMuted = Color(0xFF94A3B8)            // Light Slate for placeholders & counts
-val TextBlue = Color(0xFF2563EB)             // Royal Blue for eyebrows & action text
+val TextPrimary = Color(0xFF202020)          // Crisp Deep Ink Black for headlines & titles
+val TextSecondary = Color(0xFF6F6659)        // Warm Charcoal Stone for body copy
+val TextMuted = Color(0xFF77736E)            // Muted Warm Stone for placeholders & secondary meta
+val TextBlue = Color(0xFFA68A70)             // Artisanal Taupe for eyebrows & action text
 
-val SurfaceCard = Color(0xFFFFFFFF)
-val SurfaceBorder = Color(0xFFE2E8F0)        // Delicate Grey Border
-val SurfaceBorderActive = Color(0xFFBFDBFE)  // Soft Blue Active Accent Border
+val SurfaceCard = Color(0xFFFFFFFF)          // Pure White Surface
+val SurfaceBorder = Color(0xFFE8E5DF)        // Delicate Linen Border
+val SurfaceBorderActive = Color(0xFFA68A70)  // Artisanal Taupe Active Accent Border
 
-val StatusSuccess = Color(0xFF10B981)
-val StatusWarning = Color(0xFFF59E0B)
-val StatusError = Color(0xFFEF4444)
+val StatusSuccess = Color(0xFF8D967C)        // Botanical Sage Green
+val StatusWarning = Color(0xFFC28E58)        // Warm Artisanal Bronze / Amber
+val StatusError = Color(0xFFB91C1C)          // Editorial Crimson
 
 // Compatibility aliases
-val BrandPastelPink = Color(0xFFDBEAFE)
-val BrandLightPink = Color(0xFFEFF6FF)
+val BrandPastelPink = Color(0xFFE8E5DF)
+val BrandLightPink = Color(0xFFF4EFEA)

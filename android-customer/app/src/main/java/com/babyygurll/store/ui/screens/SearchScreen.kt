@@ -112,7 +112,7 @@ fun SearchScreen(
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    unfocusedBorderColor = Color(0xFF3B82F6),
+                    unfocusedBorderColor = SurfaceBorder,
                     focusedBorderColor = BrandPrimary,
                     unfocusedContainerColor = Color.White,
                     focusedContainerColor = Color.White

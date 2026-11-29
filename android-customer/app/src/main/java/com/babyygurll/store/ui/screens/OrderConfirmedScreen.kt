@@ -142,7 +142,7 @@ fun OrderConfirmedScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .clip(CircleShape)
-                        .background(Color(0xFFDBEAFE))
+                        .background(BrandLightBlue)
                 )
                 // Inner blue circle
                 Box(
@@ -262,7 +262,7 @@ fun OrderConfirmedScreen(
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = Color(0xFFF8FAFC),
+                                color = BrandBackground,
                                 modifier = Modifier.size(52.dp)
                             ) {
                                 BoutiqueImage(
@@ -325,7 +325,7 @@ fun OrderConfirmedScreen(
 
                     Row(verticalAlignment = Alignment.Top) {
                         Surface(
-                            color = Color(0xFFEFF6FF),
+                            color = BrandLightBlue,
                             shape = CircleShape,
                             modifier = Modifier.size(32.dp)
                         ) {

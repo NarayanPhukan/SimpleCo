@@ -15,7 +15,7 @@ private val LightColorScheme = lightColorScheme(
     primary = BrandPrimary,
     onPrimary = Color.White,
     primaryContainer = BrandLightBlue,
-    onPrimaryContainer = BrandPrimary,
+    onPrimaryContainer = BrandDarkNavy,
     secondary = BrandSecondary,
     onSecondary = Color.White,
     secondaryContainer = BrandLightBlue,
@@ -25,7 +25,7 @@ private val LightColorScheme = lightColorScheme(
     surface = Color.White,
     onBackground = TextPrimary,
     onSurface = TextPrimary,
-    surfaceVariant = Color(0xFFF1F5F9),
+    surfaceVariant = Color(0xFFEEE9DF),
     onSurfaceVariant = TextSecondary,
     outline = SurfaceBorder
 )
@@ -39,8 +39,11 @@ fun BabyyGurllCustomerTheme(
     if (!view.isInEditMode) {
         SideEffect {
             val window = (view.context as Activity).window
-            window.statusBarColor = Color.White.toArgb()
-            WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = true
+            window.statusBarColor = BrandBackground.toArgb()
+            window.navigationBarColor = BrandBackground.toArgb()
+            val controller = WindowCompat.getInsetsController(window, view)
+            controller.isAppearanceLightStatusBars = true
+            controller.isAppearanceLightNavigationBars = true
         }
     }
 
@@ -50,4 +53,3 @@ fun BabyyGurllCustomerTheme(
         content = content
     )
 }
-

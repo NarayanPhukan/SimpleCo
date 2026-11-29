@@ -39,9 +39,11 @@ fun BabyyGurllAdminTheme(
     if (!view.isInEditMode) {
         SideEffect {
             val window = (view.context as Activity).window
-            window.statusBarColor = BrandSecondary.toArgb()
-            window.navigationBarColor = BrandSecondary.toArgb()
-            WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = false
+            window.statusBarColor = BrandBackground.toArgb()
+            window.navigationBarColor = BrandBackground.toArgb()
+            val controller = WindowCompat.getInsetsController(window, view)
+            controller.isAppearanceLightStatusBars = true
+            controller.isAppearanceLightNavigationBars = true
         }
     }
 
@@ -51,4 +53,3 @@ fun BabyyGurllAdminTheme(
         content = content
     )
 }
-

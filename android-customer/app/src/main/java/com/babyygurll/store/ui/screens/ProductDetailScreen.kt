@@ -153,7 +153,7 @@ fun ProductDetailScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(380.dp)
-                    .background(Color(0xFFF8FAFC))
+                    .background(BrandBackground)
             ) {
                 // Interactive Swipeable HorizontalPager
                 HorizontalPager(
@@ -305,7 +305,7 @@ fun ProductDetailScreen(
 
                     // Page Pill: "1/4"
                     Surface(
-                        color = Color(0xCC0A1940),
+                        color = Color(0xCC202020),
                         shape = RoundedCornerShape(12.dp)
                     ) {
                         Text(
@@ -361,7 +361,7 @@ fun ProductDetailScreen(
             Column(modifier = Modifier.padding(20.dp)) {
                 // Availability Pill Badge
                 Surface(
-                    color = if (isAvailable) Color(0xFFEBF3FC) else Color(0xFFFEE2E2),
+                    color = if (isAvailable) BrandLightBlue else Color(0xFFFEE2E2),
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.padding(bottom = 12.dp)
                 ) {
@@ -468,7 +468,7 @@ fun ProductDetailScreen(
 
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
-                                color = if (isSelected) Color(0xFFEFF6FF) else Color(0xFFF8FAFC),
+                                color = if (isSelected) BrandLightBlue else BrandBackground,
                                 border = BorderStroke(
                                     if (isSelected) 1.5.dp else 1.dp,
                                     if (isSelected) BrandPrimary else SurfaceBorder

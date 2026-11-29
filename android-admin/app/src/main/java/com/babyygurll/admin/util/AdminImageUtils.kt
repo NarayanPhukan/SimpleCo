@@ -122,7 +122,7 @@ fun AdminProductImage(
     }
 
     Box(
-        modifier = modifier.background(Color(0xFFF1F5F9)),
+        modifier = modifier.background(Color(0xFFEEE9DF)),
         contentAlignment = Alignment.Center
     ) {
         when {

@@ -134,8 +134,8 @@ fun ForgotPasswordScreen(
                     Box(
                         modifier = Modifier
                             .size(72.dp)
-                            .background(Color(0xFFEFF6FF), RoundedCornerShape(20.dp))
-                            .border(1.dp, Color(0xFFBFDBFE), RoundedCornerShape(20.dp)),
+                            .background(BrandLightBlue, RoundedCornerShape(20.dp))
+                            .border(1.dp, BrandBlueBorder, RoundedCornerShape(20.dp)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -266,8 +266,8 @@ fun ForgotPasswordScreen(
                     Box(
                         modifier = Modifier
                             .size(72.dp)
-                            .background(Color(0xFFEFF6FF), RoundedCornerShape(20.dp))
-                            .border(1.dp, Color(0xFFBFDBFE), RoundedCornerShape(20.dp)),
+                            .background(BrandLightBlue, RoundedCornerShape(20.dp))
+                            .border(1.dp, BrandBlueBorder, RoundedCornerShape(20.dp)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -310,9 +310,9 @@ fun ForgotPasswordScreen(
                     if (!generatedOtp.isNullOrBlank()) {
                         Spacer(modifier = Modifier.height(16.dp))
                         Surface(
-                            color = Color(0xFFEFF6FF),
+                            color = BrandLightBlue,
                             shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, Color(0xFFBFDBFE)),
+                            border = BorderStroke(1.dp, BrandBlueBorder),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
@@ -460,8 +460,8 @@ fun ForgotPasswordScreen(
                     Box(
                         modifier = Modifier
                             .size(72.dp)
-                            .background(Color(0xFFEFF6FF), RoundedCornerShape(20.dp))
-                            .border(1.dp, Color(0xFFBFDBFE), RoundedCornerShape(20.dp)),
+                            .background(BrandLightBlue, RoundedCornerShape(20.dp))
+                            .border(1.dp, BrandBlueBorder, RoundedCornerShape(20.dp)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -550,7 +550,7 @@ fun ForgotPasswordScreen(
                                     .weight(1f)
                                     .height(4.dp)
                                     .background(
-                                        color = if (i < strengthScore) BrandPrimary else Color(0xFFE2E8F0),
+                                        color = if (i < strengthScore) BrandPrimary else SurfaceBorder,
                                         shape = RoundedCornerShape(2.dp)
                                     )
                             )
@@ -668,8 +668,8 @@ fun ForgotPasswordScreen(
                     Box(
                         modifier = Modifier
                             .size(72.dp)
-                            .background(Color(0xFFEFF6FF), RoundedCornerShape(20.dp))
-                            .border(1.dp, Color(0xFFBFDBFE), RoundedCornerShape(20.dp)),
+                            .background(BrandLightBlue, RoundedCornerShape(20.dp))
+                            .border(1.dp, BrandBlueBorder, RoundedCornerShape(20.dp)),
                         contentAlignment = Alignment.Center
                     ) {
                         Surface(

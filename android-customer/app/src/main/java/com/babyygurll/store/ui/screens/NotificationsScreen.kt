@@ -186,7 +186,7 @@ fun NotificationsScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Surface(
-                            color = Color(0xFFF1F5F9),
+                            color = BrandLightBlue,
                             shape = CircleShape,
                             modifier = Modifier.size(72.dp)
                         ) {
@@ -263,14 +263,14 @@ private fun CustomerNotificationCard(
 ) {
     val (typeBg, typeColor, typeIcon, typeTag) = when (notification.type) {
         "order" -> Quad(Color(0xFFF0FDF4), Color(0xFF16A34A), Icons.Outlined.ShoppingBag, "Order Update")
-        "shipping" -> Quad(Color(0xFFEFF6FF), Color(0xFF2563EB), Icons.Outlined.LocalShipping, "Dispatch")
+        "shipping" -> Quad(BrandLightBlue, BrandPrimary, Icons.Outlined.LocalShipping, "Dispatch")
         "promotion", "broadcast" -> Quad(Color(0xFFFDF2F8), Color(0xFFDB2777), Icons.Outlined.AutoAwesome, "Atelier News")
-        else -> Quad(Color(0xFFF8FAFC), Color(0xFF475569), Icons.Outlined.Notifications, "Boutique Alert")
+        else -> Quad(BrandBackground, TextSecondary, Icons.Outlined.Notifications, "Boutique Alert")
     }
 
     Card(
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = if (notification.isRead) Color.White else Color(0xFFF8FAFC)),
+        colors = CardDefaults.cardColors(containerColor = if (notification.isRead) Color.White else BrandBackground),
         border = BorderStroke(
             1.dp,
             if (notification.isRead) SurfaceBorder else BrandPrimary.copy(alpha = 0.5f)
@@ -348,7 +348,7 @@ private fun CustomerNotificationCard(
                 Text(
                     text = notification.message,
                     fontSize = 12.sp,
-                    color = Color(0xFF475569),
+                    color = TextSecondary,
                     lineHeight = 18.sp
                 )
 
@@ -356,7 +356,7 @@ private fun CustomerNotificationCard(
                 if (!orderId.isNullOrBlank()) {
                     Spacer(modifier = Modifier.height(8.dp))
                     Surface(
-                        color = Color(0xFFEEF2FF),
+                        color = BrandLightBlue,
                         shape = RoundedCornerShape(6.dp),
                         modifier = Modifier.clickable { onNavigateToOrder(orderId) }
                     ) {

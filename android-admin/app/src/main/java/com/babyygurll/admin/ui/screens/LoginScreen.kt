@@ -65,7 +65,7 @@ fun LoginScreen(
                 Brush.verticalGradient(
                     colors = listOf(
                         MidnightNavy,
-                        Color(0xFF010C35)
+                        Color(0xFF141414)
                     )
                 )
             )
@@ -122,7 +122,7 @@ fun LoginScreen(
                     // Auth Mode Selector Tabs
                     TabRow(
                         selectedTabIndex = selectedTab,
-                        containerColor = Color(0xFFF1F4FA),
+                        containerColor = BrandPrimaryLight,
                         contentColor = RoyalBlue,
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))

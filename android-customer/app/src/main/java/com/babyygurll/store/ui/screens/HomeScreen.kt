@@ -156,7 +156,7 @@ fun HomeScreen(
                                 Column {
                                     Text(
                                         text = "HANDMADE • JUST FOR YOU",
-                                        color = Color(0xFF93C5FD),
+                                        color = Color(0xFFD6C6AF),
                                         fontSize = 9.sp,
                                         fontWeight = FontWeight.Bold,
                                         letterSpacing = 1.sp
@@ -172,7 +172,7 @@ fun HomeScreen(
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
                                         text = "Little things, made beautifully.",
-                                        color = Color(0xFFCBD5E1),
+                                        color = Color(0xFFD8D3CA),
                                         fontSize = 11.sp
                                     )
                                 }
@@ -241,7 +241,7 @@ fun HomeScreen(
                                 modifier = Modifier
                                     .weight(0.95f)
                                     .fillMaxHeight()
-                                    .background(Color(0xFFF1F5F9))
+                                    .background(Color(0xFFEEE9DF))
                             ) {
                                 Image(
                                     painter = painterResource(id = R.drawable.hero_banner),
@@ -495,7 +495,7 @@ fun ProductGridCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(1f)
-                    .background(Color(0xFFF8FAFC))
+                    .background(BrandBackground)
             ) {
                 BoutiqueImage(
                     imageUrl = product.resolvedPrimaryImage,

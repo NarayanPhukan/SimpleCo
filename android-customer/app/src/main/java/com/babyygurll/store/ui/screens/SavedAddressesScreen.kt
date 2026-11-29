@@ -312,7 +312,7 @@ fun SavedAddressesScreen(
                 Card(
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = Color.White),
-                    border = BorderStroke(1.5.dp, Color(0xFF3B82F6)),
+                    border = BorderStroke(1.5.dp, BrandPrimary),
                     elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -325,7 +325,7 @@ fun SavedAddressesScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Surface(
-                                    color = Color(0xFFEFF6FF),
+                                    color = BrandLightBlue,
                                     shape = RoundedCornerShape(8.dp)
                                 ) {
                                     Row(
@@ -462,7 +462,7 @@ fun SavedAddressesScreen(
 
                         // Bottom Highlight Strip: Selected for checkout
                         Surface(
-                            color = Color(0xFFEFF6FF),
+                            color = BrandLightBlue,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
