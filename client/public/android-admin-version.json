@@ -1,9 +1,9 @@
 {
-  "latestVersionCode": 25,
-  "latestVersionName": "1.7.6",
+  "latestVersionCode": 26,
+  "latestVersionName": "1.8.0",
   "minRequiredVersionCode": 1,
-  "releaseNotes": "• Permanent product code (SKU) locking: once generated, SKU is permanently fixed and can never be modified\n• Server-side immutable SKU enforcement\n• Automated product tags and zero-placeholder clean creation flow\n• Official 'BG' monogram studio icon & luxury branding",
+  "releaseNotes": "• Website Atelier Luxury Theme: Ivory linen, artisanal taupe & ink black palette\n• Real-time order shipping tracking & automated dispatch waybills\n• Instant inventory synchronization and live revenue analytics\n• Performance optimizations and enhanced order status controls",
   "downloadUrl": "https://raw.githubusercontent.com/NarayanPhukan/SimpleCo/main/android-admin/babyygurll-admin.apk",
-  "releaseDate": "2026-11-07",
+  "releaseDate": "2026-11-30",
   "critical": false
 }

@@ -1,9 +1,9 @@
 {
-  "latestVersionCode": 22,
-  "latestVersionName": "1.4.6",
+  "latestVersionCode": 23,
+  "latestVersionName": "1.5.0",
   "minRequiredVersionCode": 1,
-  "releaseNotes": "• Persistent product code (SKU) and enhanced product catalog discovery\n• Integrated automated product tags into search and categories\n• Dedicated fixed luxury hero banner on home boutique\n• Official 'BG' monogram launcher icon & luxury branding",
+  "releaseNotes": "• Website Atelier Luxury Theme: Ivory linen, artisanal taupe & ink black palette\n• Automated Shipping Calculation: Real-time route distance & delivery partner rates\n• Dynamic Checkout: Auto-calculates total amount (Product price + Shipping charge)\n• Enhanced performance and live order tracking",
   "downloadUrl": "https://raw.githubusercontent.com/NarayanPhukan/SimpleCo/main/android-customer/babyygurll-boutique.apk",
-  "releaseDate": "2026-11-07",
+  "releaseDate": "2026-11-30",
   "critical": false
 }

@@ -19,21 +19,21 @@ const DEFAULT_CONFIG = {
   adminPassword: 'admin123',
   adminRazorpayAccountId: '',
   appVersion: {
-    latestVersionCode: 25,
-    latestVersionName: '1.7.6',
+    latestVersionCode: 26,
+    latestVersionName: '1.8.0',
     minRequiredVersionCode: 1,
-    releaseNotes: '• Permanent product code (SKU) locking: once generated, SKU is permanently fixed and can never be modified\n• Server-side immutable SKU enforcement\n• Automated product tags and zero-placeholder clean creation flow\n• Official "BG" monogram studio icon & luxury branding',
+    releaseNotes: '• Website Atelier Luxury Theme: Ivory linen, artisanal taupe & ink black palette\n• Real-time order shipping tracking & automated dispatch waybills\n• Instant inventory synchronization and live revenue analytics\n• Performance optimizations and enhanced order status controls',
     downloadUrl: 'https://raw.githubusercontent.com/NarayanPhukan/SimpleCo/main/android-admin/babyygurll-admin.apk',
-    releaseDate: '2026-11-07',
+    releaseDate: '2026-11-30',
     critical: false
   },
   customerAppVersion: {
-    latestVersionCode: 22,
-    latestVersionName: '1.4.6',
+    latestVersionCode: 23,
+    latestVersionName: '1.5.0',
     minRequiredVersionCode: 1,
-    releaseNotes: '• Persistent product code (SKU) and enhanced product catalog discovery\n• Integrated automated product tags into search and categories\n• Dedicated fixed luxury hero banner on home boutique\n• Official "BG" monogram launcher icon & luxury branding',
+    releaseNotes: '• Website Atelier Luxury Theme: Ivory linen, artisanal taupe & ink black palette\n• Automated Shipping Calculation: Real-time route distance & delivery partner rates\n• Dynamic Checkout: Auto-calculates total amount (Product price + Shipping charge)\n• Enhanced performance and live order tracking',
     downloadUrl: 'https://raw.githubusercontent.com/NarayanPhukan/SimpleCo/main/android-customer/babyygurll-boutique.apk',
-    releaseDate: '2026-11-07',
+    releaseDate: '2026-11-30',
     critical: false
   }
 };
