@@ -430,7 +430,9 @@ export const CartDrawer = ({ isOpen, onClose, onProceedCheckout, onShowToast, on
               )}
               <div className="summary-row">
                 <span>Estimated Shipping</span>
-                <span>{totals.shipping === 0 ? 'FREE' : formatPrice(totals.shipping)}</span>
+                <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                  {totals.shipping > 0 ? formatPrice(totals.shipping) : 'Calculated at checkout by distance'}
+                </span>
               </div>
               <div className="summary-row">
                 <span>Estimated Tax (7%)</span>

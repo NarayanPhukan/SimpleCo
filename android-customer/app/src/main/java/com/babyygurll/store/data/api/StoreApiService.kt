@@ -93,6 +93,11 @@ interface StoreApiService {
         @Query("delivery_postcode") deliveryPostcode: String
     ): Response<ApiResponse<Map<String, Any>>>
 
+    @POST("shipping/calculate")
+    suspend fun calculateShipping(
+        @Body body: Map<String, @JvmSuppressWildcards Any>
+    ): Response<Map<String, Any>>
+
     @POST("payment/create-order")
     suspend fun createRazorpayOrder(
         @Body body: Map<String, @JvmSuppressWildcards Any>

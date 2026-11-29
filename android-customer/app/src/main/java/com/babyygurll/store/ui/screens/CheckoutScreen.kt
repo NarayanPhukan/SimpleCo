@@ -47,6 +47,10 @@ fun CheckoutScreen(
     val initialAddr = remember { viewModel.savedAddress }
     val grandTotal by viewModel.cartGrandTotal.collectAsState()
     val currentUser by viewModel.currentUser.collectAsState()
+    val shippingCharge by viewModel.cartShipping.collectAsState()
+    val shippingPartner by viewModel.shippingPartnerName.collectAsState()
+    val shippingDistance by viewModel.shippingDistanceKm.collectAsState()
+    val subtotal by viewModel.cartSubtotal.collectAsState()
 
     var name by remember { mutableStateOf(initialAddr.recipientName.ifBlank { currentUser?.name ?: "" }) }
     var phone by remember { mutableStateOf(initialAddr.phone.ifBlank { currentUser?.phone ?: "" }) }
@@ -62,6 +66,14 @@ fun CheckoutScreen(
 
     var stateExpanded by remember { mutableStateOf(false) }
     var formError by remember { mutableStateOf<String?>(null) }
+
+    // Auto-detect shipping charge by calculating distance against delivery partner
+    LaunchedEffect(zip) {
+        val clean = zip.replace("[^0-9]".toRegex(), "")
+        if (clean.length == 6) {
+            viewModel.detectShipping(clean)
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -142,8 +154,8 @@ fun CheckoutScreen(
                 ) {
                     Column {
                         Text(
-                            text = "Final payable",
-                            fontSize = 12.sp,
+                            text = if (shippingCharge > 0) "Product ₹${subtotal.toInt()} + Ship ₹${shippingCharge.toInt()}" else "Final payable",
+                            fontSize = 11.sp,
                             color = TextSecondary
                         )
                         Text(
@@ -786,6 +798,64 @@ fun CheckoutScreen(
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = BrandDarkNavy
+                                )
+                            }
+                        }
+
+                        HorizontalDivider(color = SurfaceBorder, thickness = 1.dp, modifier = Modifier.padding(vertical = 8.dp))
+
+                        // Products Subtotal
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Product Price (Subtotal)", fontSize = 12.sp, color = TextSecondary)
+                            Text("₹${subtotal.toInt()}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = BrandDarkNavy)
+                        }
+
+                        // Shipping Charge based on distance & partner
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                "Shipping ($shippingPartner${if (shippingDistance > 0) " · ~${shippingDistance}km" else ""})",
+                                fontSize = 12.sp,
+                                color = TextSecondary
+                            )
+                            Text(
+                                "+₹${shippingCharge.toInt()}",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = BrandPrimary
+                            )
+                        }
+
+                        // Total Calculation Formula Banner
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = BrandLightBlue,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Total Amount", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = BrandDarkNavy)
+                                Text(
+                                    "₹${subtotal.toInt()} + ₹${shippingCharge.toInt()} = ₹${grandTotal.toInt()}",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = BrandPrimary
                                 )
                             }
                         }

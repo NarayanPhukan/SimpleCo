@@ -69,6 +69,8 @@ export const CheckoutModal = ({
   });
 
   const [shippingMethod, setShippingMethod] = useState('standard');
+  const [shippingCalculation, setShippingCalculation] = useState(null);
+  const [isCalculatingShipping, setIsCalculatingShipping] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState('razorpay'); // 'razorpay' or 'cod'
   const [placedOrderId, setPlacedOrderId] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -213,11 +215,44 @@ export const CheckoutModal = ({
   if (!isOpen) return null;
 
   const totals = getTotals();
-  const shippingCost = 0; // Delivery charges removed for now (Free Delivery)
-  const grandTotal = Math.max(0, totals.subtotal - totals.discount + (totals.giftPackagingCost || 0) + shippingCost + totals.tax);
-
   const chosenAddr = addresses.find(a => (a._id === selectedAddressId || a.id === selectedAddressId)) 
     || (addresses.length > 0 ? addresses[0] : addrForm);
+
+  const activePincode = String(chosenAddr?.zip || addrForm?.zip || '').replace(/[^0-9]/g, '');
+
+  // Automatically detect shipping charge by calculating distance and running against delivery partner
+  useEffect(() => {
+    if (!isOpen || activePincode.length !== 6) return;
+    let isCancelled = false;
+
+    async function loadShippingCharges() {
+      setIsCalculatingShipping(true);
+      try {
+        const res = await api.calculateShipping({
+          deliveryPostcode: activePincode,
+          shippingMethod,
+          subtotal: totals.subtotal
+        });
+        if (!isCancelled && res.success) {
+          setShippingCalculation(res);
+        }
+      } catch (err) {
+        console.warn('Auto shipping rate detection:', err);
+      } finally {
+        if (!isCancelled) setIsCalculatingShipping(false);
+      }
+    }
+
+    loadShippingCharges();
+    return () => { isCancelled = true; };
+  }, [isOpen, activePincode, shippingMethod, totals.subtotal]);
+
+  const dynamicShippingRate = shippingCalculation
+    ? (shippingMethod === 'express' ? (shippingCalculation.options?.express?.rate || 119) : (shippingCalculation.options?.standard?.rate || 79))
+    : (shippingMethod === 'express' ? 119 : 79);
+
+  const shippingCost = dynamicShippingRate;
+  const grandTotal = Math.max(0, totals.subtotal - totals.discount + (totals.giftPackagingCost || 0) + shippingCost + totals.tax);
 
   const handleNextToStep2 = async () => {
     const isAddingAddress = addresses.length === 0 || showAddressForm;
@@ -480,8 +515,12 @@ export const CheckoutModal = ({
                 <strong style={{ color: 'var(--text-dark)' }}>{chosenAddr?.recipientName} ({chosenAddr?.city})</strong>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem', fontSize: '0.85rem' }}>
-                <span style={{ color: 'var(--text-muted)' }}>Shipping Speed:</span>
-                <strong style={{ color: 'var(--text-dark)' }}>{shippingMethod === 'express' ? 'Priority Air Express (1-2 Days)' : 'Pan-India Standard (3-5 Days)'}</strong>
+                <span style={{ color: 'var(--text-muted)' }}>Delivery Partner:</span>
+                <strong style={{ color: 'var(--text-dark)' }}>{shippingCalculation?.partner?.name || (shippingMethod === 'express' ? 'Priority Air Express' : 'Pan-India Standard')} ({shippingCalculation ? `~${shippingCalculation.distanceKm} km` : 'Tracked'})</strong>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem', fontSize: '0.85rem' }}>
+                <span style={{ color: 'var(--text-muted)' }}>Total Amount Paid:</span>
+                <strong style={{ color: 'var(--primary)' }}>{formatPrice(grandTotal)} ({formatPrice(totals.subtotal)} + {formatPrice(shippingCost)} delivery)</strong>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem' }}>
                 <span style={{ color: 'var(--text-muted)' }}>Payment Method:</span>
@@ -1094,6 +1133,24 @@ export const CheckoutModal = ({
                       </button>
                     </div>
 
+                    {/* Auto-detected Distance & Courier Partner Card */}
+                    <div style={{ background: '#FAF9F6', border: '1px solid #E8E5DF', borderRadius: '8px', padding: '0.9rem 1.2rem', marginBottom: '1.25rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.6rem' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                        <span style={{ fontSize: '1.25rem' }}>🚚</span>
+                        <div>
+                          <strong style={{ fontSize: '0.9rem', color: '#202020' }}>
+                            {shippingCalculation ? `Route Distance: ~${shippingCalculation.distanceKm} km from Studio` : (isCalculatingShipping ? 'Calculating delivery distance...' : 'Delivery Partner Network')}
+                          </strong>
+                          <p style={{ fontSize: '0.8rem', color: '#6F6659', margin: '0.15rem 0 0' }}>
+                            Matched Carrier: <strong>{shippingCalculation?.partner?.name || 'Express Courier Network'}</strong> ({shippingCalculation?.zone || 'Direct Dispatch'})
+                          </p>
+                        </div>
+                      </div>
+                      <span style={{ background: '#F4EFEA', color: '#A68A70', padding: '0.25rem 0.65rem', borderRadius: '4px', fontSize: '0.75rem', fontWeight: 700, border: '1px solid #E8E5DF' }}>
+                        {isCalculatingShipping ? 'Calculating...' : (shippingCalculation?.isLivePartnerRate ? '✓ Live Partner Rates' : 'Standard Partner Slabs')}
+                      </span>
+                    </div>
+
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', marginBottom: '1.75rem' }}>
                       <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '1.2rem', border: `1.5px solid ${shippingMethod === 'standard' ? 'var(--primary)' : 'var(--border-subtle)'}`, borderRadius: 'var(--radius-md)', background: shippingMethod === 'standard' ? 'var(--primary-light)' : '#FFFFFF', cursor: 'pointer', transition: 'all 0.2s ease' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
@@ -1106,12 +1163,16 @@ export const CheckoutModal = ({
                             style={{ accentColor: 'var(--primary)' }}
                           />
                           <div>
-                            <strong style={{ fontSize: '0.98rem', color: 'var(--text-dark)' }}>Pan-India Standard Delivery (3-5 Days)</strong>
-                            <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', margin: '0.15rem 0 0' }}>Tracked express delivery across India with live SMS updates</p>
+                            <strong style={{ fontSize: '0.98rem', color: 'var(--text-dark)' }}>
+                              Pan-India Standard Delivery ({shippingCalculation?.options?.standard?.etd || '3-5 Days'})
+                            </strong>
+                            <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', margin: '0.15rem 0 0' }}>
+                              Delivered by {shippingCalculation?.options?.standard?.name || 'Surface Courier'} · Tracked express delivery across India
+                            </p>
                           </div>
                         </div>
                         <span style={{ fontWeight: 700, color: 'var(--primary)', fontSize: '0.95rem' }}>
-                          FREE
+                          {formatPrice(shippingCalculation?.options?.standard?.rate || 79)}
                         </span>
                       </label>
 
@@ -1126,11 +1187,17 @@ export const CheckoutModal = ({
                             style={{ accentColor: 'var(--primary)' }}
                           />
                           <div>
-                            <strong style={{ fontSize: '0.98rem', color: 'var(--text-dark)' }}>Priority Air Express (1-2 Days)</strong>
-                            <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', margin: '0.15rem 0 0' }}>Fast-track craft allocation + handwritten calligraphy card</p>
+                            <strong style={{ fontSize: '0.98rem', color: 'var(--text-dark)' }}>
+                              Priority Air Express ({shippingCalculation?.options?.express?.etd || '1-2 Days'})
+                            </strong>
+                            <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', margin: '0.15rem 0 0' }}>
+                              Priority air transit via {shippingCalculation?.options?.express?.name || 'Blue Dart Air'} + Handwritten calligraphy card
+                            </p>
                           </div>
                         </div>
-                        <span style={{ fontWeight: 700, color: 'var(--primary)', fontSize: '0.95rem' }}>FREE</span>
+                        <span style={{ fontWeight: 700, color: 'var(--primary)', fontSize: '0.95rem' }}>
+                          {formatPrice(shippingCalculation?.options?.express?.rate || 119)}
+                        </span>
                       </label>
                     </div>
 
@@ -1317,11 +1384,23 @@ export const CheckoutModal = ({
                   )}
 
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.88rem', color: 'var(--text-muted)' }}>
-                    <span>Shipping ({shippingMethod === 'express' ? 'Priority Air' : 'Standard'})</span>
-                    <span style={{ color: shippingCost === 0 ? 'var(--primary)' : 'var(--text-dark)', fontWeight: shippingCost === 0 ? 700 : 600 }}>
-                      {shippingCost === 0 ? 'FREE' : formatPrice(shippingCost)}
+                    <span>Shipping ({shippingMethod === 'express' ? (shippingCalculation?.options?.express?.name || 'Priority Air') : (shippingCalculation?.options?.standard?.name || 'Standard')})</span>
+                    <span style={{ color: 'var(--text-dark)', fontWeight: 600 }}>
+                      +{formatPrice(shippingCost)}
                     </span>
                   </div>
+
+                  {shippingCalculation && (
+                    <div style={{ background: '#FAF9F6', border: '1px solid #E8E5DF', borderRadius: '6px', padding: '0.6rem 0.75rem', margin: '0.4rem 0', fontSize: '0.78rem', color: '#6F6659' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.25rem' }}>
+                        <span>Distance: <strong>~{shippingCalculation.distanceKm} km</strong></span>
+                        <span>Carrier: <strong>{shippingCalculation.partner?.name || 'Express'}</strong></span>
+                      </div>
+                      <div style={{ fontWeight: 600, color: '#202020', fontSize: '0.8rem' }}>
+                        {formatPrice(totals.subtotal)} (Product) + {formatPrice(shippingCost)} (Shipping) = {formatPrice(grandTotal)}
+                      </div>
+                    </div>
+                  )}
 
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
                     <span>Estimated Taxes</span>

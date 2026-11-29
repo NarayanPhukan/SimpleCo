@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const shiprocketService = require('../services/shiprocketService');
+const { calculateShipping } = require('../services/shippingService');
 
 // @desc    Check Shiprocket connection status
 // @route   GET /api/shipping/status
@@ -12,6 +13,88 @@ router.get('/status', async (req, res) => {
     emailConfigured: !!process.env.SHIPROCKET_EMAIL,
     passwordConfigured: !!process.env.SHIPROCKET_PASSWORD
   });
+});
+
+// @desc    Calculate distance and shipping rate against delivery partner
+// @route   POST /api/shipping/calculate
+router.post('/calculate', async (req, res) => {
+  try {
+    const {
+      deliveryPostcode,
+      pincode,
+      zip,
+      pickupPostcode,
+      shippingMethod = 'standard',
+      weightKg = 0.5,
+      subtotal = 0
+    } = req.body;
+
+    const targetPin = deliveryPostcode || pincode || zip;
+    if (!targetPin) {
+      return res.status(400).json({
+        success: false,
+        message: 'Delivery PIN code is required to calculate shipping.'
+      });
+    }
+
+    const calculation = await calculateShipping({
+      deliveryPostcode: targetPin,
+      pickupPostcode,
+      shippingMethod,
+      weightKg,
+      subtotal
+    });
+
+    res.json(calculation);
+  } catch (error) {
+    console.error('Shipping calculation error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to calculate shipping charges.',
+      error: error.message
+    });
+  }
+});
+
+// @desc    Calculate distance and shipping rate via GET query
+// @route   GET /api/shipping/calculate
+router.get('/calculate', async (req, res) => {
+  try {
+    const {
+      deliveryPostcode,
+      pincode,
+      zip,
+      pickupPostcode,
+      shippingMethod = 'standard',
+      weightKg = 0.5,
+      subtotal = 0
+    } = req.query;
+
+    const targetPin = deliveryPostcode || pincode || zip;
+    if (!targetPin) {
+      return res.status(400).json({
+        success: false,
+        message: 'Delivery PIN code is required to calculate shipping.'
+      });
+    }
+
+    const calculation = await calculateShipping({
+      deliveryPostcode: targetPin,
+      pickupPostcode,
+      shippingMethod,
+      weightKg: Number(weightKg) || 0.5,
+      subtotal: Number(subtotal) || 0
+    });
+
+    res.json(calculation);
+  } catch (error) {
+    console.error('Shipping calculation error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to calculate shipping charges.',
+      error: error.message
+    });
+  }
 });
 
 // @desc    Check courier serviceability by Indian Pincode

@@ -361,6 +361,19 @@ export const api = {
     return res.json();
   },
 
+  async calculateShipping({ deliveryPostcode, shippingMethod = 'standard', subtotal = 0, weightKg = 0.5 }) {
+    const res = await fetch(`${API_BASE}/shipping/calculate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deliveryPostcode, shippingMethod, subtotal, weightKg })
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.message || 'Shipping calculation failed');
+    }
+    return res.json();
+  },
+
   async checkPincodeServiceability(deliveryPostcode) {
     const res = await fetch(`${API_BASE}/shipping/serviceability`, {
       method: 'POST',

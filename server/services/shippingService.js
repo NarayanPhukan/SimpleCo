@@ -1,0 +1,457 @@
+// Automated Shipping Calculation Service with Geographical Distance & Delivery Partner Rates
+// Calculates Haversine distance in km from store origin to customer delivery PIN code,
+// runs against live Shiprocket delivery partner API (Blue Dart, Delhivery, DTDC, etc.),
+// and falls back to distance-based courier partner slabs.
+
+const shiprocketService = require('./shiprocketService');
+const StoreSetting = require('../models/StoreSetting');
+
+// Indian 2-digit PIN Code prefix geographical centroids (lat/lon)
+// Covers all 9 postal zones & 28 states / 8 UTs across India
+const INDIA_PIN_CENTROIDS = {
+  // Zone 1: Northern (Delhi, Haryana, Punjab, Himachal Pradesh, J&K, Ladakh, Chandigarh)
+  '11': { name: 'Delhi NCR', state: 'Delhi', lat: 28.6139, lon: 77.2090 },
+  '12': { name: 'Gurugram / Faridabad / South Haryana', state: 'Haryana', lat: 28.4595, lon: 77.0266 },
+  '13': { name: 'Karnal / Ambala / North Haryana', state: 'Haryana', lat: 30.1500, lon: 76.9000 },
+  '14': { name: 'Ludhiana / Jalandhar / East Punjab', state: 'Punjab', lat: 30.9010, lon: 75.8573 },
+  '15': { name: 'Bathinda / Ferozepur / West Punjab', state: 'Punjab', lat: 30.2110, lon: 74.9455 },
+  '16': { name: 'Chandigarh / Mohali / Panchkula', state: 'Chandigarh', lat: 30.7333, lon: 76.7794 },
+  '17': { name: 'Shimla / Dharamshala', state: 'Himachal Pradesh', lat: 31.1048, lon: 77.1734 },
+  '18': { name: 'Jammu Region', state: 'Jammu and Kashmir', lat: 32.7266, lon: 74.8570 },
+  '19': { name: 'Srinagar / Kashmir Valley', state: 'Jammu and Kashmir', lat: 34.0837, lon: 74.7973 },
+
+  // Zone 2: Northern 2 (Uttar Pradesh & Uttarakhand)
+  '20': { name: 'Noida / Ghaziabad / West UP', state: 'Uttar Pradesh', lat: 28.5355, lon: 77.3910 },
+  '21': { name: 'Kanpur / Fatehpur', state: 'Uttar Pradesh', lat: 26.4499, lon: 80.3319 },
+  '22': { name: 'Lucknow / Barabanki', state: 'Uttar Pradesh', lat: 26.8467, lon: 80.9462 },
+  '23': { name: 'Varanasi / Mirzapur', state: 'Uttar Pradesh', lat: 25.3176, lon: 82.9739 },
+  '24': { name: 'Dehradun / Haridwar / Garhwal', state: 'Uttarakhand', lat: 30.3165, lon: 78.0322 },
+  '25': { name: 'Meerut / Muzaffarnagar', state: 'Uttar Pradesh', lat: 28.9845, lon: 77.7064 },
+  '26': { name: 'Bareilly / Nainital / Kumaon', state: 'Uttarakhand', lat: 28.9667, lon: 79.5167 },
+  '27': { name: 'Gorakhpur / Basti', state: 'Uttar Pradesh', lat: 26.7606, lon: 83.3732 },
+  '28': { name: 'Jhansi / Bundelkhand', state: 'Uttar Pradesh', lat: 25.4484, lon: 78.5685 },
+
+  // Zone 3: Western 1 (Rajasthan, Gujarat, Daman, Diu, Dadra & Nagar Haveli)
+  '30': { name: 'Jaipur', state: 'Rajasthan', lat: 26.9124, lon: 75.7873 },
+  '31': { name: 'Udaipur / South Rajasthan', state: 'Rajasthan', lat: 24.5854, lon: 73.7125 },
+  '32': { name: 'Kota / Sawai Madhopur', state: 'Rajasthan', lat: 25.2138, lon: 75.8648 },
+  '33': { name: 'Bikaner / Sri Ganganagar', state: 'Rajasthan', lat: 28.0229, lon: 73.3119 },
+  '34': { name: 'Jodhpur / Jaisalmer', state: 'Rajasthan', lat: 26.2389, lon: 73.0243 },
+  '36': { name: 'Rajkot / Saurashtra', state: 'Gujarat', lat: 22.3039, lon: 70.8022 },
+  '37': { name: 'Kutch / Bhuj / Gandhidham', state: 'Gujarat', lat: 23.2420, lon: 69.6669 },
+  '38': { name: 'Ahmedabad / Gandhinagar', state: 'Gujarat', lat: 23.0225, lon: 72.5714 },
+  '39': { name: 'Surat / Vadodara / South Gujarat', state: 'Gujarat', lat: 21.1702, lon: 72.8311 },
+
+  // Zone 4: Western 2 (Maharashtra, Goa, Madhya Pradesh, Chhattisgarh)
+  '40': { name: 'Mumbai / Thane / Navi Mumbai', state: 'Maharashtra', lat: 19.0760, lon: 72.8777 },
+  '41': { name: 'Pune / Kolhapur / Solapur', state: 'Maharashtra', lat: 18.5204, lon: 73.8567 },
+  '42': { name: 'Nashik / Dhule / Jalgaon', state: 'Maharashtra', lat: 19.9975, lon: 73.7898 },
+  '43': { name: 'Aurangabad / Nanded / Marathwada', state: 'Maharashtra', lat: 19.8762, lon: 75.3433 },
+  '44': { name: 'Nagpur / Amravati / Vidarbha', state: 'Maharashtra', lat: 21.1458, lon: 79.0882 },
+  '45': { name: 'Indore / Ujjain / Malwa', state: 'Madhya Pradesh', lat: 22.7196, lon: 75.8577 },
+  '46': { name: 'Bhopal / Hoshangabad', state: 'Madhya Pradesh', lat: 23.2599, lon: 77.4126 },
+  '47': { name: 'Gwalior / Morena / Chambal', state: 'Madhya Pradesh', lat: 26.2183, lon: 78.1828 },
+  '48': { name: 'Jabalpur / Rewa / Mahakoshal', state: 'Madhya Pradesh', lat: 23.1815, lon: 79.9864 },
+  '49': { name: 'Raipur / Bilaspur', state: 'Chhattisgarh', lat: 21.2514, lon: 81.6296 },
+
+  // Zone 5: Southern 1 (Andhra Pradesh, Telangana, Karnataka)
+  '50': { name: 'Hyderabad / Secunderabad', state: 'Telangana', lat: 17.3850, lon: 78.4867 },
+  '51': { name: 'Tirupati / Kadapa / Rayalaseema', state: 'Andhra Pradesh', lat: 13.6288, lon: 79.4192 },
+  '52': { name: 'Vijayawada / Guntur / Coastal AP', state: 'Andhra Pradesh', lat: 16.5062, lon: 80.6480 },
+  '53': { name: 'Visakhapatnam / Vizianagaram', state: 'Andhra Pradesh', lat: 17.6868, lon: 83.2185 },
+  '56': { name: 'Bengaluru / Bangalore Urban', state: 'Karnataka', lat: 12.9716, lon: 77.5946 },
+  '57': { name: 'Mysuru / Mangaluru / Coastal Karnataka', state: 'Karnataka', lat: 12.2958, lon: 76.6394 },
+  '58': { name: 'Hubballi-Dharwad / North Karnataka', state: 'Karnataka', lat: 15.3647, lon: 75.1240 },
+  '59': { name: 'Belagavi / Karwar / Western Karnataka', state: 'Karnataka', lat: 15.8497, lon: 74.4977 },
+
+  // Zone 6: Southern 2 (Tamil Nadu, Kerala, Lakshadweep, Puducherry)
+  '60': { name: 'Chennai / Kanchipuram', state: 'Tamil Nadu', lat: 13.0827, lon: 80.2707 },
+  '61': { name: 'Tiruchirappalli / Thanjavur / Central TN', state: 'Tamil Nadu', lat: 10.7905, lon: 78.7047 },
+  '62': { name: 'Madurai / Tirunelveli / South TN', state: 'Tamil Nadu', lat: 9.9252, lon: 78.1198 },
+  '63': { name: 'Salem / Vellore / North TN', state: 'Tamil Nadu', lat: 12.9165, lon: 79.1325 },
+  '64': { name: 'Coimbatore / Tiruppur / Nilgiris', state: 'Tamil Nadu', lat: 11.0168, lon: 76.9558 },
+  '67': { name: 'Kozhikode / Kannur / North Kerala', state: 'Kerala', lat: 11.2588, lon: 75.7804 },
+  '68': { name: 'Kochi / Ernakulam / Central Kerala', state: 'Kerala', lat: 9.9312, lon: 76.2673 },
+  '69': { name: 'Thiruvananthapuram / Kollam', state: 'Kerala', lat: 8.5241, lon: 76.9366 },
+
+  // Zone 7: Eastern 1 (West Bengal, Odisha, Assam, Northeast, Andaman)
+  '70': { name: 'Kolkata Metropolitan', state: 'West Bengal', lat: 22.5726, lon: 88.3639 },
+  '71': { name: 'Howrah / Hooghly', state: 'West Bengal', lat: 22.5958, lon: 88.2636 },
+  '72': { name: 'Medinipur / Haldia / South Bengal', state: 'West Bengal', lat: 22.4257, lon: 87.3199 },
+  '73': { name: 'Siliguri / Darjeeling / North Bengal', state: 'West Bengal', lat: 26.7271, lon: 88.3953 },
+  '74': { name: 'Malda / Murshidabad', state: 'West Bengal', lat: 24.1800, lon: 88.2700 },
+  '75': { name: 'Bhubaneswar / Cuttack / Puri', state: 'Odisha', lat: 20.2961, lon: 85.8245 },
+  '76': { name: 'Berhampur / South Odisha', state: 'Odisha', lat: 19.3149, lon: 84.7941 },
+  '77': { name: 'Rourkela / Sambalpur / West Odisha', state: 'Odisha', lat: 22.2604, lon: 84.8536 },
+  '78': { name: 'Guwahati / Assam Valley / Sibsagar', state: 'Assam', lat: 26.1445, lon: 91.7362 },
+  '79': { name: 'Shillong / Imphal / Agartala / Northeast', state: 'Meghalaya', lat: 25.5788, lon: 91.8933 },
+
+  // Zone 8: Eastern 2 (Bihar & Jharkhand)
+  '80': { name: 'Patna', state: 'Bihar', lat: 25.5941, lon: 85.1376 },
+  '81': { name: 'Gaya / Nalanda / South Bihar', state: 'Bihar', lat: 24.7914, lon: 85.0002 },
+  '82': { name: 'Ranchi / Hazaribagh', state: 'Jharkhand', lat: 23.3441, lon: 85.3096 },
+  '83': { name: 'Jamshedpur / Dhanbad / Bokaro', state: 'Jharkhand', lat: 22.8046, lon: 86.2029 },
+  '84': { name: 'Muzaffarpur / Darbhanga / North Bihar', state: 'Bihar', lat: 26.1209, lon: 85.3647 },
+  '85': { name: 'Bhagalpur / Purnia / East Bihar', state: 'Bihar', lat: 25.2425, lon: 86.9842 }
+};
+
+// Default Store Origin Centroid: Mumbai (400050)
+const DEFAULT_ORIGIN_PINCODE = '400050';
+
+/**
+ * Calculates Haversine distance in kilometers between two lat/lon coordinates
+ */
+function calculateHaversineKm(lat1, lon1, lat2, lon2) {
+  const R = 6371; // Earth radius in km
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLon = (lon2 - lon1) * Math.PI / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+    Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return Math.round(R * c);
+}
+
+/**
+ * Get geographic centroid for any 6-digit Indian PIN code
+ */
+function getPinCentroid(pincode) {
+  const clean = String(pincode || '').replace(/[^0-9]/g, '').slice(0, 6);
+  if (clean.length < 2) return null;
+
+  const prefix2 = clean.slice(0, 2);
+  if (INDIA_PIN_CENTROIDS[prefix2]) {
+    return INDIA_PIN_CENTROIDS[prefix2];
+  }
+
+  // Fallback zone centroid based on the first digit
+  const firstDigit = clean[0];
+  const zoneFallbacks = {
+    '1': { name: 'North India Zone', state: 'Delhi NCR', lat: 28.6139, lon: 77.2090 },
+    '2': { name: 'UP / Uttarakhand Zone', state: 'Uttar Pradesh', lat: 26.8467, lon: 80.9462 },
+    '3': { name: 'West Zone (Rajasthan/Gujarat)', state: 'Rajasthan', lat: 26.9124, lon: 75.7873 },
+    '4': { name: 'West Zone (Maharashtra/MP)', state: 'Maharashtra', lat: 19.0760, lon: 72.8777 },
+    '5': { name: 'South Zone 1 (AP/Telangana/Karnataka)', state: 'Karnataka', lat: 12.9716, lon: 77.5946 },
+    '6': { name: 'South Zone 2 (TN/Kerala)', state: 'Tamil Nadu', lat: 13.0827, lon: 80.2707 },
+    '7': { name: 'East / Northeast Zone', state: 'West Bengal', lat: 22.5726, lon: 88.3639 },
+    '8': { name: 'East Zone 2 (Bihar/Jharkhand)', state: 'Bihar', lat: 25.5941, lon: 85.1376 },
+    '9': { name: 'Army Post Zone', state: 'India', lat: 28.6139, lon: 77.2090 }
+  };
+
+  return zoneFallbacks[firstDigit] || INDIA_PIN_CENTROIDS['40'];
+}
+
+/**
+ * Detect geographical distance in km between two Indian PIN codes
+ */
+function calculateDistanceBetweenPins(originPin, destPin) {
+  const cleanOrigin = String(originPin || DEFAULT_ORIGIN_PINCODE).replace(/[^0-9]/g, '');
+  const cleanDest = String(destPin || '').replace(/[^0-9]/g, '');
+
+  // Exact same pincode -> local delivery (< 5 km)
+  if (cleanOrigin.length === 6 && cleanDest.length === 6 && cleanOrigin === cleanDest) {
+    return {
+      distanceKm: 5,
+      zone: 'Local Neighborhood',
+      isLocal: true,
+      origin: getPinCentroid(cleanOrigin),
+      destination: getPinCentroid(cleanDest)
+    };
+  }
+
+  // Same 3-digit sorting district -> intra-city (~15 km)
+  if (cleanOrigin.length >= 3 && cleanDest.length >= 3 && cleanOrigin.slice(0, 3) === cleanDest.slice(0, 3)) {
+    return {
+      distanceKm: 18,
+      zone: 'Intra-City / Metro',
+      isLocal: true,
+      origin: getPinCentroid(cleanOrigin),
+      destination: getPinCentroid(cleanDest)
+    };
+  }
+
+  // Same 2-digit state cluster -> regional (~65 km)
+  if (cleanOrigin.length >= 2 && cleanDest.length >= 2 && cleanOrigin.slice(0, 2) === cleanDest.slice(0, 2)) {
+    return {
+      distanceKm: 65,
+      zone: 'Intra-State / Regional',
+      isLocal: false,
+      origin: getPinCentroid(cleanOrigin),
+      destination: getPinCentroid(cleanDest)
+    };
+  }
+
+  const c1 = getPinCentroid(cleanOrigin) || INDIA_PIN_CENTROIDS['40'];
+  const c2 = getPinCentroid(cleanDest) || INDIA_PIN_CENTROIDS['11'];
+
+  const rawKm = calculateHaversineKm(c1.lat, c1.lon, c2.lat, c2.lon);
+  // Add 15% road curvature & routing buffer for realistic surface transit distance
+  const routeDistanceKm = Math.max(10, Math.round(rawKm * 1.15));
+
+  let zone = 'National Zone';
+  if (routeDistanceKm <= 50) zone = 'Local / Same City';
+  else if (routeDistanceKm <= 300) zone = 'Regional / Intra-State';
+  else if (routeDistanceKm <= 1000) zone = 'Inter-State Express';
+  else if (routeDistanceKm <= 2000) zone = 'Long Distance National';
+  else zone = 'Special / Remote National';
+
+  return {
+    distanceKm: routeDistanceKm,
+    zone,
+    isLocal: routeDistanceKm <= 50,
+    origin: c1,
+    destination: c2
+  };
+}
+
+/**
+ * Fallback courier partner distance pricing matrix
+ */
+function getFallbackPartnerRate(distanceKm, method = 'standard') {
+  const isExpress = String(method).toLowerCase() === 'express';
+
+  if (isExpress) {
+    if (distanceKm <= 50) {
+      return {
+        partner: 'Blue Dart Air Express',
+        mode: 'Air Express',
+        rate: 89,
+        estimatedDays: '1 Day',
+        rating: 4.9
+      };
+    } else if (distanceKm <= 300) {
+      return {
+        partner: 'Blue Dart Air Express',
+        mode: 'Air Express',
+        rate: 119,
+        estimatedDays: '1-2 Days',
+        rating: 4.8
+      };
+    } else if (distanceKm <= 1000) {
+      return {
+        partner: 'Blue Dart Air Express',
+        mode: 'Air Express',
+        rate: 139,
+        estimatedDays: '1-2 Days',
+        rating: 4.8
+      };
+    } else if (distanceKm <= 2000) {
+      return {
+        partner: 'Blue Dart Air Express',
+        mode: 'Air Express',
+        rate: 159,
+        estimatedDays: '2 Days',
+        rating: 4.7
+      };
+    } else {
+      return {
+        partner: 'Blue Dart Air Express',
+        mode: 'Air Express',
+        rate: 189,
+        estimatedDays: '2-3 Days',
+        rating: 4.7
+      };
+    }
+  }
+
+  // Standard Surface Delivery
+  if (distanceKm <= 50) {
+    return {
+      partner: 'Delhivery Local Surface',
+      mode: 'Surface Ground',
+      rate: 49,
+      estimatedDays: '1-2 Days',
+      rating: 4.8
+    };
+  } else if (distanceKm <= 300) {
+    return {
+      partner: 'Delhivery Regional Surface',
+      mode: 'Surface Ground',
+      rate: 69,
+      estimatedDays: '2-3 Days',
+      rating: 4.7
+    };
+  } else if (distanceKm <= 1000) {
+    return {
+      partner: 'Blue Dart Surface',
+      mode: 'Surface Ground',
+      rate: 89,
+      estimatedDays: '3-4 Days',
+      rating: 4.7
+    };
+  } else if (distanceKm <= 2000) {
+    return {
+      partner: 'DTDC Surface Express',
+      mode: 'Surface Ground',
+      rate: 109,
+      estimatedDays: '4-5 Days',
+      rating: 4.6
+    };
+  } else {
+    return {
+      partner: 'India Post Speed Post / Surface',
+      mode: 'Surface Ground',
+      rate: 139,
+      estimatedDays: '5-6 Days',
+      rating: 4.5
+    };
+  }
+}
+
+/**
+ * Main Shipping Calculation Function:
+ * Automatically detects shipping charge by calculating distance and running it against delivery partner
+ */
+async function calculateShipping({
+  deliveryPostcode,
+  pickupPostcode = null,
+  shippingMethod = 'standard',
+  weightKg = 0.5,
+  subtotal = 0
+}) {
+  const targetPin = String(deliveryPostcode || '').replace(/[^0-9]/g, '').slice(0, 6);
+
+  // Retrieve store origin from StoreSetting or default to Mumbai (400050)
+  let originPin = pickupPostcode;
+  if (!originPin) {
+    try {
+      const config = await StoreSetting.findOne({ key: 'main_store_config' });
+      if (config && config.studioAddress) {
+        const pinMatch = config.studioAddress.match(/\b\d{6}\b/);
+        if (pinMatch) originPin = pinMatch[0];
+      }
+    } catch (e) {
+      // Use default
+    }
+  }
+  originPin = String(originPin || DEFAULT_ORIGIN_PINCODE).replace(/[^0-9]/g, '').slice(0, 6);
+
+  // 1. Calculate distance
+  const distanceInfo = calculateDistanceBetweenPins(originPin, targetPin);
+  const distanceKm = distanceInfo.distanceKm;
+
+  // 2. Query delivery partner (Shiprocket live serviceability)
+  let isLivePartnerRate = false;
+  let chosenCourier = null;
+  let allCouriers = [];
+
+  try {
+    const srResult = await shiprocketService.checkServiceability(originPin, targetPin, weightKg, 0);
+
+    if (srResult && srResult.success && srResult.couriers && srResult.couriers.length > 0) {
+      isLivePartnerRate = true;
+      allCouriers = srResult.couriers;
+
+      const isExpress = String(shippingMethod).toLowerCase() === 'express';
+
+      if (isExpress) {
+        // Find top air courier
+        const airCourier = allCouriers.find(c => c.mode?.toLowerCase().includes('air') || c.name?.toLowerCase().includes('air'));
+        chosenCourier = airCourier || allCouriers[0];
+      } else {
+        // Find top surface courier (cost-effective)
+        const surfaceCourier = allCouriers.find(c => c.mode?.toLowerCase().includes('surface') || c.name?.toLowerCase().includes('surface'));
+        chosenCourier = surfaceCourier || allCouriers[allCouriers.length - 1] || allCouriers[0];
+      }
+    }
+  } catch (srErr) {
+    // Shiprocket live query failed, use robust distance matrix fallback
+  }
+
+  // 3. Fallback if live partner not available
+  if (!chosenCourier) {
+    const fallback = getFallbackPartnerRate(distanceKm, shippingMethod);
+    chosenCourier = {
+      name: fallback.partner,
+      mode: fallback.mode,
+      rate: fallback.rate,
+      days: fallback.estimatedDays,
+      etd: `${fallback.estimatedDays} from dispatch`,
+      rating: fallback.rating
+    };
+  }
+
+  const shippingCost = Math.max(1, Math.round(chosenCourier.rate || 79));
+  const numericSubtotal = Math.max(0, Number(subtotal || 0));
+  const grandTotal = numericSubtotal + shippingCost;
+
+  // Build standard vs express comparison for the customer
+  let standardRate = 0;
+  let standardPartner = '';
+  let standardEtd = '';
+  let expressRate = 0;
+  let expressPartner = '';
+  let expressEtd = '';
+
+  if (allCouriers.length > 0) {
+    const surf = allCouriers.find(c => c.mode?.toLowerCase().includes('surface')) || allCouriers[0];
+    const air = allCouriers.find(c => c.mode?.toLowerCase().includes('air')) || allCouriers[allCouriers.length - 1];
+    standardRate = Math.round(surf.rate);
+    standardPartner = surf.name;
+    standardEtd = surf.days ? `${surf.days} Days` : (surf.etd || '3-4 Days');
+    expressRate = Math.round(air.rate);
+    expressPartner = air.name;
+    expressEtd = air.days ? `${air.days} Days` : (air.etd || '1-2 Days');
+  } else {
+    const stdFallback = getFallbackPartnerRate(distanceKm, 'standard');
+    const expFallback = getFallbackPartnerRate(distanceKm, 'express');
+    standardRate = stdFallback.rate;
+    standardPartner = stdFallback.partner;
+    standardEtd = stdFallback.estimatedDays;
+    expressRate = expFallback.rate;
+    expressPartner = expFallback.partner;
+    expressEtd = expFallback.estimatedDays;
+  }
+
+  const result = {
+    success: true,
+    originPostcode: originPin,
+    deliveryPostcode: targetPin,
+    originCity: distanceInfo.origin?.name || 'Mumbai Studio',
+    destinationCity: distanceInfo.destination?.name || 'Customer Destination',
+    destinationState: distanceInfo.destination?.state || 'India',
+    distanceKm,
+    distanceLabel: `${distanceKm} km from ${distanceInfo.origin?.name || 'Studio'}`,
+    zone: distanceInfo.zone,
+    shippingMethod: String(shippingMethod).toLowerCase(),
+    partner: {
+      name: chosenCourier.name,
+      mode: chosenCourier.mode,
+      estimatedDays: chosenCourier.days ? `${chosenCourier.days} Days` : (chosenCourier.etd || '2-4 Days'),
+      etd: chosenCourier.etd,
+      rating: chosenCourier.rating || 4.7
+    },
+    shippingCost,
+    subtotal: numericSubtotal,
+    total: grandTotal,
+    exampleCalculation: `₹${numericSubtotal} (Product price) + ₹${shippingCost} (Shipping charge via ${chosenCourier.name}) = ₹${grandTotal} (Total amount)`,
+    isLivePartnerRate,
+    options: {
+      standard: {
+        method: 'standard',
+        name: standardPartner,
+        rate: standardRate,
+        etd: standardEtd,
+        mode: 'Surface Ground'
+      },
+      express: {
+        method: 'express',
+        name: expressPartner,
+        rate: expressRate,
+        etd: expressEtd,
+        mode: 'Priority Air Express'
+      }
+    }
+  };
+
+  return result;
+}
+
+module.exports = {
+  calculateDistanceBetweenPins,
+  calculateShipping,
+  getFallbackPartnerRate,
+  DEFAULT_ORIGIN_PINCODE,
+  INDIA_PIN_CENTROIDS
+};

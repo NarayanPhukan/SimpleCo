@@ -1,5 +1,6 @@
 const Order = require('../models/Order');
 const shiprocketService = require('../services/shiprocketService');
+const { calculateShipping } = require('../services/shippingService');
 const paymentController = require('./paymentController');
 const { createNotificationInternal } = require('./notificationController');
 
@@ -95,6 +96,36 @@ exports.createOrder = async (req, res) => {
       customNote: it.customNote || ''
     }));
 
+    // Auto-detect and calculate shipping charge based on distance and delivery partner
+    let subtotalVal = Number(totals?.subtotal || 0);
+    if (!subtotalVal) {
+      subtotalVal = normalizedItems.reduce((sum, it) => sum + (it.price * it.quantity), 0);
+    }
+    const discountVal = Number(totals?.discount || 0);
+    let shippingVal = Number(totals?.shipping || 0);
+    let assignedCarrier = 'Express Delivery';
+
+    try {
+      const shipCalc = await calculateShipping({
+        deliveryPostcode: normalizedAddress.zip,
+        shippingMethod: req.body.shippingMethod || 'standard',
+        weightKg: Math.max(0.4, normalizedItems.length * 0.25),
+        subtotal: subtotalVal
+      });
+
+      if (shipCalc && shipCalc.shippingCost) {
+        if (!shippingVal) {
+          shippingVal = shipCalc.shippingCost;
+        }
+        assignedCarrier = `${shipCalc.partner?.name || 'Express Courier'} (${shipCalc.distanceKm || 0} km)`;
+      }
+    } catch (shipErr) {
+      console.warn('Auto shipping calculation fallback in orderController:', shipErr.message);
+    }
+
+    const calculatedGrandTotal = Math.max(0, subtotalVal - discountVal + shippingVal + Number(totals?.tax || 0));
+    const finalTotal = totals?.total ? Number(totals.total) : calculatedGrandTotal;
+
     const order = await Order.create({
       orderId: newOrderId,
       userEmail: (userEmail || shippingAddress?.email || 'guest@babyygurll.in').trim().toLowerCase(),
@@ -102,7 +133,7 @@ exports.createOrder = async (req, res) => {
       statusStage: 0,
       statusLabel: 'Order Placed & Yarn Selected',
       statusCode: 'received',
-      carrier: 'Express Delivery',
+      carrier: assignedCarrier,
       trackingNumber,
       estimatedDelivery: estDate,
       shippingAddress: normalizedAddress,
@@ -110,11 +141,11 @@ exports.createOrder = async (req, res) => {
       paymentStatus: paymentStatus || 'paid',
       razorpayPaymentId: razorpayPaymentId || '',
       razorpayOrderId: razorpayOrderId || '',
-      subtotal: totals?.subtotal || 0,
-      discount: totals?.discount || 0,
-      shippingCost: totals?.shipping || 0,
+      subtotal: subtotalVal,
+      discount: discountVal,
+      shippingCost: shippingVal,
       tax: totals?.tax || 0,
-      total: totals?.total || 0,
+      total: finalTotal,
       items: normalizedItems,
       timeline
     });

@@ -118,7 +118,14 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         minOf(disc, subtotal)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
 
-    val cartShipping: StateFlow<Double> = MutableStateFlow(0.0).asStateFlow() // Free delivery across India
+    private val _cartShipping = MutableStateFlow(0.0)
+    val cartShipping: StateFlow<Double> = _cartShipping.asStateFlow()
+
+    private val _shippingPartnerName = MutableStateFlow("Express Courier")
+    val shippingPartnerName: StateFlow<String> = _shippingPartnerName.asStateFlow()
+
+    private val _shippingDistanceKm = MutableStateFlow(0)
+    val shippingDistanceKm: StateFlow<Int> = _shippingDistanceKm.asStateFlow()
 
     val cartGrandTotal: StateFlow<Double> = combine(cartSubtotal, cartDiscount, cartShipping) { sub, disc, ship ->
         maxOf(0.0, sub - disc + ship)
@@ -496,6 +503,27 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
 
     fun saveShippingAddress(addr: ShippingAddress) {
         authRepo.saveAddress(addr)
+    }
+
+    fun detectShipping(pincode: String, method: String = "standard") {
+        val cleanPin = pincode.replace("[^0-9]".toRegex(), "")
+        if (cleanPin.length != 6) return
+        viewModelScope.launch {
+            storeRepo.calculateShipping(cleanPin, cartSubtotal.value, method)
+                .onSuccess { data ->
+                    val cost = (data["shippingCost"] as? Number)?.toDouble() ?: 79.0
+                    _cartShipping.value = cost
+                    val distance = (data["distanceKm"] as? Number)?.toInt() ?: 0
+                    _shippingDistanceKm.value = distance
+                    val partnerMap = data["partner"] as? Map<*, *>
+                    val pName = partnerMap?.get("name")?.toString() ?: "Express Courier"
+                    _shippingPartnerName.value = pName
+                }
+                .onFailure {
+                    val cost = if (method == "express") 119.0 else 79.0
+                    _cartShipping.value = cost
+                }
+        }
     }
 
     // Orders Actions

@@ -164,6 +164,29 @@ class StoreRepository(private val context: Context) {
             }
         }
 
+    suspend fun calculateShipping(
+        pincode: String,
+        subtotal: Double,
+        method: String = "standard"
+    ): Result<Map<String, Any>> =
+        withContext(Dispatchers.IO) {
+            try {
+                val body = mapOf(
+                    "deliveryPostcode" to pincode.trim(),
+                    "shippingMethod" to method,
+                    "subtotal" to subtotal
+                )
+                val response = api.calculateShipping(body)
+                if (response.isSuccessful && response.body() != null) {
+                    Result.success(response.body()!!)
+                } else {
+                    Result.failure(Exception("Shipping calculation failed"))
+                }
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+
     // Default boutique alerts when backend is starting or offline
     private val defaultBoutiqueNotifications = listOf(
         StoreNotification(
