@@ -163,6 +163,8 @@ function App() {
   const [underBudget, setUnderBudget] = useState(false);
   const [wishlist, setWishlist] = useState<(number | string)[]>([]);
   const [cart, setCart] = useState<CartItem[]>([]);
+  const itemCount = cart.reduce((sum, item) => sum + item.quantity, 0);
+  const total = cart.reduce((sum, item) => sum + item.product.price * item.quantity, 0);
   const [quantity, setQuantity] = useState(1);
   const [color, setColor] = useState("Natural ivory");
   const [query, setQuery] = useState("");
@@ -534,8 +536,6 @@ function App() {
         .map((item, i) => (i === index ? { ...item, quantity: item.quantity + delta } : item))
         .filter((item) => item.quantity > 0),
     );
-  const itemCount = cart.reduce((sum, item) => sum + item.quantity, 0);
-  const total = cart.reduce((sum, item) => sum + item.product.price * item.quantity, 0);
   const filtered = products
     .filter(
       (product) =>
