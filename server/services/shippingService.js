@@ -83,7 +83,7 @@ const INDIA_PIN_CENTROIDS = {
   '75': { name: 'Bhubaneswar / Cuttack / Puri', state: 'Odisha', lat: 20.2961, lon: 85.8245 },
   '76': { name: 'Berhampur / South Odisha', state: 'Odisha', lat: 19.3149, lon: 84.7941 },
   '77': { name: 'Rourkela / Sambalpur / West Odisha', state: 'Odisha', lat: 22.2604, lon: 84.8536 },
-  '78': { name: 'Guwahati / Assam Valley / Sibsagar', state: 'Assam', lat: 26.1445, lon: 91.7362 },
+  '78': { name: 'Assam (North Lakhimpur / Guwahati / Valley)', state: 'Assam', lat: 27.2364, lon: 94.1037 },
   '79': { name: 'Shillong / Imphal / Agartala / Northeast', state: 'Meghalaya', lat: 25.5788, lon: 91.8933 },
 
   // Zone 8: Eastern 2 (Bihar & Jharkhand)
@@ -95,8 +95,32 @@ const INDIA_PIN_CENTROIDS = {
   '85': { name: 'Bhagalpur / Purnia / East Bihar', state: 'Bihar', lat: 25.2425, lon: 86.9842 }
 };
 
-// Default Store Origin Centroid: Mumbai (400050)
-const DEFAULT_ORIGIN_PINCODE = '400050';
+// 3-Digit Postal District Granularity for Key Regions & Northeast
+const INDIA_3DIGIT_CENTROIDS = {
+  '787': { name: 'North Lakhimpur / Dhemaji', state: 'Assam', lat: 27.2364, lon: 94.1037 },
+  '781': { name: 'Guwahati / Kamrup', state: 'Assam', lat: 26.1445, lon: 91.7362 },
+  '786': { name: 'Dibrugarh / Tinsukia', state: 'Assam', lat: 27.4728, lon: 94.9120 },
+  '785': { name: 'Jorhat / Sibsagar / Golaghat', state: 'Assam', lat: 26.7509, lon: 94.2037 },
+  '784': { name: 'Tezpur / Sonitpur', state: 'Assam', lat: 26.6528, lon: 92.7926 },
+  '788': { name: 'Silchar / Cachar / Barak Valley', state: 'Assam', lat: 24.8333, lon: 92.7789 },
+  '782': { name: 'Nagaon / Morigaon', state: 'Assam', lat: 26.3464, lon: 92.6840 },
+  '783': { name: 'Goalpara / Dhubri / Bongaigaon', state: 'Assam', lat: 26.1800, lon: 90.6200 },
+  '793': { name: 'Shillong / Khasi Hills', state: 'Meghalaya', lat: 25.5788, lon: 91.8933 },
+  '797': { name: 'Dimapur / Kohima', state: 'Nagaland', lat: 25.9068, lon: 93.7271 },
+  '795': { name: 'Imphal', state: 'Manipur', lat: 24.8170, lon: 93.9368 },
+  '799': { name: 'Agartala', state: 'Tripura', lat: 23.8315, lon: 91.2868 },
+  '791': { name: 'Itanagar', state: 'Arunachal Pradesh', lat: 27.0844, lon: 93.6053 },
+  '796': { name: 'Aizawl', state: 'Mizoram', lat: 23.7271, lon: 92.7176 },
+  '400': { name: 'Mumbai City / Suburbs', state: 'Maharashtra', lat: 19.0760, lon: 72.8777 },
+  '110': { name: 'New Delhi / Central Delhi', state: 'Delhi NCR', lat: 28.6139, lon: 77.2090 },
+  '560': { name: 'Bengaluru Urban', state: 'Karnataka', lat: 12.9716, lon: 77.5946 },
+  '600': { name: 'Chennai City', state: 'Tamil Nadu', lat: 13.0827, lon: 80.2707 },
+  '700': { name: 'Kolkata Central', state: 'West Bengal', lat: 22.5726, lon: 88.3639 },
+  '500': { name: 'Hyderabad Metro', state: 'Telangana', lat: 17.3850, lon: 78.4867 }
+};
+
+// Default Store Origin Centroid: North Lakhimpur, Assam (787001)
+const DEFAULT_ORIGIN_PINCODE = '787001';
 
 /**
  * Calculates Haversine distance in kilometers between two lat/lon coordinates
@@ -120,6 +144,14 @@ function getPinCentroid(pincode) {
   const clean = String(pincode || '').replace(/[^0-9]/g, '').slice(0, 6);
   if (clean.length < 2) return null;
 
+  // Check 3-digit postal district granularity first
+  if (clean.length >= 3) {
+    const prefix3 = clean.slice(0, 3);
+    if (INDIA_3DIGIT_CENTROIDS[prefix3]) {
+      return INDIA_3DIGIT_CENTROIDS[prefix3];
+    }
+  }
+
   const prefix2 = clean.slice(0, 2);
   if (INDIA_PIN_CENTROIDS[prefix2]) {
     return INDIA_PIN_CENTROIDS[prefix2];
@@ -134,12 +166,12 @@ function getPinCentroid(pincode) {
     '4': { name: 'West Zone (Maharashtra/MP)', state: 'Maharashtra', lat: 19.0760, lon: 72.8777 },
     '5': { name: 'South Zone 1 (AP/Telangana/Karnataka)', state: 'Karnataka', lat: 12.9716, lon: 77.5946 },
     '6': { name: 'South Zone 2 (TN/Kerala)', state: 'Tamil Nadu', lat: 13.0827, lon: 80.2707 },
-    '7': { name: 'East / Northeast Zone', state: 'West Bengal', lat: 22.5726, lon: 88.3639 },
+    '7': { name: 'East / Northeast Zone', state: 'Assam', lat: 27.2364, lon: 94.1037 },
     '8': { name: 'East Zone 2 (Bihar/Jharkhand)', state: 'Bihar', lat: 25.5941, lon: 85.1376 },
     '9': { name: 'Army Post Zone', state: 'India', lat: 28.6139, lon: 77.2090 }
   };
 
-  return zoneFallbacks[firstDigit] || INDIA_PIN_CENTROIDS['40'];
+  return zoneFallbacks[firstDigit] || INDIA_3DIGIT_CENTROIDS['787'];
 }
 
 /**
@@ -149,52 +181,41 @@ function calculateDistanceBetweenPins(originPin, destPin) {
   const cleanOrigin = String(originPin || DEFAULT_ORIGIN_PINCODE).replace(/[^0-9]/g, '');
   const cleanDest = String(destPin || '').replace(/[^0-9]/g, '');
 
+  const c1 = getPinCentroid(cleanOrigin) || INDIA_3DIGIT_CENTROIDS['787'];
+  const c2 = getPinCentroid(cleanDest) || INDIA_PIN_CENTROIDS['11'];
+
   // Exact same pincode -> local delivery (< 5 km)
   if (cleanOrigin.length === 6 && cleanDest.length === 6 && cleanOrigin === cleanDest) {
     return {
       distanceKm: 5,
       zone: 'Local Neighborhood',
       isLocal: true,
-      origin: getPinCentroid(cleanOrigin),
-      destination: getPinCentroid(cleanDest)
+      origin: c1,
+      destination: c2
     };
   }
 
-  // Same 3-digit sorting district -> intra-city (~15 km)
+  // Same 3-digit sorting district -> intra-city / local district (~18 km)
   if (cleanOrigin.length >= 3 && cleanDest.length >= 3 && cleanOrigin.slice(0, 3) === cleanDest.slice(0, 3)) {
     return {
       distanceKm: 18,
-      zone: 'Intra-City / Metro',
+      zone: 'Intra-District / Local',
       isLocal: true,
-      origin: getPinCentroid(cleanOrigin),
-      destination: getPinCentroid(cleanDest)
+      origin: c1,
+      destination: c2
     };
   }
-
-  // Same 2-digit state cluster -> regional (~65 km)
-  if (cleanOrigin.length >= 2 && cleanDest.length >= 2 && cleanOrigin.slice(0, 2) === cleanDest.slice(0, 2)) {
-    return {
-      distanceKm: 65,
-      zone: 'Intra-State / Regional',
-      isLocal: false,
-      origin: getPinCentroid(cleanOrigin),
-      destination: getPinCentroid(cleanDest)
-    };
-  }
-
-  const c1 = getPinCentroid(cleanOrigin) || INDIA_PIN_CENTROIDS['40'];
-  const c2 = getPinCentroid(cleanDest) || INDIA_PIN_CENTROIDS['11'];
 
   const rawKm = calculateHaversineKm(c1.lat, c1.lon, c2.lat, c2.lon);
   // Add 15% road curvature & routing buffer for realistic surface transit distance
-  const routeDistanceKm = Math.max(10, Math.round(rawKm * 1.15));
+  const routeDistanceKm = Math.max(12, Math.round(rawKm * 1.15));
 
   let zone = 'National Zone';
-  if (routeDistanceKm <= 50) zone = 'Local / Same City';
-  else if (routeDistanceKm <= 300) zone = 'Regional / Intra-State';
-  else if (routeDistanceKm <= 1000) zone = 'Inter-State Express';
-  else if (routeDistanceKm <= 2000) zone = 'Long Distance National';
-  else zone = 'Special / Remote National';
+  if (routeDistanceKm <= 50) zone = 'Local / Same District';
+  else if (routeDistanceKm <= 350) zone = 'Regional / Intra-State (Assam & NE)';
+  else if (routeDistanceKm <= 1000) zone = 'East India / Inter-State';
+  else if (routeDistanceKm <= 2200) zone = 'National Long Distance';
+  else zone = 'Special / Far National';
 
   return {
     distanceKm: routeDistanceKm,
@@ -312,7 +333,7 @@ async function calculateShipping({
 }) {
   const targetPin = String(deliveryPostcode || '').replace(/[^0-9]/g, '').slice(0, 6);
 
-  // Retrieve store origin from StoreSetting or default to Mumbai (400050)
+  // Retrieve store origin from StoreSetting or default to North Lakhimpur (787001)
   let originPin = pickupPostcode;
   if (!originPin) {
     try {
@@ -408,7 +429,7 @@ async function calculateShipping({
     success: true,
     originPostcode: originPin,
     deliveryPostcode: targetPin,
-    originCity: distanceInfo.origin?.name || 'Mumbai Studio',
+    originCity: distanceInfo.origin?.name || 'North Lakhimpur Studio',
     destinationCity: distanceInfo.destination?.name || 'Customer Destination',
     destinationState: distanceInfo.destination?.state || 'India',
     distanceKm,

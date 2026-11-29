@@ -178,6 +178,84 @@ function App() {
   const [tracking, setTracking] = useState(false);
   const [addressSaved, setAddressSaved] = useState(false);
   const [checkoutDone, setCheckoutDone] = useState(false);
+  const [shippingInfo, setShippingInfo] = useState<{
+    shippingCost: number;
+    partnerName: string;
+    distanceKm: number;
+    originCity: string;
+    destinationCity: string;
+    exampleCalculation: string;
+  } | null>(null);
+  const [checkoutPin, setCheckoutPin] = useState("787001");
+  const [checkoutCity, setCheckoutCity] = useState("North Lakhimpur");
+  const [calculatingShipping, setCalculatingShipping] = useState(false);
+
+  // Dynamically detect shipping charge against distance & delivery partners
+  useEffect(() => {
+    const cleanPin = checkoutPin.replace(/[^0-9]/g, "");
+    if (cleanPin.length === 6 && (page === "checkout" || page === "cart")) {
+      let isCurrent = true;
+      setCalculatingShipping(true);
+
+      const tryFetch = async () => {
+        try {
+          const res = await fetch(`${API_BASE}/shipping/calculate?deliveryPostcode=${cleanPin}&subtotal=${total}`);
+          if (res.ok) {
+            const data = await res.json();
+            if (isCurrent && data?.success) {
+              setShippingInfo({
+                shippingCost: Number(data.shippingCost) || 0,
+                partnerName: data.partner?.name || "Standard Surface",
+                distanceKm: Number(data.distanceKm) || 0,
+                originCity: data.originCity || "North Lakhimpur Studio",
+                destinationCity: data.destinationCity || "Delivery Destination",
+                exampleCalculation: data.exampleCalculation || "",
+              });
+              return;
+            }
+          }
+        } catch (_) {}
+
+        try {
+          const res2 = await fetch(`${CLOUD_API_BASE}/shipping/calculate?deliveryPostcode=${cleanPin}&subtotal=${total}`);
+          if (res2.ok) {
+            const data2 = await res2.json();
+            if (isCurrent && data2?.success) {
+              setShippingInfo({
+                shippingCost: Number(data2.shippingCost) || 0,
+                partnerName: data2.partner?.name || "Standard Surface",
+                distanceKm: Number(data2.distanceKm) || 0,
+                originCity: data2.originCity || "North Lakhimpur Studio",
+                destinationCity: data2.destinationCity || "Delivery Destination",
+                exampleCalculation: data2.exampleCalculation || "",
+              });
+              return;
+            }
+          }
+        } catch (_) {}
+
+        if (isCurrent) {
+          const fallbackCost = cleanPin.startsWith("78") ? 62 : 99;
+          setShippingInfo({
+            shippingCost: fallbackCost,
+            partnerName: cleanPin.startsWith("78") ? "Regional Assam Express" : "National Surface Express",
+            distanceKm: cleanPin.startsWith("78") ? 45 : 1200,
+            originCity: "North Lakhimpur Studio",
+            destinationCity: "Delivery Address",
+            exampleCalculation: `₹${total} (Product price) + ₹${fallbackCost} (Shipping charge) = ₹${total + fallbackCost} (Total amount)`,
+          });
+        }
+      };
+
+      tryFetch().finally(() => {
+        if (isCurrent) setCalculatingShipping(false);
+      });
+
+      return () => {
+        isCurrent = false;
+      };
+    }
+  }, [checkoutPin, total, page]);
 
   // Dynamically derive categories exclusively from active admin-uploaded products
   const categories = Array.from(new Set(products.map((p) => p.category))).map((catName) => {
@@ -1390,8 +1468,9 @@ function App() {
             and a little soul.
           </p>
           <p>
-            Each BabyyGurll creation is made slowly, by hand, in India. No assembly lines. Just
-            thoughtful materials, careful stitches, and a whole lot of heart.
+            Each BabyyGurll creation is made slowly, by hand, in Assam, India. Based out of North Lakhimpur,
+            our studio crafts every piece with thoughtful materials, careful stitches, and a whole lot of heart.
+            No assembly lines.
           </p>
           {link("Find your forever piece", () => shop())}
         </div>
@@ -1474,17 +1553,31 @@ function App() {
               <div className="form-row">
                 <label>
                   City
-                  <input required autoComplete="address-level2" />
+                  <input
+                    required
+                    autoComplete="address-level2"
+                    value={checkoutCity}
+                    onChange={(e) => setCheckoutCity(e.target.value)}
+                    placeholder="e.g. North Lakhimpur"
+                  />
                 </label>
                 <label>
-                  PIN code
-                  <input required pattern="[0-9]{6}" autoComplete="postal-code" />
+                  PIN code (6 digits)
+                  <input
+                    required
+                    pattern="[0-9]{6}"
+                    maxLength={6}
+                    autoComplete="postal-code"
+                    value={checkoutPin}
+                    onChange={(e) => setCheckoutPin(e.target.value.replace(/[^0-9]/g, ""))}
+                    placeholder="787001"
+                  />
                 </label>
               </div>
               <div className="form-row">
                 <label>
                   State
-                  <input required autoComplete="address-level1" />
+                  <input required autoComplete="address-level1" defaultValue="Assam" />
                 </label>
                 <label>
                   Country
@@ -1495,7 +1588,7 @@ function App() {
               </div>
               <label>
                 Phone number
-                <input type="tel" required autoComplete="tel" />
+                <input type="tel" required autoComplete="tel" placeholder="+91 98200 00000" />
               </label>
               <h3>03 · Payment</h3>
               <div className="preview-notice">
@@ -1524,19 +1617,45 @@ function App() {
                   <span>{money(item.product.price * item.quantity)}</span>
                 </div>
               ))}
-              <div className="summary-line">
-                <span>Subtotal</span>
-                <span>{money(total)}</span>
-              </div>
-              <div className="summary-line">
-                <span>Delivery</span>
-                <span>{total >= 2500 || !total ? "Complimentary" : money(99)}</span>
-              </div>
-              <div className="summary-line total">
-                <span>Total</span>
-                <span>{money(total + (total && total < 2500 ? 99 : 0))}</span>
-              </div>
-              <span className="small-note">Made with care. Wrapped with love.</span>
+              {(() => {
+                const effectiveShipping = total >= 2500 ? 0 : (shippingInfo?.shippingCost ?? (total ? 99 : 0));
+                const grandTotal = total + effectiveShipping;
+                return (
+                  <>
+                    <div className="summary-line">
+                      <span>Subtotal (Product price)</span>
+                      <span>{money(total)}</span>
+                    </div>
+                    <div className="summary-line">
+                      <span>
+                        Delivery
+                        {shippingInfo ? ` (${shippingInfo.partnerName})` : ""}
+                      </span>
+                      <span>
+                        {total >= 2500 || !total
+                          ? "Complimentary"
+                          : calculatingShipping
+                            ? "Calculating…"
+                            : money(effectiveShipping)}
+                      </span>
+                    </div>
+                    <div className="summary-line total">
+                      <span>Total amount</span>
+                      <span>{money(grandTotal)}</span>
+                    </div>
+                    {shippingInfo && total < 2500 && (
+                      <div className="shipping-calculation-callout">
+                        <Icon name="truck" size={16} />
+                        <span>{shippingInfo.exampleCalculation}</span>
+                      </div>
+                    )}
+                    {total >= 2500 && (
+                      <span className="small-note">Complimentary delivery unlocked on orders above ₹2,500.</span>
+                    )}
+                  </>
+                );
+              })()}
+              <span className="small-note">Handmade in North Lakhimpur, Assam. Wrapped with love.</span>
             </aside>
           </div>
         </>
@@ -1694,14 +1813,16 @@ function App() {
                 For questions about our pieces, custom creations, or an existing order, drop us a
                 note.
               </p>
-              <a className="text-link" href="mailto:hello@babyygurll.com">
-                hello@babyygurll.com
+              <a className="text-link" href="mailto:hello@babyygurll.in">
+                hello@babyygurll.in
                 <Icon name="arrow" size={17} />
               </a>
               <p className="small-note">
-                Monday – Friday · 10am – 6pm IST
+                Studio: North Lakhimpur, Assam 787001, India
                 <br />
-                We usually respond within 2 working days.
+                Monday – Saturday · 9am – 7pm IST
+                <br />
+                We usually respond within 1 working day.
               </p>
             </div>
             <form
@@ -1819,10 +1940,12 @@ function App() {
                     creation to be crafted before dispatch. Custom commissions may take a little
                     longer.
                   </p>
-                  <h3>Across India, with love.</h3>
+                  <h3>Across India, from our Assam Studio.</h3>
                   <p>
-                    Standard delivery is ₹99, with complimentary shipping on orders above ₹2,500.
-                    Once dispatched, your parcel usually arrives within 3–7 working days.
+                    Every order is packaged with love and dispatched directly from our atelier in
+                    North Lakhimpur, Assam (PIN: 787001). Shipping charges are automatically calculated
+                    based on delivery route distance and partner carrier options (Blue Dart, Delhivery,
+                    Ekart). Complimentary shipping is available on all orders above ₹2,500.
                   </p>
                 </>
               ) : policy === "Returns & exchanges" ? (

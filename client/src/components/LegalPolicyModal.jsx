@@ -167,7 +167,7 @@ export const LegalPolicyModal = ({ isOpen, onClose, initialTab = 'terms' }) => {
                 <p style={{ margin: '0.4rem 0' }}><strong>Registered Domain:</strong> <a href="https://babyygurlcrochet.vercel.app/" target="_blank" rel="noopener noreferrer">https://babyygurlcrochet.vercel.app/</a></p>
                 <p style={{ margin: '0.4rem 0' }}><strong>Customer Support Email:</strong> <a href="mailto:hello@babyygurll.in">hello@babyygurll.in</a> / <a href="mailto:tanayaburagohain2244@gmail.com">tanayaburagohain2244@gmail.com</a></p>
                 <p style={{ margin: '0.4rem 0' }}><strong>Customer Support Phone:</strong> +91 98200 12345 / +91 98640 12345</p>
-                <p style={{ margin: '0.4rem 0' }}><strong>Atelier Address:</strong> Studio 4, Bandra West, Mumbai, Maharashtra 400050 &amp; Guwahati, Assam 781001, India</p>
+                <p style={{ margin: '0.4rem 0' }}><strong>Atelier Address:</strong> North Lakhimpur, Assam 787001 &amp; Guwahati, Assam 781001, India</p>
                 <p style={{ margin: '0.4rem 0' }}><strong>Support Hours:</strong> Monday – Saturday, 9:00 AM – 7:00 PM IST</p>
               </div>
             </div>

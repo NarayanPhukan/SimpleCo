@@ -122,13 +122,13 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
     expressShippingFee: 149,
     supportEmail: 'hello@babyygurll.in',
     supportPhone: '+91 98200 12345',
-    studioAddress: 'Bandra West, Mumbai, Maharashtra 400050'
+    studioAddress: 'North Lakhimpur, Assam 787001'
   });
   const [savingSettings, setSavingSettings] = useState(false);
   const [newAdminPassword, setNewAdminPassword] = useState('');
 
   // PIN Code Serviceability Tester State
-  const [testPincode, setTestPincode] = useState('400050');
+  const [testPincode, setTestPincode] = useState('787001');
   const [pincodeResult, setPincodeResult] = useState(null);
   const [testingPin, setTestingPin] = useState(false);
 
@@ -2595,7 +2595,7 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                                     BabyyGurll Crochet Studio
                                   </div>
                                   <div style={{ color: '#475569' }}>
-                                    {settings?.studioAddress || 'Bandra West, Mumbai, MH - 400050'}
+                                    {settings?.studioAddress || 'North Lakhimpur, Assam - 787001'}
                                   </div>
                                   <div style={{ color: '#475569', marginTop: '0.25rem' }}>
                                     Support: {settings?.supportPhone || '+91 98200 12345'}

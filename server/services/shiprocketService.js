@@ -133,8 +133,8 @@ class ShiprocketService {
   }
 
   // Check courier serviceability for Indian PIN codes
-  async checkServiceability(pickupPostcode = '400050', deliveryPostcode = '560038', weightKg = 0.5, cod = 0) {
-    const targetPin = deliveryPostcode || '400050';
+  async checkServiceability(pickupPostcode = '787001', deliveryPostcode = '787001', weightKg = 0.5, cod = 0) {
+    const targetPin = deliveryPostcode || '787001';
     const token = await this.getToken();
     if (!token) {
       return {

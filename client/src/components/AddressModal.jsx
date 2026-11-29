@@ -138,7 +138,7 @@ export const AddressModal = ({ isOpen, editAddress, onClose, onShowToast }) => {
                 className="form-input" 
                 autoComplete="address-level2" 
                 required 
-                placeholder="e.g. Mumbai"
+                placeholder="e.g. North Lakhimpur"
                 value={formData.city}
                 onChange={(e) => setFormData({ ...formData, city: e.target.value })}
               />
@@ -165,7 +165,7 @@ export const AddressModal = ({ isOpen, editAddress, onClose, onShowToast }) => {
                 autoComplete="postal-code" 
                 required 
                 maxLength="6"
-                placeholder="400050"
+                placeholder="787001"
                 value={formData.zip}
                 onChange={(e) => setFormData({ ...formData, zip: e.target.value })}
               />

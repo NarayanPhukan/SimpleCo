@@ -53,7 +53,7 @@ const storeSettingSchema = new mongoose.Schema({
   },
   studioAddress: {
     type: String,
-    default: 'Bandra West, Mumbai, Maharashtra 400050'
+    default: 'North Lakhimpur, Assam 787001'
   },
   adminPassword: {
     type: String,

@@ -79,10 +79,10 @@ exports.createOrder = async (req, res) => {
     const normalizedAddress = {
       recipientName: shippingAddress?.recipientName || shippingAddress?.name || 'Valued Customer',
       phone: shippingAddress?.phone || '+91 98200 00000',
-      street: shippingAddress?.street || shippingAddress?.addressLine1 || shippingAddress?.address || 'Studio Address',
-      city: shippingAddress?.city || 'Mumbai',
-      state: shippingAddress?.state || 'Maharashtra',
-      zip: String(shippingAddress?.zip || shippingAddress?.pincode || '400050'),
+      street: shippingAddress?.street || shippingAddress?.addressLine1 || shippingAddress?.address || 'Delivery Address',
+      city: shippingAddress?.city || 'North Lakhimpur',
+      state: shippingAddress?.state || 'Assam',
+      zip: String(shippingAddress?.zip || shippingAddress?.pincode || '787001'),
       country: shippingAddress?.country || 'India'
     };
 

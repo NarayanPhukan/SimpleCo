@@ -1010,7 +1010,7 @@ export const CheckoutModal = ({
                                 type="text" 
                                 id="chkCity" 
                                 className="form-input" 
-                                placeholder="e.g. Mumbai" 
+                                placeholder="e.g. North Lakhimpur" 
                                 required 
                                 value={addrForm.city}
                                 onChange={e => setAddrForm({ ...addrForm, city: e.target.value })}
@@ -1033,7 +1033,7 @@ export const CheckoutModal = ({
                                 type="text" 
                                 id="chkZip" 
                                 className="form-input" 
-                                placeholder="400050" 
+                                placeholder="787001" 
                                 maxLength={6}
                                 required 
                                 value={addrForm.zip}

@@ -15,7 +15,7 @@ const DEFAULT_CONFIG = {
   expressShippingFee: 0,
   supportEmail: 'hello@babyygurll.in',
   supportPhone: '+91 98200 12345',
-  studioAddress: 'Bandra West, Mumbai, Maharashtra 400050',
+  studioAddress: 'North Lakhimpur, Assam 787001',
   adminPassword: 'admin123',
   adminRazorpayAccountId: '',
   appVersion: {
