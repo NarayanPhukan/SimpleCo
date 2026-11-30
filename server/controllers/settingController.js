@@ -16,6 +16,14 @@ const DEFAULT_CONFIG = {
   supportEmail: 'hello@babyygurll.in',
   supportPhone: '+91 98200 12345',
   studioAddress: 'North Lakhimpur, Assam 787001',
+  socialLinks: {
+    instagram: 'https://instagram.com/babyygurll.in',
+    pinterest: '',
+    facebook: '',
+    whatsapp: '+91 98200 12345',
+    youtube: ''
+  },
+  instagramUrl: 'https://instagram.com/babyygurll.in',
   adminEmail: process.env.ADMIN_EMAIL || '',
   adminPassword: process.env.ADMIN_PASSWORD || '',
   adminRazorpayAccountId: '',
@@ -145,6 +153,12 @@ exports.getSettings = async (req, res) => {
     if (!safeSettings.customerAppVersion || !safeSettings.customerAppVersion.latestVersionCode) {
       safeSettings.customerAppVersion = DEFAULT_CONFIG.customerAppVersion;
     }
+    if (!safeSettings.socialLinks) {
+      safeSettings.socialLinks = DEFAULT_CONFIG.socialLinks;
+    }
+    if (!safeSettings.instagramUrl) {
+      safeSettings.instagramUrl = DEFAULT_CONFIG.instagramUrl;
+    }
 
     res.json({ success: true, data: safeSettings });
   } catch (error) {
@@ -160,6 +174,9 @@ exports.updateSettings = async (req, res) => {
     const { doc, isMongoose } = await resolveSettingsDoc();
     if (isMongoose) {
       Object.assign(doc, req.body);
+      if (req.body.socialLinks) {
+        doc.markModified('socialLinks');
+      }
       await doc.save();
       const safe = doc.toObject();
       delete safe.adminPassword;

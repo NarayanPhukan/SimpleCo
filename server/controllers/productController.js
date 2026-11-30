@@ -146,9 +146,9 @@ exports.createProduct = async (req, res) => {
     const imagesList = Array.isArray(images) && images.length > 0 
       ? images 
       : (image ? [image] : []);
-    const validImages = imagesList.filter(img => img && img.trim().length > 0);
+    const validImages = imagesList.filter(img => img && typeof img === 'string' && img.trim().length > 0);
     const nonMockImage = validImages.find(img => !img.includes('/assets/images/'));
-    const primaryImage = nonMockImage || validImages[0] || (image && !image.includes('/assets/images/') ? image : '') || '';
+    const primaryImage = nonMockImage || validImages[0] || image || '/assets/images/tulip-bouquet.jpg';
 
     const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)+/g, '') + '-' + Math.floor(100 + Math.random() * 900);
 
@@ -210,9 +210,12 @@ exports.createProduct = async (req, res) => {
         unit: 'cm'
       },
       costPrice: Number(costPrice || 0),
-      description: description || '',
+      description: (description && description.trim()) ? description.trim() : `${name} - Handcrafted crochet artisanal creation made with premium milk cotton yarn.`,
       specs: specs || {},
-      colors: Array.isArray(colors) ? colors : [],
+      colors: Array.isArray(colors) ? colors.map(c => {
+        if (typeof c === 'string') return { name: c, hex: '#C69B83' };
+        return { name: c.name || 'Artisanal Hue', hex: c.hex || '#C69B83' };
+      }) : [],
       sizes: Array.isArray(sizes) ? sizes : [],
       variants: Array.isArray(variants) ? variants : [],
       tags: finalTags,

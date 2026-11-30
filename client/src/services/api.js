@@ -57,6 +57,10 @@ export const api = {
     return res.json();
   },
 
+  async addProduct(productData) {
+    return this.createProduct(productData);
+  },
+
   async updateProduct(id, productData) {
     const res = await requestWithFallback(`/products/${encodeURIComponent(id)}`, {
       method: 'PUT',

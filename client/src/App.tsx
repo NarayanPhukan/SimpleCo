@@ -417,6 +417,42 @@ function App() {
   } | null>(null);
   const [calculatingShipping, setCalculatingShipping] = useState(false);
   const [showAdminPanel, setShowAdminPanel] = useState(false);
+  const [storeSettings, setStoreSettings] = useState<{
+    announcementText?: string;
+    announcementBadge?: string;
+    announcementActive?: boolean;
+    instagramUrl?: string;
+    socialLinks?: {
+      instagram?: string;
+      pinterest?: string;
+      facebook?: string;
+      whatsapp?: string;
+      youtube?: string;
+    };
+  }>({
+    announcementText: "Thoughtfully handmade. Beautifully yours.",
+    announcementBadge: "Complimentary shipping on orders above ₹2,500",
+    announcementActive: true,
+    instagramUrl: "https://instagram.com/babyygurll.in",
+    socialLinks: {
+      instagram: "https://instagram.com/babyygurll.in"
+    }
+  });
+
+  const fetchStoreSettings = async () => {
+    try {
+      const res = await api.getSettings();
+      if (res && res.data) {
+        setStoreSettings(res.data);
+      }
+    } catch (e) {
+      // Use fallback defaults
+    }
+  };
+
+  useEffect(() => {
+    fetchStoreSettings();
+  }, []);
 
   useEffect(() => {
     const checkAdminHash = () => {
@@ -1467,12 +1503,12 @@ function App() {
           </div>
           <a
             className="text-link"
-            href="https://www.instagram.com/"
+            href={storeSettings.socialLinks?.instagram || storeSettings.instagramUrl || "https://instagram.com/babyygurll.in"}
             target="_blank"
             rel="noreferrer"
           >
             <Icon name="instagram" size={17} />
-            @babyygurll.crochet
+            {(storeSettings.socialLinks?.instagram || storeSettings.instagramUrl || "@babyygurll.in").replace(/https?:\/\/(www\.)?instagram\.com\/?/, '@').replace(/\/$/, '')}
             <Icon name="arrow" size={17} />
           </a>
         </div>
@@ -3426,12 +3462,14 @@ function App() {
 
   return (
     <>
-      <div className="announcement">
-        <span>Thoughtfully handmade. Beautifully yours.</span>
-        <span className="announcement-delivery">
-          Complimentary shipping on orders above ₹2,500 <Icon name="arrow" size={13} />
-        </span>
-      </div>
+      {storeSettings.announcementActive !== false && (
+        <div className="announcement">
+          <span>{storeSettings.announcementText || "Thoughtfully handmade. Beautifully yours."}</span>
+          <span className="announcement-delivery">
+            {storeSettings.announcementBadge || "Complimentary shipping on orders above ₹2,500"} <Icon name="arrow" size={13} />
+          </span>
+        </div>
+      )}
       <header className={`header ${scrolled ? "scrolled" : ""}`}>
         <div className="header-inner">
           <button
@@ -3563,7 +3601,7 @@ function App() {
               Made by hand. Kept by heart.
             </p>
             <a
-              href="https://www.instagram.com/"
+              href={storeSettings.socialLinks?.instagram || storeSettings.instagramUrl || "https://instagram.com/babyygurll.in"}
               aria-label="Instagram"
               target="_blank"
               rel="noreferrer"
@@ -3893,6 +3931,7 @@ function App() {
         }}
         onShowToast={(msg: string) => setToast(msg)}
         onProductCatalogUpdated={() => fetchProducts()}
+        onSettingsUpdated={fetchStoreSettings}
       />
       {toast && (
         <div className="toast" role="status">

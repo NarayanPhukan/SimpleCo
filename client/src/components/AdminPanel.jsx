@@ -35,7 +35,7 @@ const STUDIO_PHOTO_PRESETS = [
   { id: 'coasters', title: 'Pastel Blossom Coaster Set', url: '/assets/images/crochet-coasters.jpg' }
 ];
 
-export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdated }) => {
+export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdated, onSettingsUpdated }) => {
   const cartCtx = useCart();
   const formatPrice = cartCtx?.formatPrice || ((val) => '₹' + Math.round(Number(val) || 0).toLocaleString('en-IN'));
   const fileInputRef = useRef(null);
@@ -68,6 +68,7 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
 
   // Product Create / Edit Modal State
   const [isEditingProduct, setIsEditingProduct] = useState(false);
+  const [savingProduct, setSavingProduct] = useState(false);
   const [modalTab, setModalTab] = useState('essentials'); // 'essentials' or 'details'
   const [imageInputMode, setImageInputMode] = useState('gallery'); // 'gallery', 'upload', 'url'
   const [productForm, setProductForm] = useState({
@@ -142,7 +143,15 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
     expressShippingFee: 120,
     supportEmail: 'hello@babyygurll.in',
     supportPhone: '+91 98200 12345',
-    studioAddress: 'North Lakhimpur, Assam 787001'
+    studioAddress: 'North Lakhimpur, Assam 787001',
+    instagramUrl: 'https://instagram.com/babyygurll.in',
+    socialLinks: {
+      instagram: 'https://instagram.com/babyygurll.in',
+      pinterest: '',
+      facebook: '',
+      whatsapp: '+91 98200 12345',
+      youtube: ''
+    }
   });
   const [newAdminPassword, setNewAdminPassword] = useState('');
   const [savingSettings, setSavingSettings] = useState(false);
@@ -300,6 +309,153 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
     return Array.from(map.values()).sort((a, b) => b.totalSpend - a.totalSpend);
   }, [orders]);
 
+  // Dynamic Live Financial Trajectory Data (Real orders aggregated by selected period)
+  const trajectoryData = useMemo(() => {
+    const validOrders = (orders || []).filter(o => o.statusCode !== 'cancelled');
+    const now = new Date();
+
+    if (chartPeriod === 'daily') {
+      // 7 days ending today
+      const days = [];
+      for (let i = 6; i >= 0; i--) {
+        const d = new Date(now);
+        d.setDate(d.getDate() - i);
+        const dayStr = d.toLocaleDateString('en-US', { weekday: 'short', day: 'numeric' });
+        const yyyyMmDd = d.toISOString().slice(0, 10);
+        days.push({ label: dayStr, dateKey: yyyyMmDd, rev: 0, cost: 0, ordersCount: 0 });
+      }
+
+      validOrders.forEach(o => {
+        if (!o.createdAt) return;
+        const oDateKey = new Date(o.createdAt).toISOString().slice(0, 10);
+        const target = days.find(d => d.dateKey === oDateKey);
+        if (target) {
+          const rev = Number(o.total || o.subtotal) || 0;
+          const cost = (o.items || []).reduce((sum, it) => sum + (Number(it.costPrice || 0) * (it.quantity || 1)), 0);
+          target.rev += rev;
+          target.cost += cost;
+          target.ordersCount += 1;
+        }
+      });
+
+      return days.map(d => ({
+        label: d.label,
+        rev: d.rev,
+        profit: Math.max(0, d.rev - d.cost),
+        ordersCount: d.ordersCount
+      }));
+    }
+
+    if (chartPeriod === 'weekly') {
+      // 6 weeks ending this week
+      const weeks = [];
+      for (let i = 5; i >= 0; i--) {
+        const endD = new Date(now);
+        endD.setDate(endD.getDate() - (i * 7));
+        const startD = new Date(endD);
+        startD.setDate(startD.getDate() - 6);
+        const label = `${startD.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} - ${endD.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
+        weeks.push({
+          label,
+          start: new Date(startD.setHours(0, 0, 0, 0)).getTime(),
+          end: new Date(endD.setHours(23, 59, 59, 999)).getTime(),
+          rev: 0,
+          cost: 0,
+          ordersCount: 0
+        });
+      }
+
+      validOrders.forEach(o => {
+        if (!o.createdAt) return;
+        const oTime = new Date(o.createdAt).getTime();
+        const target = weeks.find(w => oTime >= w.start && oTime <= w.end);
+        if (target) {
+          const rev = Number(o.total || o.subtotal) || 0;
+          const cost = (o.items || []).reduce((sum, it) => sum + (Number(it.costPrice || 0) * (it.quantity || 1)), 0);
+          target.rev += rev;
+          target.cost += cost;
+          target.ordersCount += 1;
+        }
+      });
+
+      return weeks.map(w => ({
+        label: w.label,
+        rev: w.rev,
+        profit: Math.max(0, w.rev - w.cost),
+        ordersCount: w.ordersCount
+      }));
+    }
+
+    if (chartPeriod === 'yearly') {
+      // 3 calendar years up to current year
+      const curYear = now.getFullYear();
+      const years = [curYear - 2, curYear - 1, curYear].map(y => ({
+        label: String(y),
+        year: y,
+        rev: 0,
+        cost: 0,
+        ordersCount: 0
+      }));
+
+      validOrders.forEach(o => {
+        if (!o.createdAt) return;
+        const oYear = new Date(o.createdAt).getFullYear();
+        const target = years.find(y => y.year === oYear);
+        if (target) {
+          const rev = Number(o.total || o.subtotal) || 0;
+          const cost = (o.items || []).reduce((sum, it) => sum + (Number(it.costPrice || 0) * (it.quantity || 1)), 0);
+          target.rev += rev;
+          target.cost += cost;
+          target.ordersCount += 1;
+        }
+      });
+
+      return years.map(y => ({
+        label: y.label,
+        rev: y.rev,
+        profit: Math.max(0, y.rev - y.cost),
+        ordersCount: y.ordersCount
+      }));
+    }
+
+    // Default: 'monthly' (Last 6 calendar months up to current month)
+    const months = [];
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const label = d.toLocaleDateString('en-US', { month: 'short' });
+      months.push({
+        label,
+        month: d.getMonth(),
+        year: d.getFullYear(),
+        rev: 0,
+        cost: 0,
+        ordersCount: 0
+      });
+    }
+
+    validOrders.forEach(o => {
+      if (!o.createdAt) return;
+      const oDate = new Date(o.createdAt);
+      const oMonth = oDate.getMonth();
+      const oYear = oDate.getFullYear();
+      const target = months.find(m => m.month === oMonth && m.year === oYear);
+      if (target) {
+        const rev = Number(o.total || o.subtotal) || 0;
+        const cost = (o.items || []).reduce((sum, it) => sum + (Number(it.costPrice || 0) * (it.quantity || 1)), 0);
+        target.rev += rev;
+        target.cost += cost;
+        target.ordersCount += 1;
+      }
+    });
+
+    return months.map(m => ({
+      label: m.label,
+      rev: m.rev,
+      profit: Math.max(0, m.rev - m.cost),
+      ordersCount: m.ordersCount
+    }));
+  }, [orders, chartPeriod]);
+
   // Filtered & Sorted Lists
   const filteredProducts = products.filter(p => {
     const matchSearch = !productSearch ||
@@ -347,27 +503,35 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
   // ---------------------------------------------------------------------------
   const handleSaveProduct = async (e) => {
     e.preventDefault();
-    if (!productForm.name || !productForm.price) {
-      onShowToast('Please provide product name and retail price', '!');
+    if (!productForm.name || !productForm.name.trim()) {
+      setModalTab('essentials');
+      onShowToast('Please provide a product title', '!');
+      return;
+    }
+    if (!productForm.price || Number(productForm.price) <= 0) {
+      setModalTab('essentials');
+      onShowToast('Please provide a valid retail price', '!');
       return;
     }
 
     try {
+      setSavingProduct(true);
+      const title = productForm.name.trim();
       const payload = {
-        name: productForm.name.trim(),
+        name: title,
         price: Number(productForm.price),
         originalPrice: productForm.originalPrice ? Number(productForm.originalPrice) : undefined,
         costPrice: productForm.costPrice ? Number(productForm.costPrice) : 0,
         sku: productForm.sku?.trim() || `BGC-${Date.now().toString().slice(-4)}`,
-        category: productForm.category,
-        categoryName: productForm.categoryName,
-        subcategory: productForm.subcategory,
-        subcategoryName: productForm.subcategoryName,
+        category: productForm.category || 'bags-purses',
+        categoryName: productForm.categoryName || 'Bags & Purses',
+        subcategory: productForm.subcategory || '',
+        subcategoryName: productForm.subcategoryName || '',
         image: productForm.image || '/assets/images/tulip-bouquet.jpg',
         badge: productForm.badge || 'Handcrafted',
         inStock: productForm.inStock !== false,
         leadTime: productForm.leadTime || 'Handmade to order (3-4 days)',
-        description: productForm.description || '',
+        description: productForm.description?.trim() || `${title} - Bespoke handcrafted crochet creation lovingly made with 100% milk cotton yarn.`,
         weight: Number(productForm.weight) || 150,
         dimensions: {
           length: Number(productForm.length) || 0,
@@ -375,21 +539,23 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
           height: Number(productForm.height) || 0
         },
         tags: productForm.tags ? productForm.tags.split(',').map(t => t.trim()).filter(Boolean) : [],
-        colors: productForm.colors ? productForm.colors.split(',').map(c => ({ name: c.trim() })).filter(c => c.name) : []
+        colors: productForm.colors ? productForm.colors.split(',').map(c => ({ name: c.trim(), hex: '#C69B83' })).filter(c => c.name) : []
       };
 
       if (productForm._id || productForm.id) {
         await api.updateProduct(productForm._id || productForm.id, payload);
         onShowToast(`Updated "${payload.name}" successfully`, '✓');
       } else {
-        await api.addProduct(payload);
+        await (api.createProduct ? api.createProduct(payload) : api.addProduct(payload));
         onShowToast(`Added "${payload.name}" to boutique catalog`, '✓');
       }
 
       setIsEditingProduct(false);
+      setSavingProduct(false);
       fetchProducts();
       if (onProductCatalogUpdated) onProductCatalogUpdated();
     } catch (err) {
+      setSavingProduct(false);
       onShowToast(`Failed to save creation: ${err.message}`, '!');
     }
   };
@@ -615,6 +781,7 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
       setSavingSettings(false);
       setNewAdminPassword('');
       onShowToast('Studio configurations saved successfully', '✓');
+      if (onSettingsUpdated) onSettingsUpdated();
     } catch (err) {
       setSavingSettings(false);
       onShowToast(`Failed to save settings: ${err.message}`, '!');
@@ -1476,56 +1643,73 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                         </div>
                       </div>
 
-                      {/* Interactive SVG Bar & Trend Chart */}
-                      <div style={{ width: '100%', height: '180px', display: 'flex', alignItems: 'flex-end', gap: '12px', paddingTop: '20px' }}>
-                        {[
-                          { label: 'May', rev: 14200, profit: 9800 },
-                          { label: 'Jun', rev: 21500, profit: 14800 },
-                          { label: 'Jul', rev: 29800, profit: 20400 },
-                          { label: 'Aug', rev: 38200, profit: 26100 },
-                          { label: 'Sep', rev: 45600, profit: 31200 },
-                          { label: 'Oct', rev: 58400, profit: 40200 },
-                          { label: 'Nov', rev: Math.max(totalRevenue, 62000), profit: Math.max(totalProfit, 42500) }
-                        ].map((bar, idx) => {
-                          const max = 70000;
-                          const revHeight = Math.min(100, Math.round((bar.rev / max) * 100));
-                          const profHeight = Math.min(100, Math.round((bar.profit / max) * 100));
+                      {/* Interactive SVG Bar & Trend Chart - 100% Real Database Orders */}
+                      <div style={{ width: '100%', height: '180px', display: 'flex', alignItems: 'flex-end', gap: '8px', paddingTop: '15px' }}>
+                        {trajectoryData.map((bar, idx) => {
+                          const maxVal = Math.max(...trajectoryData.map(b => Math.max(b.rev, b.profit)), 1);
+                          const hasData = trajectoryData.some(b => b.rev > 0);
+                          const revHeight = hasData ? Math.max(bar.rev > 0 ? 5 : 0, Math.round((bar.rev / maxVal) * 100)) : 0;
+                          const profHeight = hasData ? Math.max(bar.profit > 0 ? 5 : 0, Math.round((bar.profit / maxVal) * 100)) : 0;
 
                           return (
                             <div key={idx} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', height: '100%', justifyContent: 'flex-end' }}>
-                              <div style={{ width: '100%', display: 'flex', alignItems: 'flex-end', justifyContent: 'center', gap: '4px', height: '140px' }}>
+                              <div style={{ width: '100%', display: 'flex', alignItems: 'flex-end', justifyContent: 'center', gap: '3px', height: '140px', position: 'relative' }}>
                                 {/* Gross Revenue Bar */}
                                 <div
                                   style={{
                                     width: '45%',
                                     height: `${revHeight}%`,
-                                    background: 'rgba(38, 59, 89, 0.25)',
+                                    background: bar.rev > 0 ? 'rgba(38, 59, 89, 0.28)' : 'rgba(232, 233, 236, 0.65)',
                                     borderRadius: '4px 4px 0 0',
-                                    transition: 'height 0.3s ease'
+                                    transition: 'height 0.3s ease',
+                                    minHeight: bar.rev > 0 ? '5px' : '2px',
+                                    cursor: 'pointer'
                                   }}
-                                  title={`Gross: ₹${bar.rev.toLocaleString('en-IN')}`}
+                                  title={`${bar.label} • Gross Revenue: ₹${bar.rev.toLocaleString('en-IN')}`}
                                 ></div>
                                 {/* Net Profit Bar */}
                                 <div
                                   style={{
                                     width: '45%',
                                     height: `${profHeight}%`,
-                                    background: C.navy,
+                                    background: bar.profit > 0 ? C.navy : 'rgba(200, 202, 208, 0.45)',
                                     borderRadius: '4px 4px 0 0',
-                                    transition: 'height 0.3s ease'
+                                    transition: 'height 0.3s ease',
+                                    minHeight: bar.profit > 0 ? '5px' : '2px',
+                                    cursor: 'pointer'
                                   }}
-                                  title={`Net Profit: ₹${bar.profit.toLocaleString('en-IN')}`}
+                                  title={`${bar.label} • Net Profit: ₹${bar.profit.toLocaleString('en-IN')} (${bar.ordersCount || 0} orders)`}
                                 ></div>
                               </div>
-                              <span style={{ fontSize: '0.72rem', color: C.textSecondary, marginTop: '6px' }}>{bar.label}</span>
+                              <span style={{ fontSize: '0.7rem', color: C.textSecondary, marginTop: '6px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                                {bar.label}
+                              </span>
                             </div>
                           );
                         })}
                       </div>
 
-                      <div style={{ display: 'flex', justifyContent: 'center', gap: '1.5rem', marginTop: '1rem', fontSize: '0.78rem' }}>
+                      {/* Period Aggregate Summary Badge */}
+                      <div style={{ marginTop: '0.85rem', padding: '0.55rem 0.85rem', borderRadius: '6px', background: C.bg, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', fontSize: '0.74rem' }}>
+                        <span style={{ color: C.textSecondary }}>
+                          {trajectoryData.some(b => b.rev > 0)
+                            ? `✓ ${trajectoryData.reduce((s, b) => s + (b.ordersCount || 0), 0)} Confirmed Orders in this interval`
+                            : 'Live Orders: No settled orders in this timeframe yet'
+                          }
+                        </span>
+                        <div style={{ display: 'flex', gap: '0.85rem' }}>
+                          <span style={{ color: C.textSecondary }}>
+                            Turnover: <strong>₹{trajectoryData.reduce((s, b) => s + b.rev, 0).toLocaleString('en-IN')}</strong>
+                          </span>
+                          <span style={{ color: C.navy, fontWeight: 700 }}>
+                            Net: <strong>₹{trajectoryData.reduce((s, b) => s + b.profit, 0).toLocaleString('en-IN')}</strong>
+                          </span>
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', justifyContent: 'center', gap: '1.5rem', marginTop: '0.85rem', fontSize: '0.78rem' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                          <span style={{ width: 10, height: 10, borderRadius: '2px', background: 'rgba(38, 59, 89, 0.25)' }}></span>
+                          <span style={{ width: 10, height: 10, borderRadius: '2px', background: 'rgba(38, 59, 89, 0.28)' }}></span>
                           <span style={{ color: C.textSecondary }}>Gross Revenue</span>
                         </div>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
@@ -2057,7 +2241,6 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                                 <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: '0.35rem' }}>Product Title *</label>
                                 <input
                                   type="text"
-                                  required
                                   placeholder="e.g. Vintage Blossom Granny Square Bag"
                                   value={productForm.name}
                                   onChange={e => setProductForm({ ...productForm, name: e.target.value })}
@@ -2089,7 +2272,6 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                                   <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: '0.35rem' }}>Retail Selling Price (₹) *</label>
                                   <input
                                     type="number"
-                                    required
                                     min="0"
                                     placeholder="e.g. 1499"
                                     value={productForm.price}
@@ -2332,9 +2514,19 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                             </button>
                             <button
                               type="submit"
-                              style={{ padding: '0.65rem 1.5rem', borderRadius: '8px', border: 'none', background: C.navy, color: '#FFFFFF', fontWeight: 700, cursor: 'pointer' }}
+                              disabled={savingProduct}
+                              style={{
+                                padding: '0.65rem 1.5rem',
+                                borderRadius: '8px',
+                                border: 'none',
+                                background: C.navy,
+                                color: '#FFFFFF',
+                                fontWeight: 700,
+                                cursor: savingProduct ? 'not-allowed' : 'pointer',
+                                opacity: savingProduct ? 0.75 : 1
+                              }}
                             >
-                              Save Product Creation
+                              {savingProduct ? 'Saving Creation...' : 'Save Product Creation'}
                             </button>
                           </div>
                         </form>
@@ -3464,6 +3656,118 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                           style={{ background: C.navy, color: '#FFFFFF', border: 'none', padding: '0.65rem', borderRadius: '8px', fontWeight: 700, cursor: 'pointer', marginTop: '0.5rem' }}
                         >
                           Save Contact Details
+                        </button>
+                      </form>
+                    </div>
+
+                    {/* Social Media & Community Handles Card */}
+                    <div style={{ background: C.surface, padding: '1.75rem', borderRadius: '14px', border: `1px solid ${C.border}` }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+                        <h4 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: C.navy }}>
+                          Social Media &amp; Handles
+                        </h4>
+                        <span style={{ fontSize: '0.72rem', background: '#F1F5F9', color: C.navy, padding: '2px 8px', borderRadius: '4px', fontWeight: 700 }}>
+                          Live Storefront
+                        </span>
+                      </div>
+                      <p style={{ fontSize: '0.82rem', color: C.textSecondary, marginBottom: '1.25rem' }}>
+                        Connect your boutique's official social handles. Links update across the customer storefront footer and drawer.
+                      </p>
+
+                      <form onSubmit={handleSaveSettings} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                        <div>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
+                            <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>Instagram Handle / URL *</label>
+                            {(settings.socialLinks?.instagram || settings.instagramUrl) && (
+                              <a
+                                href={(settings.socialLinks?.instagram || settings.instagramUrl).startsWith('http') ? (settings.socialLinks?.instagram || settings.instagramUrl) : `https://instagram.com/${(settings.socialLinks?.instagram || settings.instagramUrl).replace('@', '')}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                style={{ fontSize: '0.72rem', color: C.navy, fontWeight: 700, textDecoration: 'none' }}
+                              >
+                                ↗ Visit Profile
+                              </a>
+                            )}
+                          </div>
+                          <input
+                            type="text"
+                            placeholder="e.g. https://instagram.com/babyygurll.in or @babyygurll.in"
+                            value={settings.socialLinks?.instagram ?? settings.instagramUrl ?? ''}
+                            onChange={e => {
+                              const val = e.target.value;
+                              setSettings({
+                                ...settings,
+                                instagramUrl: val,
+                                socialLinks: {
+                                  ...(settings.socialLinks || {}),
+                                  instagram: val
+                                }
+                              });
+                            }}
+                            style={{ width: '100%', padding: '0.65rem', borderRadius: '8px', border: `1px solid ${C.border}` }}
+                          />
+                          <span style={{ fontSize: '0.72rem', color: C.textSecondary, marginTop: '2px', display: 'block' }}>
+                            Powers the Instagram icon in boutique footer and mobile menu
+                          </span>
+                        </div>
+
+                        <div>
+                          <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: '0.35rem' }}>Studio WhatsApp Direct Link / Number</label>
+                          <input
+                            type="text"
+                            placeholder="e.g. +91 98200 12345 or https://wa.me/919820012345"
+                            value={settings.socialLinks?.whatsapp ?? settings.supportPhone ?? ''}
+                            onChange={e => {
+                              const val = e.target.value;
+                              setSettings({
+                                ...settings,
+                                supportPhone: val,
+                                socialLinks: {
+                                  ...(settings.socialLinks || {}),
+                                  whatsapp: val
+                                }
+                              });
+                            }}
+                            style={{ width: '100%', padding: '0.65rem', borderRadius: '8px', border: `1px solid ${C.border}` }}
+                          />
+                        </div>
+
+                        <div>
+                          <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: '0.35rem' }}>Pinterest Profile URL</label>
+                          <input
+                            type="text"
+                            placeholder="e.g. https://pinterest.com/babyygurll"
+                            value={settings.socialLinks?.pinterest ?? ''}
+                            onChange={e => {
+                              const val = e.target.value;
+                              setSettings({
+                                ...settings,
+                                socialLinks: {
+                                  ...(settings.socialLinks || {}),
+                                  pinterest: val
+                                }
+                              });
+                            }}
+                            style={{ width: '100%', padding: '0.65rem', borderRadius: '8px', border: `1px solid ${C.border}` }}
+                          />
+                        </div>
+
+                        <button
+                          type="submit"
+                          disabled={savingSettings}
+                          style={{
+                            background: C.navy,
+                            color: '#FFFFFF',
+                            border: 'none',
+                            padding: '0.65rem',
+                            borderRadius: '8px',
+                            fontWeight: 700,
+                            cursor: savingSettings ? 'not-allowed' : 'pointer',
+                            marginTop: '0.5rem',
+                            opacity: savingSettings ? 0.75 : 1
+                          }}
+                        >
+                          {savingSettings ? 'Saving...' : 'Save Social Media Handles'}
                         </button>
                       </form>
                     </div>

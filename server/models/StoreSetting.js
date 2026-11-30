@@ -55,6 +55,17 @@ const storeSettingSchema = new mongoose.Schema({
     type: String,
     default: 'North Lakhimpur, Assam 787001'
   },
+  socialLinks: {
+    instagram: { type: String, default: 'https://instagram.com/babyygurll.in' },
+    pinterest: { type: String, default: '' },
+    facebook: { type: String, default: '' },
+    whatsapp: { type: String, default: '+91 98200 12345' },
+    youtube: { type: String, default: '' }
+  },
+  instagramUrl: {
+    type: String,
+    default: 'https://instagram.com/babyygurll.in'
+  },
   adminEmail: {
     type: String,
     default: ''

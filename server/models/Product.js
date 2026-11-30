@@ -3,7 +3,7 @@ const { getDBState } = require('../config/db');
 
 const colorSchema = new mongoose.Schema({
   name: { type: String, required: true },
-  hex: { type: String, required: true }
+  hex: { type: String, default: '#C69B83' }
 });
 
 const variantSchema = new mongoose.Schema({
@@ -29,13 +29,13 @@ const productSchema = new mongoose.Schema({
   subcategoryName: { type: String, default: '' },
   price: { type: Number, required: true },
   originalPrice: { type: Number },
-  image: { type: String, required: true },
+  image: { type: String, default: '/assets/images/tulip-bouquet.jpg' },
   images: [{ type: String }],
   badge: { type: String, default: 'Handcrafted' },
   rating: { type: Number, default: 5.0 },
   reviewsCount: { type: Number, default: 0 },
   leadTime: { type: String, default: 'Ready to ship (1-2 days)' },
-  description: { type: String, required: true },
+  description: { type: String, default: 'Handcrafted crochet artisanal piece made with premium milk cotton yarn.' },
   specs: { type: mongoose.Schema.Types.Mixed, default: {} },
   weight: { type: Number, default: 150 },
   dimensions: {

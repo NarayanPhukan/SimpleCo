@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { IconInstagram, IconPinterest } from './Icons';
 
-export const Footer = ({ onOpenAccount, onScrollToTrack, onSelectCategory, onOpenAdmin, onShowToast, onOpenPolicy, onOpenAppDownload }) => {
+export const Footer = ({ onOpenAccount, onScrollToTrack, onSelectCategory, onOpenAdmin, onShowToast, onOpenPolicy, onOpenAppDownload, instagramUrl, socialLinks }) => {
   const [newsletterEmail, setNewsletterEmail] = useState('');
 
   const handleSubscribe = (e) => {
@@ -61,7 +61,7 @@ export const Footer = ({ onOpenAccount, onScrollToTrack, onSelectCategory, onOpe
               An independent slow-craft studio creating everlasting floral bouquets, cuddly desk companions, and heirloom accessories. Every piece is hand-hooked one stitch at a time with pure milk cotton yarn.
             </p>
             <div className="social-links">
-              <a href="https://instagram.com" target="_blank" rel="noopener noreferrer" className="social-icon" aria-label="Instagram" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+              <a href={socialLinks?.instagram || instagramUrl || "https://instagram.com/babyygurll.in"} target="_blank" rel="noopener noreferrer" className="social-icon" aria-label="Instagram" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
                 <IconInstagram size={18} />
               </a>
               <a href="https://pinterest.com" target="_blank" rel="noopener noreferrer" className="social-icon" aria-label="Pinterest" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
