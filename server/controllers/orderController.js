@@ -1,4 +1,5 @@
 const Order = require('../models/Order');
+const Product = require('../models/Product');
 const shiprocketService = require('../services/shiprocketService');
 const { calculateShipping } = require('../services/shippingService');
 const paymentController = require('./paymentController');
@@ -107,9 +108,24 @@ exports.createOrder = async (req, res) => {
       country: shippingAddress?.country || 'India'
     };
 
+    // Look up live product records to resolve artisan costPrice for profit tracking
+    const itemIdsAndSkus = (items || []).map(it => String(it.id || it.sku || '')).filter(Boolean);
+    let matchedProducts = [];
+    try {
+      matchedProducts = await Product.find({
+        $or: [
+          { id: { $in: itemIdsAndSkus } },
+          { sku: { $in: itemIdsAndSkus } }
+        ]
+      });
+    } catch (_) {}
+
     const normalizedItems = (items || []).map((it, idx) => {
       const itemNum = it.itemNumber || it.itemCode || `ITEM-${(idx + 1).toString().padStart(3, '0')}`;
       const itemSku = it.sku || (it.id ? `SKU-${String(it.id).replace(/[^a-zA-Z0-9]/g, '').slice(-8).toUpperCase()}` : `SKU-PROD-${idx + 1}`);
+      const foundProduct = matchedProducts.find(p => p.id === String(it.id) || (p.sku && p.sku === it.sku));
+      const resolvedCostPrice = Number(it.costPrice ?? foundProduct?.costPrice ?? 0);
+
       return {
         id: String(it.id || it.productId || `item-${idx + 1}`),
         itemNumber: itemNum,
@@ -118,6 +134,7 @@ exports.createOrder = async (req, res) => {
         color: it.color || (it.selectedColor && it.selectedColor.name) || 'Pastel Harmony',
         quantity: Number(it.quantity) || 1,
         price: Number(it.price) || 0,
+        costPrice: resolvedCostPrice,
         image: it.image || '/assets/images/strawberry-cow.jpg',
         customNote: it.customNote || ''
       };
@@ -128,6 +145,8 @@ exports.createOrder = async (req, res) => {
     if (!subtotalVal) {
       subtotalVal = normalizedItems.reduce((sum, it) => sum + (it.price * it.quantity), 0);
     }
+    const totalCostVal = normalizedItems.reduce((sum, it) => sum + ((it.costPrice || 0) * it.quantity), 0);
+    const totalProfitVal = Math.max(0, subtotalVal - totalCostVal);
     const discountVal = Number(totals?.discount || 0);
     let shippingVal = Number(totals?.shipping || 0);
     let assignedCarrier = 'Express Delivery';
@@ -169,6 +188,8 @@ exports.createOrder = async (req, res) => {
       razorpayPaymentId: razorpayPaymentId || '',
       razorpayOrderId: razorpayOrderId || '',
       subtotal: subtotalVal,
+      costTotal: totalCostVal,
+      profitTotal: totalProfitVal,
       discount: discountVal,
       shippingCost: shippingVal,
       handlingFee: codHandlingFee,

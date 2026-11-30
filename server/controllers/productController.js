@@ -125,6 +125,12 @@ exports.createProduct = async (req, res) => {
       badge,
       description,
       leadTime,
+      weight,
+      dimensions,
+      length,
+      breadth,
+      height,
+      costPrice,
       colors,
       sizes,
       variants,
@@ -195,7 +201,15 @@ exports.createProduct = async (req, res) => {
       badge: badge || '',
       rating: 5.0,
       reviewsCount: 0,
-      leadTime: leadTime || '',
+      leadTime: leadTime || 'Ready to ship (1-2 days)',
+      weight: Number(weight || 150),
+      dimensions: {
+        length: Number(dimensions?.length ?? length ?? 0),
+        breadth: Number(dimensions?.breadth ?? breadth ?? 0),
+        height: Number(dimensions?.height ?? height ?? 0),
+        unit: 'cm'
+      },
+      costPrice: Number(costPrice || 0),
       description: description || '',
       specs: specs || {},
       colors: Array.isArray(colors) ? colors : [],
@@ -230,6 +244,19 @@ exports.updateProduct = async (req, res) => {
     const updates = { ...req.body };
     if (updates.price !== undefined) updates.price = Number(updates.price);
     if (updates.originalPrice !== undefined) updates.originalPrice = Number(updates.originalPrice);
+    if (updates.costPrice !== undefined) updates.costPrice = Number(updates.costPrice);
+    if (updates.weight !== undefined) updates.weight = Number(updates.weight);
+    if (updates.dimensions !== undefined || updates.length !== undefined || updates.breadth !== undefined || updates.height !== undefined) {
+      updates.dimensions = {
+        length: Number(updates.dimensions?.length ?? updates.length ?? product.dimensions?.length ?? 0),
+        breadth: Number(updates.dimensions?.breadth ?? updates.breadth ?? product.dimensions?.breadth ?? 0),
+        height: Number(updates.dimensions?.height ?? updates.height ?? product.dimensions?.height ?? 0),
+        unit: 'cm'
+      };
+      delete updates.length;
+      delete updates.breadth;
+      delete updates.height;
+    }
     if (updates.images && Array.isArray(updates.images) && updates.images.length > 0) {
       const nonMockImage = updates.images.find(img => !img.includes('/assets/images/'));
       if (nonMockImage && (!updates.image || updates.image.includes('/assets/images/'))) {

@@ -9,6 +9,7 @@ const orderItemSchema = new mongoose.Schema({
   color: { type: String, default: 'Default' },
   quantity: { type: Number, required: true, min: 1 },
   price: { type: Number, required: true },
+  costPrice: { type: Number, default: 0 },
   image: { type: String, required: true },
   customNote: { type: String, default: '' }
 });
@@ -46,6 +47,8 @@ const orderSchema = new mongoose.Schema({
   razorpayPaymentId: { type: String, default: '' },
   razorpayOrderId: { type: String, default: '' },
   subtotal: { type: Number, required: true },
+  costTotal: { type: Number, default: 0 },
+  profitTotal: { type: Number, default: 0 },
   discount: { type: Number, default: 0 },
   shippingCost: { type: Number, default: 0 },
   handlingFee: { type: Number, default: 0 },

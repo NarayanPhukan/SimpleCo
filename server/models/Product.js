@@ -37,6 +37,14 @@ const productSchema = new mongoose.Schema({
   leadTime: { type: String, default: 'Ready to ship (1-2 days)' },
   description: { type: String, required: true },
   specs: { type: mongoose.Schema.Types.Mixed, default: {} },
+  weight: { type: Number, default: 150 },
+  dimensions: {
+    length: { type: Number, default: 0 },
+    breadth: { type: Number, default: 0 },
+    height: { type: Number, default: 0 },
+    unit: { type: String, default: 'cm' }
+  },
+  costPrice: { type: Number, default: 0 },
   colors: [colorSchema],
   sizes: [{ type: String }],
   variants: [variantSchema],

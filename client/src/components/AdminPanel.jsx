@@ -34,7 +34,8 @@ const STUDIO_PHOTO_PRESETS = [
 ];
 
 export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdated }) => {
-  const { formatPrice } = useCart();
+  const cartCtx = useCart();
+  const formatPrice = cartCtx?.formatPrice || ((val) => '₹' + Math.round(Number(val) || 0).toLocaleString('en-IN'));
   const fileInputRef = useRef(null);
 
   // Authentication State
@@ -59,6 +60,7 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
 
   // Product Create / Edit Modal State
   const [isEditingProduct, setIsEditingProduct] = useState(false);
+  const [modalTab, setModalTab] = useState('essentials'); // 'essentials' or 'details'
   const [imageInputMode, setImageInputMode] = useState('gallery'); // 'gallery', 'upload', 'url'
   const [productForm, setProductForm] = useState({
     _id: '',
@@ -71,12 +73,18 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
     subcategoryName: 'Shoulder Bags',
     price: '',
     originalPrice: '',
+    costPrice: '',
+    weight: '150',
+    length: '',
+    breadth: '',
+    height: '',
     image: '',
-    badge: '',
+    badge: 'Handcrafted',
     inStock: true,
     description: '',
-    leadTime: '',
-    tags: ''
+    leadTime: 'Handmade to order (3-4 days)',
+    tags: '',
+    colors: ''
   });
 
   // Orders State
@@ -366,6 +374,23 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
       }
 
       let payload = { ...productForm };
+      payload.price = Number(payload.price || 0);
+      if (payload.originalPrice) payload.originalPrice = Number(payload.originalPrice);
+      payload.costPrice = Number(payload.costPrice || 0);
+      payload.weight = Number(payload.weight || 150);
+      payload.dimensions = {
+        length: Number(payload.length || 0),
+        breadth: Number(payload.breadth || 0),
+        height: Number(payload.height || 0),
+        unit: 'cm'
+      };
+      if (typeof payload.colors === 'string' && payload.colors.trim()) {
+        payload.colors = payload.colors.split(',').map(c => ({ name: c.trim(), hex: '#D4C4B5' })).filter(c => c.name);
+      }
+      delete payload.length;
+      delete payload.breadth;
+      delete payload.height;
+
       if (payload._id || payload.id) {
         const idToUpdate = payload._id || payload.id;
         // SKU is immutable and cannot be updated once product is created
@@ -819,6 +844,17 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
   const razorpayOrdersCount = orders.filter(o => o.paymentMethod?.toLowerCase().includes('razorpay') || o.paymentMethod?.toLowerCase().includes('online')).length;
   const codOrdersCount = orders.filter(o => o.paymentMethod?.toLowerCase().includes('cod') || o.paymentMethod?.toLowerCase().includes('cash')).length;
 
+  // Automated Profit Calculation: Profit = Item Price - Cost Price
+  const totalCost = orders.reduce((sum, o) => {
+    return sum + (o.items || []).reduce((iSum, it) => {
+      const itCost = Number(it.costPrice || 0);
+      const qty = Number(it.quantity || 1);
+      return iSum + (itCost * qty);
+    }, 0);
+  }, 0);
+  const totalProfit = Math.max(0, totalRevenue - totalCost);
+  const profitMargin = totalRevenue > 0 ? Math.round((totalProfit / totalRevenue) * 100) : 0;
+
   return (
     <div 
       style={{
@@ -1181,6 +1217,21 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
 
                   {/* KPI Statistics Cards */}
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1.25rem', marginBottom: '2rem' }}>
+                    <div style={{ background: '#F0FDF4', padding: '1.5rem', borderRadius: '14px', border: '1.5px solid #BBF7D0', boxShadow: '0 2px 6px rgba(22,163,74,0.08)' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
+                        <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#166534', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Net Profit (Earnings)</span>
+                        <span style={{ fontSize: '0.72rem', background: '#DCFCE7', color: '#15803D', padding: '2px 8px', borderRadius: '12px', fontWeight: 700 }}>
+                          {profitMargin}% Margin
+                        </span>
+                      </div>
+                      <div style={{ fontSize: '1.85rem', fontWeight: 900, color: '#15803D' }}>
+                        {formatPrice(totalProfit)}
+                      </div>
+                      <div style={{ fontSize: '0.75rem', color: '#166534', marginTop: '0.35rem', fontWeight: 500 }}>
+                        ● Total Profit = Item Price − Cost Price
+                      </div>
+                    </div>
+
                     <div style={{ background: '#FFFFFF', padding: '1.5rem', borderRadius: '14px', border: '1px solid #E2E8F0', boxShadow: '0 1px 3px rgba(0,0,0,0.03)' }}>
                       <div style={{ fontSize: '0.8rem', fontWeight: 600, color: '#64748B', marginBottom: '0.35rem' }}>Gross Settled Sales</div>
                       <div style={{ fontSize: '1.85rem', fontWeight: 800, color: '#0F172A' }}>
@@ -1188,6 +1239,16 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                       </div>
                       <div style={{ fontSize: '0.75rem', color: '#16A34A', marginTop: '0.35rem', fontWeight: 600 }}>
                         ● {paidOrdersCount} prepaid orders settled
+                      </div>
+                    </div>
+
+                    <div style={{ background: '#FFFFFF', padding: '1.5rem', borderRadius: '14px', border: '1px solid #E2E8F0', boxShadow: '0 1px 3px rgba(0,0,0,0.03)' }}>
+                      <div style={{ fontSize: '0.8rem', fontWeight: 600, color: '#64748B', marginBottom: '0.35rem' }}>Handcrafted Material Cost</div>
+                      <div style={{ fontSize: '1.85rem', fontWeight: 800, color: '#64748B' }}>
+                        {formatPrice(totalCost)}
+                      </div>
+                      <div style={{ fontSize: '0.75rem', color: '#64748B', marginTop: '0.35rem' }}>
+                        Total artisan materials & yarn cost
                       </div>
                     </div>
 
@@ -1264,6 +1325,7 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                           className="btn btn-primary"
                           style={{ padding: '0.75rem 1rem', fontSize: '0.86rem', textAlign: 'left', display: 'inline-flex', alignItems: 'center', gap: '0.6rem' }}
                           onClick={() => {
+                            setModalTab('essentials');
                             setProductForm({
                               _id: '',
                               id: '',
@@ -1275,12 +1337,18 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                               subcategoryName: 'Crochet Tote Bags',
                               price: '',
                               originalPrice: '',
+                              costPrice: '',
+                              weight: '150',
+                              length: '',
+                              breadth: '',
+                              height: '',
                               image: '',
-                              badge: '',
+                              badge: 'Handcrafted',
                               inStock: true,
                               description: '',
-                              leadTime: '',
-                              tags: ''
+                              leadTime: 'Handmade to order (3-4 days)',
+                              tags: '',
+                              colors: ''
                             });
                             setIsEditingProduct(true);
                             setActiveNav('products');
@@ -1458,6 +1526,7 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                         className="btn btn-primary"
                         style={{ fontSize: '0.85rem', padding: '0.65rem 1.25rem', display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}
                         onClick={() => {
+                          setModalTab('essentials');
                           setProductForm({
                             _id: '',
                             id: '',
@@ -1469,12 +1538,18 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                             subcategoryName: 'Crochet Tote Bags',
                             price: '',
                             originalPrice: '',
+                            costPrice: '',
+                            weight: '150',
+                            length: '',
+                            breadth: '',
+                            height: '',
                             image: '',
-                            badge: '',
+                            badge: 'Handcrafted',
                             inStock: true,
                             description: '',
-                            leadTime: '',
-                            tags: ''
+                            leadTime: 'Handmade to order (3-4 days)',
+                            tags: '',
+                            colors: ''
                           });
                           setIsEditingProduct(true);
                         }}
@@ -1577,6 +1652,7 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                                       className="btn btn-secondary"
                                       style={{ padding: '0.38rem 0.7rem', fontSize: '0.78rem' }}
                                       onClick={() => {
+                                        setModalTab('essentials');
                                         setProductForm({
                                           _id: p._id,
                                           id: p.id,
@@ -1588,12 +1664,18 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                                           subcategoryName: p.subcategoryName || '',
                                           price: p.price,
                                           originalPrice: p.originalPrice || '',
+                                          costPrice: p.costPrice || '',
+                                          weight: p.weight || '150',
+                                          length: p.dimensions?.length || '',
+                                          breadth: p.dimensions?.breadth || '',
+                                          height: p.dimensions?.height || '',
                                           image: p.image,
                                           badge: p.badge || 'Handcrafted',
                                           inStock: p.inStock !== false,
                                           description: p.description || '',
-                                          leadTime: p.leadTime || '',
-                                          tags: Array.isArray(p.tags) ? p.tags.join(', ') : (p.tags || '')
+                                          leadTime: p.leadTime || 'Handmade to order (3-4 days)',
+                                          tags: Array.isArray(p.tags) ? p.tags.join(', ') : (p.tags || ''),
+                                          colors: Array.isArray(p.colors) ? p.colors.map(c => c.name || c).join(', ') : ''
                                         });
                                         setIsEditingProduct(true);
                                       }}
@@ -1631,457 +1713,629 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                     <div className="modal-overlay active" style={{ zIndex: 100000 }}>
                       <div className="modal-card" style={{ maxWidth: '640px', padding: '2rem', maxHeight: '90vh', overflowY: 'auto' }}>
                         <button className="modal-close-btn" onClick={() => setIsEditingProduct(false)}>&times;</button>
-                        <h3 style={{ fontSize: '1.35rem', fontWeight: 800, color: '#0F172A', marginBottom: '1.25rem' }}>
-                          {productForm._id || productForm.id ? 'Edit Product Creation' : 'Add New Product Creation'}
-                        </h3>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+                          <div>
+                            <h3 style={{ fontSize: '1.35rem', fontWeight: 800, color: '#0F172A', margin: 0 }}>
+                              {productForm._id || productForm.id ? 'Edit Product Creation' : 'Add New Product Creation'}
+                            </h3>
+                            <p style={{ margin: '3px 0 0', fontSize: '0.8rem', color: '#64748B' }}>
+                              Handmade crochet pieces are crafted to order. Configure essentials & craft details below.
+                            </p>
+                          </div>
+                        </div>
+
+                        {/* 2-Tab Segmented Control */}
+                        <div
+                          role="tablist"
+                          aria-label="Product Configuration Sections"
+                          style={{
+                            display: 'flex',
+                            borderBottom: '2px solid #E2E8F0',
+                            marginBottom: '1.5rem',
+                            gap: '0.25rem'
+                          }}
+                        >
+                          <button
+                            type="button"
+                            role="tab"
+                            id="tab-btn-essentials"
+                            aria-selected={modalTab === 'essentials'}
+                            onClick={() => setModalTab('essentials')}
+                            style={{
+                              padding: '0.65rem 1.25rem',
+                              fontSize: '0.88rem',
+                              fontWeight: 700,
+                              border: 'none',
+                              background: 'transparent',
+                              cursor: 'pointer',
+                              position: 'relative',
+                              color: modalTab === 'essentials' ? '#0F172A' : '#64748B',
+                              borderBottom: modalTab === 'essentials' ? '2.5px solid #0F172A' : '2.5px solid transparent',
+                              transition: 'all 0.15s ease'
+                            }}
+                          >
+                            ✦ 1. Essentials
+                          </button>
+                          <button
+                            type="button"
+                            role="tab"
+                            id="tab-btn-details"
+                            aria-selected={modalTab === 'details'}
+                            onClick={() => setModalTab('details')}
+                            style={{
+                              padding: '0.65rem 1.25rem',
+                              fontSize: '0.88rem',
+                              fontWeight: 700,
+                              border: 'none',
+                              background: 'transparent',
+                              cursor: 'pointer',
+                              position: 'relative',
+                              color: modalTab === 'details' ? '#0F172A' : '#64748B',
+                              borderBottom: modalTab === 'details' ? '2.5px solid #0F172A' : '2.5px solid transparent',
+                              transition: 'all 0.15s ease'
+                            }}
+                          >
+                            ⚙ 2. Details & Profit
+                          </button>
+                        </div>
 
                         <form onSubmit={handleSaveProduct} className="form-grid">
-                          <div className="form-group">
-                            <label className="form-label">Product Title *</label>
-                            <input 
-                              type="text" 
-                              className="form-input" 
-                              required
-                              value={productForm.name}
-                              onChange={e => setProductForm({ ...productForm, name: e.target.value })}
-                            />
-                          </div>
-
-                          <div className="form-row">
-                            <div className="form-group">
-                              <label className="form-label">Category *</label>
-                              <select 
-                                className="form-select"
-                                value={productForm.category}
-                                onChange={e => {
-                                  const newCatId = e.target.value;
-                                  const catObj = getCategoryById(newCatId);
-                                  const firstSub = catObj?.subcategories[0];
-                                  setProductForm({
-                                    ...productForm,
-                                    category: newCatId,
-                                    categoryName: catObj?.name || newCatId,
-                                    subcategory: firstSub?.id || '',
-                                    subcategoryName: firstSub?.name || ''
-                                  });
-                                }}
-                              >
-                                {BOUTIQUE_CATEGORIES.map(cat => (
-                                  <option key={cat.id} value={cat.id}>{cat.icon} {cat.name}</option>
-                                ))}
-                              </select>
-                            </div>
-                            <div className="form-group">
-                              <label className="form-label">Subcategory *</label>
-                              <select 
-                                className="form-select"
-                                value={productForm.subcategory}
-                                onChange={e => {
-                                  const subId = e.target.value;
-                                  const catObj = getCategoryById(productForm.category);
-                                  const subObj = catObj?.subcategories?.find(s => s.id === subId);
-                                  setProductForm({
-                                    ...productForm,
-                                    subcategory: subId,
-                                    subcategoryName: subObj?.name || subId
-                                  });
-                                }}
-                              >
-                                {(getCategoryById(productForm.category)?.subcategories || []).map(sub => (
-                                  <option key={sub.id} value={sub.id}>{sub.name}</option>
-                                ))}
-                              </select>
-                            </div>
-                          </div>
-
-                          <div className="form-row">
-                            <div className="form-group">
-                              <label className="form-label">Badge Label</label>
-                              <input 
-                                type="text" 
-                                className="form-input" 
-                                value={productForm.badge}
-                                onChange={e => setProductForm({ ...productForm, badge: e.target.value })}
-                              />
-                            </div>
-                            <div className="form-group">
-                              <label className="form-label">Lead Time / Shipping Notice</label>
-                              <input 
-                                type="text" 
-                                className="form-input" 
-                                value={productForm.leadTime || ''}
-                                onChange={e => setProductForm({ ...productForm, leadTime: e.target.value })}
-                              />
-                            </div>
-                          </div>
-
-                          {(() => {
-                            const isSkuDuplicate = Boolean(
-                              productForm.sku &&
-                              products.some(p => 
-                                (p._id !== productForm._id && p.id !== productForm.id && (p.sku || '').toUpperCase().trim() === productForm.sku.toUpperCase().trim())
-                              )
-                            );
-                            const isLocked = Boolean(productForm._id || productForm.id || productForm.sku);
-
-                            return (
-                              <div className="form-group">
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
-                                  <label className="form-label" style={{ margin: 0 }}>Product Code (SKU) *</label>
-                                  {isSkuDuplicate ? (
-                                    <span style={{ fontSize: '0.72rem', background: '#FEF2F2', color: '#DC2626', border: '1px solid #FCA5A5', padding: '2px 8px', borderRadius: '4px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                                      ⚠️ Duplicate Code
-                                    </span>
-                                  ) : isLocked ? (
-                                    <span style={{ fontSize: '0.72rem', background: '#F1F5F9', color: '#475569', border: '1px solid #CBD5E1', padding: '2px 8px', borderRadius: '4px', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                                      🔒 Unique & Fixed
-                                    </span>
-                                  ) : null}
+                          {/* TAB 1: ESSENTIALS */}
+                          {modalTab === 'essentials' && (
+                            <div role="tabpanel" aria-labelledby="tab-btn-essentials" style={{ display: 'flex', flexDirection: 'column', gap: '1.15rem' }}>
+                              {/* Product Photography Selector */}
+                              <div style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '10px', padding: '1.25rem' }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+                                  <label style={{ fontSize: '0.85rem', fontWeight: 700, color: '#0F172A', margin: 0 }}>
+                                    Product Photography *
+                                  </label>
+                                  <div style={{ display: 'flex', gap: '0.35rem' }}>
+                                    <button 
+                                      type="button"
+                                      onClick={() => setImageInputMode('gallery')}
+                                      style={{
+                                        padding: '0.25rem 0.65rem',
+                                        borderRadius: '4px',
+                                        border: 'none',
+                                        fontSize: '0.75rem',
+                                        fontWeight: 600,
+                                        cursor: 'pointer',
+                                        background: imageInputMode === 'gallery' ? '#0F172A' : '#E2E8F0',
+                                        color: imageInputMode === 'gallery' ? '#FFFFFF' : '#475569'
+                                      }}
+                                    >
+                                      Presets
+                                    </button>
+                                    <button 
+                                      type="button"
+                                      onClick={() => setImageInputMode('upload')}
+                                      style={{
+                                        padding: '0.25rem 0.65rem',
+                                        borderRadius: '4px',
+                                        border: 'none',
+                                        fontSize: '0.75rem',
+                                        fontWeight: 600,
+                                        cursor: 'pointer',
+                                        background: imageInputMode === 'upload' ? '#0F172A' : '#E2E8F0',
+                                        color: imageInputMode === 'upload' ? '#FFFFFF' : '#475569'
+                                      }}
+                                    >
+                                      Upload Photo
+                                    </button>
+                                    <button 
+                                      type="button"
+                                      onClick={() => setImageInputMode('url')}
+                                      style={{
+                                        padding: '0.25rem 0.65rem',
+                                        borderRadius: '4px',
+                                        border: 'none',
+                                        fontSize: '0.75rem',
+                                        fontWeight: 600,
+                                        cursor: 'pointer',
+                                        background: imageInputMode === 'url' ? '#0F172A' : '#E2E8F0',
+                                        color: imageInputMode === 'url' ? '#FFFFFF' : '#475569'
+                                      }}
+                                    >
+                                      Web Link
+                                    </button>
+                                  </div>
                                 </div>
-                                <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+
+                                <div style={{ display: 'flex', gap: '1rem', alignItems: 'center', marginBottom: '1rem' }}>
+                                  <div style={{ width: '80px', height: '80px', borderRadius: '8px', overflow: 'hidden', border: '2px solid #CBD5E1', flexShrink: 0, background: '#FFFFFF' }}>
+                                    <img 
+                                      src={productForm.image} 
+                                      alt="Preview" 
+                                      style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                                      onError={(e) => { e.target.src = '/assets/images/strawberry-cow.jpg'; }}
+                                    />
+                                  </div>
+                                  <div style={{ fontSize: '0.8rem', color: '#64748B' }}>
+                                    <strong style={{ color: '#0F172A', display: 'block', marginBottom: '0.2rem' }}>Selected Showcase Photo</strong>
+                                    Displayed on catalog, product cards, quick view, and cart drawer.
+                                  </div>
+                                </div>
+
+                                {imageInputMode === 'gallery' && (
+                                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '0.5rem' }}>
+                                    {STUDIO_PHOTO_PRESETS.map(preset => {
+                                      const isSelected = productForm.image === preset.url;
+                                      return (
+                                        <div 
+                                          key={preset.id}
+                                          onClick={() => setProductForm(prev => ({ ...prev, image: preset.url }))}
+                                          style={{
+                                            border: isSelected ? '2px solid #0284C7' : '1px solid #CBD5E1',
+                                            borderRadius: '8px',
+                                            overflow: 'hidden',
+                                            cursor: 'pointer',
+                                            background: isSelected ? '#EFF6FF' : '#FFFFFF',
+                                            transition: 'all 0.15s ease'
+                                          }}
+                                        >
+                                          <img 
+                                            src={preset.url} 
+                                            alt={preset.title} 
+                                            style={{ width: '100%', height: '55px', objectFit: 'cover' }} 
+                                          />
+                                          <div style={{ padding: '0.25rem 0.35rem', fontSize: '0.68rem', fontWeight: 600, color: '#334155', textAlign: 'center', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                            {preset.title.split(' ')[0]}
+                                          </div>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+
+                                {imageInputMode === 'upload' && (
+                                  <div style={{ textAlign: 'center', padding: '1.25rem', border: '2px dashed #CBD5E1', borderRadius: '8px', background: '#FFFFFF' }}>
+                                    <input 
+                                      type="file" 
+                                      ref={fileInputRef} 
+                                      accept="image/*" 
+                                      onChange={handleFileUpload} 
+                                      style={{ display: 'none' }} 
+                                    />
+                                    <button 
+                                      type="button" 
+                                      className="btn btn-secondary" 
+                                      onClick={() => fileInputRef.current?.click()}
+                                      style={{ fontSize: '0.85rem', display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}
+                                    >
+                                      <IconUpload size={15} />
+                                      <span>Choose Photo from Device</span>
+                                    </button>
+                                    <p style={{ fontSize: '0.75rem', color: '#64748B', marginTop: '0.5rem', marginBottom: 0 }}>
+                                      Supports PNG, JPG, or WEBP up to 5MB.
+                                    </p>
+                                  </div>
+                                )}
+
+                                {imageInputMode === 'url' && (
+                                  <div>
+                                    <input 
+                                      type="url"
+                                      className="form-input"
+                                      placeholder="https://example.com/photo.jpg"
+                                      value={productForm.image}
+                                      onChange={e => setProductForm(prev => ({ ...prev, image: e.target.value }))}
+                                      style={{ fontSize: '0.85rem' }}
+                                    />
+                                  </div>
+                                )}
+                              </div>
+
+                              <div className="form-group">
+                                <label className="form-label">Product Title *</label>
+                                <input 
+                                  type="text" 
+                                  className="form-input" 
+                                  required
+                                  placeholder="e.g. Lavender Lop Bunny Plushie"
+                                  value={productForm.name}
+                                  onChange={e => setProductForm({ ...productForm, name: e.target.value })}
+                                />
+                              </div>
+
+                              <div className="form-row">
+                                <div className="form-group">
+                                  <label className="form-label">Category *</label>
+                                  <select 
+                                    className="form-select"
+                                    value={productForm.category}
+                                    onChange={e => {
+                                      const newCatId = e.target.value;
+                                      const catObj = getCategoryById(newCatId);
+                                      const firstSub = catObj?.subcategories[0];
+                                      setProductForm({
+                                        ...productForm,
+                                        category: newCatId,
+                                        categoryName: catObj?.name || newCatId,
+                                        subcategory: firstSub?.id || '',
+                                        subcategoryName: firstSub?.name || ''
+                                      });
+                                    }}
+                                  >
+                                    {BOUTIQUE_CATEGORIES.map(cat => (
+                                      <option key={cat.id} value={cat.id}>{cat.icon} {cat.name}</option>
+                                    ))}
+                                  </select>
+                                </div>
+                                <div className="form-group">
+                                  <label className="form-label">Subcategory *</label>
+                                  <select 
+                                    className="form-select"
+                                    value={productForm.subcategory}
+                                    onChange={e => {
+                                      const subId = e.target.value;
+                                      const catObj = getCategoryById(productForm.category);
+                                      const subObj = catObj?.subcategories?.find(s => s.id === subId);
+                                      setProductForm({
+                                        ...productForm,
+                                        subcategory: subId,
+                                        subcategoryName: subObj?.name || subId
+                                      });
+                                    }}
+                                  >
+                                    {(getCategoryById(productForm.category)?.subcategories || []).map(sub => (
+                                      <option key={sub.id} value={sub.id}>{sub.name}</option>
+                                    ))}
+                                  </select>
+                                </div>
+                              </div>
+
+                              <div className="form-row">
+                                <div className="form-group">
+                                  <label className="form-label">Selling Price (₹ INR) *</label>
+                                  <input 
+                                    type="number" 
+                                    className="form-input" 
+                                    required
+                                    min="1"
+                                    placeholder="e.g. 549"
+                                    value={productForm.price}
+                                    onChange={e => setProductForm({ ...productForm, price: e.target.value })}
+                                  />
+                                </div>
+                                <div className="form-group">
+                                  <label className="form-label">Available Yarn Colors</label>
                                   <input 
                                     type="text" 
                                     className="form-input" 
-                                    style={{ 
-                                      backgroundColor: isLocked ? '#F8FAFC' : '#FFFFFF',
-                                      color: isSkuDuplicate ? '#DC2626' : isLocked ? '#475569' : '#0F172A',
-                                      borderColor: isSkuDuplicate ? '#DC2626' : undefined,
-                                      cursor: isLocked ? 'not-allowed' : 'text',
-                                      fontWeight: 600
-                                    }}
-                                    readOnly={isLocked}
-                                    value={productForm.sku || ''}
-                                    onChange={e => {
-                                      if (!isLocked) {
-                                        setProductForm({ ...productForm, sku: e.target.value.toUpperCase() });
-                                      }
-                                    }}
+                                    placeholder="e.g. Natural Ivory, Pastel Sage, Lavender"
+                                    value={productForm.colors || ''}
+                                    onChange={e => setProductForm({ ...productForm, colors: e.target.value })}
                                   />
-                                  {!isLocked ? (
-                                    <button
-                                      type="button"
-                                      className="btn btn-secondary"
-                                      style={{ padding: '0.55rem 0.85rem', fontSize: '0.78rem', whiteSpace: 'nowrap', fontWeight: 600 }}
-                                      onClick={() => {
-                                        const cat = (productForm.category || '').toLowerCase();
-                                        const prefix = cat.includes('bag') ? 'BGB-OCB'
-                                          : cat.includes('plush') ? 'BGB-PLS'
-                                          : cat.includes('floral') ? 'BGB-FLR'
-                                          : cat.includes('apparel') ? 'BGB-CKC'
-                                          : 'BGB-PWS';
-                                        
-                                        const existingSkus = new Set(
-                                          products
-                                            .filter(p => p._id !== productForm._id && p.id !== productForm.id)
-                                            .map(p => (p.sku || '').toUpperCase().trim())
-                                            .filter(Boolean)
-                                        );
-
-                                        let candidate = '';
-                                        for (let i = 0; i < 200; i++) {
-                                          candidate = `${prefix}-0${Math.floor(10 + Math.random() * 90)}`;
-                                          if (!existingSkus.has(candidate.toUpperCase())) break;
-                                        }
-                                        if (existingSkus.has(candidate.toUpperCase())) {
-                                          for (let i = 0; i < 500; i++) {
-                                            candidate = `${prefix}-${Math.floor(1000 + Math.random() * 9000)}`;
-                                            if (!existingSkus.has(candidate.toUpperCase())) break;
-                                          }
-                                        }
-
-                                        setProductForm(prev => ({ ...prev, sku: candidate }));
-                                      }}
-                                    >
-                                      ✦ Generate
-                                    </button>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      disabled
-                                      className="btn btn-secondary"
-                                      style={{ padding: '0.55rem 0.85rem', fontSize: '0.78rem', whiteSpace: 'nowrap', opacity: 0.6, cursor: 'not-allowed' }}
-                                    >
-                                      🔒 Fixed
-                                    </button>
-                                  )}
                                 </div>
-                                <span style={{ fontSize: '0.74rem', color: isSkuDuplicate ? '#DC2626' : isLocked ? '#059669' : '#64748B', marginTop: '4px', display: 'block' }}>
-                                  {isSkuDuplicate 
-                                    ? `⚠️ Product code "${productForm.sku}" is already assigned to another product. Product codes must be strictly unique.`
-                                    : isLocked 
-                                    ? '✓ Product code is unique, permanently fixed, and can never be changed.'
-                                    : 'Click Generate to assign a unique, permanent SKU. Product codes must be strictly unique.'}
-                                </span>
                               </div>
-                            );
-                          })()}
 
-                          <div className="form-row">
-                            <div className="form-group">
-                              <label className="form-label">Selling Price (₹ INR) *</label>
-                              <input 
-                                type="number" 
-                                className="form-input" 
-                                required
-                                value={productForm.price}
-                                onChange={e => setProductForm({ ...productForm, price: e.target.value })}
-                              />
-                            </div>
-                            <div className="form-group">
-                              <label className="form-label">Compare-at Price (₹ INR, for discount tag)</label>
-                              <input 
-                                type="number" 
-                                className="form-input" 
-                                value={productForm.originalPrice}
-                                onChange={e => setProductForm({ ...productForm, originalPrice: e.target.value })}
-                              />
-                            </div>
-                          </div>
-
-                          <div className="form-group">
-                            <label className="form-label">Artisan Lead Time</label>
-                            <select
-                              className="form-select"
-                              value={productForm.leadTime}
-                              onChange={e => setProductForm({ ...productForm, leadTime: e.target.value })}
-                            >
-                              <option value="Ready to ship (1-2 days)">Ready to ship (1-2 days)</option>
-                              <option value="Handmade to order (3-4 days)">Handmade to order (3-4 days)</option>
-                              <option value="Intricate bespoke craft (5-7 days)">Intricate bespoke craft (5-7 days)</option>
-                            </select>
-                          </div>
-
-                          {/* PROFESSIONAL MEDIA SELECTOR & UPLOADER */}
-                          <div style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '10px', padding: '1.25rem' }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
-                              <label style={{ fontSize: '0.85rem', fontWeight: 700, color: '#0F172A', margin: 0 }}>
-                                Product Photography
-                              </label>
-
-                              {/* Media tabs */}
-                              <div style={{ display: 'flex', gap: '0.35rem' }}>
-                                <button 
-                                  type="button"
-                                  onClick={() => setImageInputMode('gallery')}
-                                  style={{
-                                    padding: '0.25rem 0.65rem',
-                                    borderRadius: '4px',
-                                    border: 'none',
-                                    fontSize: '0.75rem',
-                                    fontWeight: 600,
-                                    cursor: 'pointer',
-                                    background: imageInputMode === 'gallery' ? '#0F172A' : '#E2E8F0',
-                                    color: imageInputMode === 'gallery' ? '#FFFFFF' : '#475569'
-                                  }}
+                              <div className="form-group">
+                                <label className="form-label">Handmade Lead Time</label>
+                                <select
+                                  className="form-select"
+                                  value={productForm.leadTime}
+                                  onChange={e => setProductForm({ ...productForm, leadTime: e.target.value })}
                                 >
-                                  Presets
-                                </button>
-                                <button 
-                                  type="button"
-                                  onClick={() => setImageInputMode('upload')}
-                                  style={{
-                                    padding: '0.25rem 0.65rem',
-                                    borderRadius: '4px',
-                                    border: 'none',
-                                    fontSize: '0.75rem',
-                                    fontWeight: 600,
-                                    cursor: 'pointer',
-                                    background: imageInputMode === 'upload' ? '#0F172A' : '#E2E8F0',
-                                    color: imageInputMode === 'upload' ? '#FFFFFF' : '#475569'
-                                  }}
-                                >
-                                  Upload Photo
-                                </button>
-                                <button 
-                                  type="button"
-                                  onClick={() => setImageInputMode('url')}
-                                  style={{
-                                    padding: '0.25rem 0.65rem',
-                                    borderRadius: '4px',
-                                    border: 'none',
-                                    fontSize: '0.75rem',
-                                    fontWeight: 600,
-                                    cursor: 'pointer',
-                                    background: imageInputMode === 'url' ? '#0F172A' : '#E2E8F0',
-                                    color: imageInputMode === 'url' ? '#FFFFFF' : '#475569'
-                                  }}
-                                >
-                                  Web Link
-                                </button>
+                                  <option value="Ready to ship (1-2 days)">Ready to ship (1-2 days)</option>
+                                  <option value="Handmade to order (3-4 days)">Handmade to order (3-4 days)</option>
+                                  <option value="Intricate bespoke craft (5-7 days)">Intricate bespoke craft (5-7 days)</option>
+                                  <option value="Custom artisan bouquet (7-10 days)">Custom artisan bouquet (7-10 days)</option>
+                                </select>
                               </div>
-                            </div>
 
-                            {/* Active Image Preview Box */}
-                            <div style={{ display: 'flex', gap: '1rem', alignItems: 'center', marginBottom: '1rem' }}>
-                              <div style={{ width: '80px', height: '80px', borderRadius: '8px', overflow: 'hidden', border: '2px solid #CBD5E1', flexShrink: 0, background: '#FFFFFF' }}>
-                                <img 
-                                  src={productForm.image} 
-                                  alt="Preview" 
-                                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                                  onError={(e) => { e.target.src = '/assets/images/strawberry-cow.jpg'; }}
+                              <div className="form-group">
+                                <label className="form-label">Short Description *</label>
+                                <textarea 
+                                  className="form-textarea"
+                                  rows="3"
+                                  required
+                                  placeholder="Describe the stitches, soft yarn texture, and loving artisan inspiration..."
+                                  value={productForm.description}
+                                  onChange={e => setProductForm({ ...productForm, description: e.target.value })}
                                 />
                               </div>
-                              <div style={{ fontSize: '0.8rem', color: '#64748B' }}>
-                                <strong style={{ color: '#0F172A', display: 'block', marginBottom: '0.2rem' }}>Selected Showcase Photo</strong>
-                                Displayed on catalog, cards, quick view, and cart drawer.
+
+                              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '0.5rem' }}>
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary"
+                                  onClick={() => setModalTab('details')}
+                                  style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontWeight: 600 }}
+                                >
+                                  <span>Proceed to Details & Profit</span>
+                                  <IconArrowRight size={14} />
+                                </button>
                               </div>
                             </div>
+                          )}
 
-                            {/* Mode 1: Visual Photo Gallery Grid */}
-                            {imageInputMode === 'gallery' && (
-                              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '0.5rem' }}>
-                                {STUDIO_PHOTO_PRESETS.map(preset => {
-                                  const isSelected = productForm.image === preset.url;
-                                  return (
-                                    <div 
-                                      key={preset.id}
-                                      onClick={() => setProductForm(prev => ({ ...prev, image: preset.url }))}
-                                      style={{
-                                        border: isSelected ? '2px solid #0284C7' : '1px solid #CBD5E1',
-                                        borderRadius: '8px',
-                                        overflow: 'hidden',
-                                        cursor: 'pointer',
-                                        background: isSelected ? '#EFF6FF' : '#FFFFFF',
-                                        transition: 'all 0.15s ease'
-                                      }}
-                                    >
-                                      <img 
-                                        src={preset.url} 
-                                        alt={preset.title} 
-                                        style={{ width: '100%', height: '55px', objectFit: 'cover' }} 
+                          {/* TAB 2: DETAILS & PROFIT */}
+                          {modalTab === 'details' && (
+                            <div role="tabpanel" aria-labelledby="tab-btn-details" style={{ display: 'flex', flexDirection: 'column', gap: '1.15rem' }}>
+                              {/* Weight & Size Dimensions */}
+                              <div style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '10px', padding: '1.25rem' }}>
+                                <label style={{ fontSize: '0.85rem', fontWeight: 700, color: '#0F172A', display: 'block', marginBottom: '0.75rem' }}>
+                                  Item Weight & Parcel Dimensions
+                                </label>
+                                <div className="form-row">
+                                  <div className="form-group">
+                                    <label className="form-label">Item Weight (Grams)</label>
+                                    <input 
+                                      type="number" 
+                                      className="form-input" 
+                                      placeholder="e.g. 150"
+                                      value={productForm.weight}
+                                      onChange={e => setProductForm({ ...productForm, weight: e.target.value })}
+                                    />
+                                  </div>
+                                  <div className="form-group">
+                                    <label className="form-label">Compare-at / Original Price (₹)</label>
+                                    <input 
+                                      type="number" 
+                                      className="form-input" 
+                                      placeholder="e.g. 799 (for discount tag)"
+                                      value={productForm.originalPrice}
+                                      onChange={e => setProductForm({ ...productForm, originalPrice: e.target.value })}
+                                    />
+                                  </div>
+                                </div>
+                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.75rem', marginTop: '0.75rem' }}>
+                                  <div className="form-group" style={{ margin: 0 }}>
+                                    <label className="form-label" style={{ fontSize: '0.75rem' }}>Length (cm)</label>
+                                    <input 
+                                      type="number" 
+                                      className="form-input" 
+                                      placeholder="L"
+                                      value={productForm.length}
+                                      onChange={e => setProductForm({ ...productForm, length: e.target.value })}
+                                    />
+                                  </div>
+                                  <div className="form-group" style={{ margin: 0 }}>
+                                    <label className="form-label" style={{ fontSize: '0.75rem' }}>Breadth (cm)</label>
+                                    <input 
+                                      type="number" 
+                                      className="form-input" 
+                                      placeholder="B"
+                                      value={productForm.breadth}
+                                      onChange={e => setProductForm({ ...productForm, breadth: e.target.value })}
+                                    />
+                                  </div>
+                                  <div className="form-group" style={{ margin: 0 }}>
+                                    <label className="form-label" style={{ fontSize: '0.75rem' }}>Height (cm)</label>
+                                    <input 
+                                      type="number" 
+                                      className="form-input" 
+                                      placeholder="H"
+                                      value={productForm.height}
+                                      onChange={e => setProductForm({ ...productForm, height: e.target.value })}
+                                    />
+                                  </div>
+                                </div>
+                              </div>
+
+                              {/* Product Code (SKU) */}
+                              {(() => {
+                                const isSkuDuplicate = Boolean(
+                                  productForm.sku &&
+                                  products.some(p => 
+                                    (p._id !== productForm._id && p.id !== productForm.id && (p.sku || '').toUpperCase().trim() === productForm.sku.toUpperCase().trim())
+                                  )
+                                );
+                                const isLocked = Boolean(productForm._id || productForm.id || productForm.sku);
+
+                                return (
+                                  <div className="form-group">
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
+                                      <label className="form-label" style={{ margin: 0 }}>Product Code (SKU) *</label>
+                                      {isSkuDuplicate ? (
+                                        <span style={{ fontSize: '0.72rem', background: '#FEF2F2', color: '#DC2626', border: '1px solid #FCA5A5', padding: '2px 8px', borderRadius: '4px', fontWeight: 700 }}>
+                                          ⚠️ Duplicate Code
+                                        </span>
+                                      ) : isLocked ? (
+                                        <span style={{ fontSize: '0.72rem', background: '#F1F5F9', color: '#475569', border: '1px solid #CBD5E1', padding: '2px 8px', borderRadius: '4px', fontWeight: 600 }}>
+                                          🔒 Permanent Code
+                                        </span>
+                                      ) : null}
+                                    </div>
+                                    <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                                      <input 
+                                        type="text" 
+                                        className="form-input" 
+                                        style={{ 
+                                          backgroundColor: isLocked ? '#F8FAFC' : '#FFFFFF',
+                                          color: isSkuDuplicate ? '#DC2626' : isLocked ? '#475569' : '#0F172A',
+                                          borderColor: isSkuDuplicate ? '#DC2626' : undefined,
+                                          fontWeight: 600
+                                        }}
+                                        readOnly={isLocked}
+                                        value={productForm.sku || ''}
+                                        onChange={e => {
+                                          if (!isLocked) {
+                                            setProductForm({ ...productForm, sku: e.target.value.toUpperCase() });
+                                          }
+                                        }}
                                       />
-                                      <div style={{ padding: '0.25rem 0.35rem', fontSize: '0.68rem', fontWeight: 600, color: '#334155', textAlign: 'center', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                        {preset.title.split(' ')[0]}
+                                      {!isLocked ? (
+                                        <button
+                                          type="button"
+                                          className="btn btn-secondary"
+                                          style={{ padding: '0.55rem 0.85rem', fontSize: '0.78rem', whiteSpace: 'nowrap', fontWeight: 600 }}
+                                          onClick={() => {
+                                            const cat = (productForm.category || '').toLowerCase();
+                                            const prefix = cat.includes('bag') ? 'BGB-OCB'
+                                              : cat.includes('plush') ? 'BGB-PLS'
+                                              : cat.includes('floral') ? 'BGB-FLR'
+                                              : cat.includes('apparel') ? 'BGB-CKC'
+                                              : 'BGB-PWS';
+                                            
+                                            const existingSkus = new Set(
+                                              products
+                                                .filter(p => p._id !== productForm._id && p.id !== productForm.id)
+                                                .map(p => (p.sku || '').toUpperCase().trim())
+                                                .filter(Boolean)
+                                            );
+
+                                            let candidate = '';
+                                            for (let i = 0; i < 200; i++) {
+                                              candidate = `${prefix}-0${Math.floor(10 + Math.random() * 90)}`;
+                                              if (!existingSkus.has(candidate.toUpperCase())) break;
+                                            }
+                                            if (existingSkus.has(candidate.toUpperCase())) {
+                                              for (let i = 0; i < 500; i++) {
+                                                candidate = `${prefix}-${Math.floor(1000 + Math.random() * 9000)}`;
+                                                if (!existingSkus.has(candidate.toUpperCase())) break;
+                                              }
+                                            }
+                                            setProductForm(prev => ({ ...prev, sku: candidate }));
+                                          }}
+                                        >
+                                          ✦ Generate
+                                        </button>
+                                      ) : null}
+                                    </div>
+                                  </div>
+                                );
+                              })()}
+
+                              {/* Search Tags */}
+                              <div className="form-group">
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
+                                  <label className="form-label" style={{ margin: 0 }}>Search Tags (Comma-separated)</label>
+                                  <button
+                                    type="button"
+                                    className="btn btn-secondary"
+                                    style={{ padding: '0.25rem 0.65rem', fontSize: '0.75rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem', color: '#0284C7', borderColor: '#BAE6FD', background: '#F0F9FF' }}
+                                    onClick={handleAutoGenerateTags}
+                                  >
+                                    <span>✦ Auto-analyze</span>
+                                  </button>
+                                </div>
+                                <input 
+                                  type="text" 
+                                  className="form-input" 
+                                  placeholder="e.g. amigurumi, plushie, milk cotton, birthday gift"
+                                  value={productForm.tags || ''}
+                                  onChange={e => setProductForm({ ...productForm, tags: e.target.value })}
+                                />
+                                {productForm.tags && (
+                                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', marginTop: '0.5rem' }}>
+                                    {productForm.tags.split(',').map(t => t.trim()).filter(Boolean).map((t, idx) => (
+                                      <span 
+                                        key={idx} 
+                                        style={{
+                                          display: 'inline-flex',
+                                          alignItems: 'center',
+                                          gap: '0.3rem',
+                                          background: '#EFF6FF',
+                                          color: '#1D4ED8',
+                                          border: '1px solid #BFDBFE',
+                                          borderRadius: '12px',
+                                          padding: '0.15rem 0.55rem',
+                                          fontSize: '0.74rem',
+                                          fontWeight: 600
+                                        }}
+                                      >
+                                        #{t}
+                                        <span 
+                                          style={{ cursor: 'pointer', marginLeft: '2px', opacity: 0.7 }}
+                                          onClick={() => {
+                                            const remaining = productForm.tags.split(',').map(x => x.trim()).filter(x => x && x !== t);
+                                            setProductForm({ ...productForm, tags: remaining.join(', ') });
+                                          }}
+                                        >
+                                          ×
+                                        </span>
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+
+                              {/* Availability Status */}
+                              <div style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '10px', padding: '1.25rem' }}>
+                                <label style={{ fontSize: '0.85rem', fontWeight: 700, color: '#0F172A', display: 'block', marginBottom: '0.5rem' }}>
+                                  Availability Status
+                                </label>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                                  <input 
+                                    type="checkbox"
+                                    id="stockCheckToggle"
+                                    checked={productForm.inStock}
+                                    onChange={e => setProductForm({ ...productForm, inStock: e.target.checked })}
+                                    style={{ width: '18px', height: '18px', accentColor: '#16A34A', cursor: 'pointer' }}
+                                  />
+                                  <label htmlFor="stockCheckToggle" style={{ fontSize: '0.88rem', fontWeight: 600, color: productForm.inStock ? '#166534' : '#64748B', cursor: 'pointer' }}>
+                                    {productForm.inStock 
+                                      ? '✓ Available (Made to Order accepted upon customer checkout)' 
+                                      : '⏸ Temporarily Paused (Customers will see "Crafting Paused")'}
+                                  </label>
+                                </div>
+                              </div>
+
+                              {/* Cost Price & Automated Profit Tracking */}
+                              <div style={{ background: '#F0FDF4', border: '1.5px solid #BBF7D0', borderRadius: '10px', padding: '1.25rem' }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+                                  <label style={{ fontSize: '0.85rem', fontWeight: 800, color: '#166534', margin: 0 }}>
+                                    Cost Price (₹ INR) & Profit Tracking
+                                  </label>
+                                  <span style={{ fontSize: '0.72rem', background: '#DCFCE7', color: '#15803D', padding: '2px 8px', borderRadius: '12px', fontWeight: 700 }}>
+                                    Private to Admin
+                                  </span>
+                                </div>
+                                <p style={{ fontSize: '0.78rem', color: '#15803D', margin: '0 0 0.85rem 0', lineHeight: 1.5 }}>
+                                  Your artisan material & yarn cost. The admin dashboard automatically calculates net profit on each placed order using: <strong>Profit = Item Price − Cost Price</strong>.
+                                </p>
+                                <input 
+                                  type="number" 
+                                  className="form-input" 
+                                  min="0"
+                                  placeholder="e.g. 180 (cost of yarn, stuffing & accessories)"
+                                  value={productForm.costPrice}
+                                  onChange={e => setProductForm({ ...productForm, costPrice: e.target.value })}
+                                  style={{ background: '#FFFFFF', borderColor: '#86EFAC' }}
+                                />
+
+                                {/* Live Profit Calculation Box */}
+                                {(() => {
+                                  const sell = Number(productForm.price || 0);
+                                  const cost = Number(productForm.costPrice || 0);
+                                  const profit = Math.max(0, sell - cost);
+                                  const margin = sell > 0 ? Math.round((profit / sell) * 100) : 0;
+                                  return (
+                                    <div style={{ marginTop: '0.85rem', padding: '0.75rem 1rem', background: '#FFFFFF', borderRadius: '8px', border: '1px solid #86EFAC', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+                                      <div>
+                                        <span style={{ fontSize: '0.74rem', color: '#475569', display: 'block' }}>Estimated Profit / Piece</span>
+                                        <strong style={{ fontSize: '1.1rem', color: '#15803D' }}>{formatPrice(profit)}</strong>
+                                      </div>
+                                      <div style={{ textAlign: 'right' }}>
+                                        <span style={{ fontSize: '0.74rem', color: '#475569', display: 'block' }}>Profit Margin</span>
+                                        <strong style={{ fontSize: '1.1rem', color: '#0369A1' }}>{margin}%</strong>
                                       </div>
                                     </div>
                                   );
-                                })}
+                                })()}
                               </div>
-                            )}
 
-                            {/* Mode 2: Direct File Upload */}
-                            {imageInputMode === 'upload' && (
-                              <div style={{ textAlign: 'center', padding: '1.25rem', border: '2px dashed #CBD5E1', borderRadius: '8px', background: '#FFFFFF' }}>
-                                <input 
-                                  type="file" 
-                                  ref={fileInputRef} 
-                                  accept="image/*" 
-                                  onChange={handleFileUpload} 
-                                  style={{ display: 'none' }} 
-                                />
-                                <button 
-                                  type="button" 
-                                  className="btn btn-secondary" 
-                                  onClick={() => fileInputRef.current?.click()}
-                                  style={{ fontSize: '0.85rem', display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}
+                              <div style={{ display: 'flex', justifyContent: 'flex-start' }}>
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary"
+                                  onClick={() => setModalTab('essentials')}
+                                  style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontWeight: 600 }}
                                 >
-                                  <IconUpload size={15} />
-                                  <span>Choose Photo from Device</span>
+                                  <IconArrowLeft size={14} />
+                                  <span>Back to Essentials</span>
                                 </button>
-                                <p style={{ fontSize: '0.75rem', color: '#64748B', marginTop: '0.5rem', marginBottom: 0 }}>
-                                  Supports PNG, JPG, or WEBP up to 5MB.
-                                </p>
                               </div>
-                            )}
-
-                            {/* Mode 3: Clean Web Link */}
-                            {imageInputMode === 'url' && (
-                              <div>
-                                <input 
-                                  type="url"
-                                  className="form-input"
-                                  value={productForm.image}
-                                  onChange={e => setProductForm(prev => ({ ...prev, image: e.target.value }))}
-                                  style={{ fontSize: '0.85rem' }}
-                                />
-                              </div>
-                            )}
-                          </div>
-
-                          <div className="form-group">
-                            <label className="form-label">Product Description</label>
-                            <textarea 
-                              className="form-textarea"
-                              rows="2"
-                              value={productForm.description}
-                              onChange={e => setProductForm({ ...productForm, description: e.target.value })}
-                            />
-                          </div>
-
-                          <div className="form-group">
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
-                              <label className="form-label" style={{ margin: 0 }}>Product Tags (Automated / Comma-separated)</label>
-                              <button
-                                type="button"
-                                className="btn btn-secondary"
-                                style={{ padding: '0.25rem 0.65rem', fontSize: '0.75rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem', color: '#0284C7', borderColor: '#BAE6FD', background: '#F0F9FF' }}
-                                onClick={handleAutoGenerateTags}
-                              >
-                                <span>✦ Auto-analyze</span>
-                              </button>
                             </div>
-                            <input 
-                              type="text" 
-                              className="form-input" 
-                              value={productForm.tags || ''}
-                              onChange={e => setProductForm({ ...productForm, tags: e.target.value })}
-                            />
-                            {productForm.tags && (
-                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', marginTop: '0.5rem' }}>
-                                {productForm.tags.split(',').map(t => t.trim()).filter(Boolean).map((t, idx) => (
-                                  <span 
-                                    key={idx} 
-                                    style={{
-                                      display: 'inline-flex',
-                                      alignItems: 'center',
-                                      gap: '0.3rem',
-                                      background: '#EFF6FF',
-                                      color: '#1D4ED8',
-                                      border: '1px solid #BFDBFE',
-                                      borderRadius: '12px',
-                                      padding: '0.15rem 0.55rem',
-                                      fontSize: '0.74rem',
-                                      fontWeight: 600
-                                    }}
-                                  >
-                                    #{t}
-                                    <span 
-                                      style={{ cursor: 'pointer', marginLeft: '2px', opacity: 0.7 }}
-                                      onClick={() => {
-                                        const remaining = productForm.tags.split(',').map(x => x.trim()).filter(x => x && x !== t);
-                                        setProductForm({ ...productForm, tags: remaining.join(', ') });
-                                      }}
-                                    >
-                                      ×
-                                    </span>
-                                  </span>
-                                ))}
-                              </div>
-                            )}
-                            <div style={{ fontSize: '0.75rem', color: '#64748B', marginTop: '0.3rem' }}>
-                              Automated by analyzing category, subcategory, title & description.
-                            </div>
-                          </div>
+                          )}
 
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-                            <input 
-                              type="checkbox"
-                              id="stockCheckToggle"
-                              checked={productForm.inStock}
-                              onChange={e => setProductForm({ ...productForm, inStock: e.target.checked })}
-                              style={{ width: '18px', height: '18px', accentColor: '#0284C7', cursor: 'pointer' }}
-                            />
-                            <label htmlFor="stockCheckToggle" style={{ fontSize: '0.88rem', fontWeight: 600, color: '#334155', cursor: 'pointer' }}>
-                              Available In Stock for Immediate Customer Purchase
-                            </label>
-                          </div>
-
-                          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1rem' }}>
+                          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1.5rem', paddingTop: '1rem', borderTop: '1px solid #E2E8F0' }}>
                             <button type="button" className="btn btn-secondary" onClick={() => setIsEditingProduct(false)}>
                               Cancel
                             </button>
-                            <button type="submit" className="btn btn-primary" style={{ padding: '0.75rem 1.5rem' }}>
-                              Publish Product
+                            <button type="submit" className="btn btn-primary" style={{ padding: '0.75rem 1.75rem', fontWeight: 700 }}>
+                              {productForm._id || productForm.id ? 'Save & Update Product' : 'Publish Product Creation'}
                             </button>
                           </div>
                         </form>
@@ -2196,8 +2450,17 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                                 <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#0F172A' }}>
                                   {formatPrice(order.total || order.subtotal)}
                                 </div>
-                                <div style={{ fontSize: '0.78rem', color: '#64748B' }}>
-                                  {order.items?.length || 1} items • {order.dateFormatted || order.createdAt}
+                                <div style={{ fontSize: '0.78rem', color: '#64748B', display: 'flex', gap: '0.5rem', alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                                  <span>{order.items?.length || 1} items • {order.dateFormatted || order.createdAt}</span>
+                                  {(() => {
+                                    const oCost = (order.items || []).reduce((s, it) => s + ((Number(it.costPrice) || 0) * (it.quantity || 1)), 0);
+                                    const oProfit = Math.max(0, (order.subtotal || order.total || 0) - oCost);
+                                    return (
+                                      <span style={{ background: '#DCFCE7', color: '#15803D', padding: '1px 7px', borderRadius: '4px', fontWeight: 700, fontSize: '0.74rem' }}>
+                                        Net Profit: {formatPrice(oProfit)}
+                                      </span>
+                                    );
+                                  })()}
                                 </div>
                               </div>
                             </div>
@@ -2244,6 +2507,11 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                                     <div style={{ fontWeight: 600, color: '#0F172A' }}>{item.name}</div>
                                     <div style={{ color: '#64748B', fontSize: '0.75rem' }}>
                                       Qty: {item.quantity} • {formatPrice(item.price)} {item.color ? `(${item.color})` : ''}
+                                      {item.costPrice ? (
+                                        <span style={{ color: '#16A34A', fontWeight: 600, marginLeft: '6px' }}>
+                                          • Profit: {formatPrice((item.price - item.costPrice) * item.quantity)}
+                                        </span>
+                                      ) : null}
                                     </div>
                                   </div>
                                 </div>

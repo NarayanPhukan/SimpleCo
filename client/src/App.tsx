@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { api } from "./services/api";
 import { openRazorpayStandardCheckout } from "./services/razorpay";
+import { AdminPanel } from "./components/AdminPanel";
 
 type IconName =
   | "search"
@@ -175,6 +176,112 @@ interface UserProfile {
 type CartItem = { product: Product; quantity: number; color: string };
 type Panel = "bag" | "search" | "account" | "menu" | null;
 
+function SkeletonProductCard() {
+  return (
+    <article className="product-card skeleton-card" aria-hidden="true">
+      <div className="product-image-wrap">
+        <div className="skeleton-box skeleton-image" />
+      </div>
+      <div className="product-meta" style={{ marginTop: 14 }}>
+        <div className="skeleton-box skeleton-text" style={{ width: "65%" }} />
+        <div className="skeleton-box skeleton-text" style={{ width: "22%" }} />
+      </div>
+      <div className="skeleton-box skeleton-text-sub" />
+    </article>
+  );
+}
+
+function SkeletonCollectionCard() {
+  return (
+    <div className="collection-card skeleton-card" aria-hidden="true">
+      <div className="collection-image">
+        <div className="skeleton-box skeleton-collection-image" />
+      </div>
+      <div className="collection-title" style={{ marginTop: 16 }}>
+        <div className="skeleton-box skeleton-text" style={{ width: "75%", height: 18 }} />
+      </div>
+      <div className="skeleton-box skeleton-text" style={{ width: "90%", height: 10, marginTop: 8 }} />
+    </div>
+  );
+}
+
+function ProductCardItem({
+  product,
+  isSaved,
+  onShow,
+  onToggleWish,
+  onQuickAdd,
+  imageSrc,
+  formattedPrice,
+}: {
+  product: Product;
+  isSaved: boolean;
+  onShow: (p: Product) => void;
+  onToggleWish: (id: string) => void;
+  onQuickAdd: (p: Product) => void;
+  imageSrc: string;
+  formattedPrice: string;
+}) {
+  return (
+    <article className="product-card">
+      <div className="product-image-wrap">
+        <button
+          className="product-picture"
+          onClick={() => onShow(product)}
+          aria-label={`View ${product.name}`}
+        >
+          <img src={imageSrc} alt={product.name} loading="lazy" />
+        </button>
+        {product.tag && <span className="product-tag">{product.tag}</span>}
+        <button
+          className={`wish-button ${isSaved ? "is-saved" : ""}`}
+          onClick={() => onToggleWish(product.id)}
+          aria-label={`${isSaved ? "Remove from" : "Add to"} wishlist`}
+        >
+          <Icon name="heart" size={19} />
+        </button>
+        <button className="quick-add" onClick={() => onQuickAdd(product)}>
+          Quick add
+          <Icon name="plus" size={16} />
+        </button>
+      </div>
+      <div className="product-meta">
+        <button onClick={() => onShow(product)}>{product.name}</button>
+        <span>{formattedPrice}</span>
+      </div>
+      <p className="product-subtitle">{product.category}</p>
+    </article>
+  );
+}
+
+function NewsletterSection({ onSubscribe }: { onSubscribe: () => void }) {
+  return (
+    <section className="newsletter">
+      <div>
+        <span className="eyebrow">LET GOOD THINGS FIND YOU</span>
+        <h2>A little something, just for you.</h2>
+        <p>New collections, studio stories, and thoughtful things. Occasionally.</p>
+      </div>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          onSubscribe();
+          event.currentTarget.reset();
+        }}
+      >
+        <label className="sr-only" htmlFor="newsletter-email">
+          Email address
+        </label>
+        <input id="newsletter-email" type="email" placeholder="Your email address" required />
+        <button className="button button-dark" type="submit">
+          Join the list
+          <Icon name="arrow" size={17} />
+        </button>
+      </form>
+    </section>
+  );
+}
+
 function App() {
   const [page, setPage] = useState("home");
   const [panel, setPanel] = useState<Panel>(null);
@@ -308,6 +415,18 @@ function App() {
     exampleCalculation: string;
   } | null>(null);
   const [calculatingShipping, setCalculatingShipping] = useState(false);
+  const [showAdminPanel, setShowAdminPanel] = useState(false);
+
+  useEffect(() => {
+    const checkAdminHash = () => {
+      if (window.location.hash === "#admin") {
+        setShowAdminPanel(true);
+      }
+    };
+    checkAdminHash();
+    window.addEventListener("hashchange", checkAdminHash);
+    return () => window.removeEventListener("hashchange", checkAdminHash);
+  }, []);
 
   // Dynamically detect shipping charge against distance & delivery partners
   useEffect(() => {
@@ -625,35 +744,6 @@ function App() {
     if (found && found.image) return found.image;
     return `/images/${str}.jpg`;
   };
-
-  function SkeletonProductCard() {
-    return (
-      <article className="product-card skeleton-card" aria-hidden="true">
-        <div className="product-image-wrap">
-          <div className="skeleton-box skeleton-image" />
-        </div>
-        <div className="product-meta" style={{ marginTop: 14 }}>
-          <div className="skeleton-box skeleton-text" style={{ width: "65%" }} />
-          <div className="skeleton-box skeleton-text" style={{ width: "22%" }} />
-        </div>
-        <div className="skeleton-box skeleton-text-sub" />
-      </article>
-    );
-  }
-
-  function SkeletonCollectionCard() {
-    return (
-      <div className="collection-card skeleton-card" aria-hidden="true">
-        <div className="collection-image">
-          <div className="skeleton-box skeleton-collection-image" />
-        </div>
-        <div className="collection-title" style={{ marginTop: 16 }}>
-          <div className="skeleton-box skeleton-text" style={{ width: "75%", height: 18 }} />
-        </div>
-        <div className="skeleton-box skeleton-text" style={{ width: "90%", height: 10, marginTop: 8 }} />
-      </div>
-    );
-  }
 
   const skeletonProductGrid = (count = 4) => (
     <div
@@ -1174,72 +1264,22 @@ function App() {
     </button>
   );
 
-  function ProductCard({ product }: { product: Product }) {
-    return (
-      <article className="product-card">
-        <div className="product-image-wrap">
-          <button
-            className="product-picture"
-            onClick={() => showProduct(product)}
-            aria-label={`View ${product.name}`}
-          >
-            <img src={img(product.image)} alt={product.name} loading="lazy" />
-          </button>
-          {product.tag && <span className="product-tag">{product.tag}</span>}
-          <button
-            className={`wish-button ${wishlist.includes(product.id) ? "is-saved" : ""}`}
-            onClick={() => toggleWish(product.id)}
-            aria-label={`${wishlist.includes(product.id) ? "Remove from" : "Add to"} wishlist`}
-          >
-            <Icon name="heart" size={19} />
-          </button>
-          <button className="quick-add" onClick={() => addToBag(product)}>
-            Quick add
-            <Icon name="plus" size={16} />
-          </button>
-        </div>
-        <div className="product-meta">
-          <button onClick={() => showProduct(product)}>{product.name}</button>
-          <span>{money(product.price)}</span>
-        </div>
-        <p className="product-subtitle">{product.category}</p>
-      </article>
-    );
-  }
   const productGrid = (items: Product[]) => (
     <div className="product-grid">
       {items.map((product) => (
-        <ProductCard key={product.id} product={product} />
+        <ProductCardItem
+          key={product.id}
+          product={product}
+          isSaved={wishlist.includes(product.id)}
+          onShow={showProduct}
+          onToggleWish={toggleWish}
+          onQuickAdd={addToBag}
+          imageSrc={img(product.image)}
+          formattedPrice={money(product.price)}
+        />
       ))}
     </div>
   );
-
-  function Newsletter() {
-    return (
-      <section className="newsletter">
-        <div>
-          <span className="eyebrow">LET GOOD THINGS FIND YOU</span>
-          <h2>A little something, just for you.</h2>
-          <p>New collections, studio stories, and thoughtful things. Occasionally.</p>
-        </div>
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            setToast("You’re on the list. Welcome to our world.");
-            event.currentTarget.reset();
-          }}
-        >
-          <label className="sr-only" htmlFor="newsletter-email">
-            Email address
-          </label>
-          <input id="newsletter-email" type="email" placeholder="Your email address" required />
-          <button aria-label="Subscribe to our newsletter">
-            <Icon name="arrow" />
-          </button>
-        </form>
-      </section>
-    );
-  }
 
   const home = (
     <>
@@ -1463,7 +1503,7 @@ function App() {
         </div>
         <p className="journal-caption">Small moments. Beautiful things. A life made by hand.</p>
       </section>
-      <Newsletter />
+      <NewsletterSection onSubscribe={() => setToast("You’re on the list. Welcome to our world.")} />
     </>
   );
 
@@ -1733,7 +1773,7 @@ function App() {
     </main>
   );
 
-  function BagContents({ full = false }: { full?: boolean }) {
+  const renderBagContents = (full = false) => {
     return cart.length ? (
       <>
         <div className="bag-items">
@@ -1808,7 +1848,8 @@ function App() {
         </button>
       </div>
     );
-  }
+  };
+  const BagContents = ({ full = false }: { full?: boolean }) => renderBagContents(full);
 
   const accountForm = (
     <form className="stack-form" onSubmit={handleAuthSubmit}>
@@ -2132,7 +2173,7 @@ function App() {
           <p>A little joy, to love for a long time.</p>
         </div>
       </section>
-      <Newsletter />
+      <NewsletterSection onSubscribe={() => setToast("You’re on the list. Welcome to our world.")} />
     </main>
   );
 
@@ -3569,6 +3610,21 @@ function App() {
             >
               Customer Android App (.apk)
             </a>
+            <button
+              onClick={() => setShowAdminPanel(true)}
+              style={{
+                fontSize: "10px",
+                color: "var(--muted)",
+                textAlign: "left",
+                transition: "color 0.2s",
+                background: "none",
+                border: "none",
+                padding: 0,
+                cursor: "pointer",
+              }}
+            >
+              Studio Admin Portal
+            </button>
             <span>
               Handcrafted in India.
               <br />
@@ -3719,6 +3775,17 @@ function App() {
           </section>
         </div>
       )}
+      <AdminPanel
+        isOpen={showAdminPanel}
+        onClose={() => {
+          setShowAdminPanel(false);
+          if (window.location.hash === "#admin") {
+            window.history.replaceState(null, "", window.location.pathname + window.location.search);
+          }
+        }}
+        onShowToast={(msg: string) => setToast(msg)}
+        onProductCatalogUpdated={() => fetchProducts()}
+      />
       {toast && (
         <div className="toast" role="status">
           <Icon name="check" size={17} />
