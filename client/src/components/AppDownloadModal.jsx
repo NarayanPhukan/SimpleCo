@@ -47,7 +47,7 @@ export const AppDownloadModal = ({ isOpen, onClose }) => {
         </div>
 
         <a 
-          href="https://raw.githubusercontent.com/NarayanPhukan/SimpleCo/main/android-customer/babyygurll-boutique.apk" 
+          href="/babyygurll-boutique.apk" 
           download="babyygurll-boutique.apk"
           className="btn btn-primary"
           style={{ display: 'inline-block', width: '100%', padding: '0.85rem', fontSize: '0.95rem', fontWeight: 700, borderRadius: '10px', textDecoration: 'none' }}

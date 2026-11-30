@@ -3127,20 +3127,11 @@ function App() {
               Terms & conditions
             </button>
             <a
-              href="/download/app"
-              target="_blank"
-              rel="noreferrer"
+              href="/babyygurll-boutique.apk"
+              download="babyygurll-boutique.apk"
               style={{ fontSize: "10px", color: "var(--muted)", textAlign: "left", transition: "color 0.2s" }}
             >
               Customer Android App (.apk)
-            </a>
-            <a
-              href="/download/admin"
-              target="_blank"
-              rel="noreferrer"
-              style={{ fontSize: "10px", color: "var(--muted)", textAlign: "left", transition: "color 0.2s" }}
-            >
-              Store Admin App (.apk)
             </a>
             <span>
               Handcrafted in India.
@@ -3272,9 +3263,8 @@ function App() {
                   <Icon name="user" />
                 </button>
                 <a
-                  href="/download/app"
-                  target="_blank"
-                  rel="noreferrer"
+                  href="/babyygurll-boutique.apk"
+                  download="babyygurll-boutique.apk"
                   style={{
                     display: "flex",
                     justifyContent: "space-between",

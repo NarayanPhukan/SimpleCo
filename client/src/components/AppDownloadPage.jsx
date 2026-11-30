@@ -10,7 +10,7 @@ export const AppDownloadPage = ({ onBackToStore }) => {
     setIsPolicyOpen(true);
   };
 
-  const apkUrl = "https://raw.githubusercontent.com/NarayanPhukan/SimpleCo/main/android-customer/babyygurll-boutique.apk";
+  const apkUrl = "/babyygurll-boutique.apk";
 
   return (
     <div style={{ minHeight: '100vh', background: '#F8FAFC', color: '#0F172A', fontFamily: 'system-ui, -apple-system, sans-serif' }}>

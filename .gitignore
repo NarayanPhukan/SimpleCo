@@ -41,6 +41,7 @@ vite.config.ts.timestamp-*
 
 # OS & Editor Files
 client/public/*.apk
+!client/public/babyygurll-boutique.apk
 .DS_Store
 Thumbs.db
 .vscode/
