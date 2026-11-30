@@ -10,6 +10,7 @@ const DEFAULT_CONFIG = {
   announcementText: 'Free delivery across India on all orders • Handcrafted with 100% milk cotton yarn',
   announcementBadge: 'Code: BABYYGURLL for 15% OFF',
   announcementActive: true,
+  customOrdersEnabled: true,
   freeShippingThreshold: 0,
   standardShippingFee: 0,
   expressShippingFee: 0,
@@ -158,6 +159,9 @@ exports.getSettings = async (req, res) => {
     }
     if (!safeSettings.instagramUrl) {
       safeSettings.instagramUrl = DEFAULT_CONFIG.instagramUrl;
+    }
+    if (safeSettings.customOrdersEnabled === undefined) {
+      safeSettings.customOrdersEnabled = true;
     }
 
     res.json({ success: true, data: safeSettings });

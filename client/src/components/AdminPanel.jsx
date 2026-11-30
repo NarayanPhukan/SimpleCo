@@ -125,6 +125,7 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
     announcementText: 'Complimentary shipping across India on orders over ₹2,500 • Crafted with 100% Milk Cotton',
     announcementBadge: 'Code: BABYYGURLL for 15% OFF',
     announcementActive: true,
+    customOrdersEnabled: true,
     freeShippingThreshold: 2500,
     standardShippingFee: 62,
     expressShippingFee: 120,
@@ -3686,6 +3687,77 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                         style={{ alignSelf: 'flex-start', background: C.navy, color: '#FFFFFF', border: 'none', padding: '0.65rem 1.25rem', borderRadius: '8px', fontWeight: 700, cursor: 'pointer' }}
                       >
                         {savingSettings ? 'Saving...' : 'Save Announcement Bar'}
+                      </button>
+                    </form>
+                  </div>
+
+                  {/* Custom Orders & Commission Studio Toggle Card */}
+                  <div style={{ background: C.surface, padding: '1.75rem', borderRadius: '14px', border: `1px solid ${C.border}` }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+                      <div>
+                        <h4 style={{ margin: '0 0 0.25rem 0', fontSize: '1.05rem', fontWeight: 800, color: C.navy }}>
+                          Custom Orders &amp; Bespoke Commissions
+                        </h4>
+                        <span style={{ fontSize: '0.82rem', color: C.textSecondary }}>
+                          Control whether customers can access The Bouquet Studio and submit bespoke crochet commission requests.
+                        </span>
+                      </div>
+                      <span
+                        style={{
+                          padding: '0.3rem 0.75rem',
+                          borderRadius: '20px',
+                          fontSize: '0.75rem',
+                          fontWeight: 700,
+                          background: settings.customOrdersEnabled !== false ? C.successBg : '#FEE2E2',
+                          color: settings.customOrdersEnabled !== false ? C.success : C.danger,
+                          border: `1px solid ${settings.customOrdersEnabled !== false ? '#BBF7D0' : '#FECACA'}`
+                        }}
+                      >
+                        {settings.customOrdersEnabled !== false ? '● Custom Orders Active' : '⏸ Custom Orders Paused'}
+                      </span>
+                    </div>
+
+                    <form onSubmit={handleSaveSettings} style={{ display: 'flex', flexDirection: 'column', gap: '1rem', marginTop: '1rem' }}>
+                      <div style={{ background: C.bg, padding: '1rem 1.25rem', borderRadius: '10px', border: `1px solid ${C.border}`, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
+                        <div>
+                          <strong style={{ display: 'block', fontSize: '0.9rem', color: C.navy, marginBottom: '0.2rem' }}>
+                            Accepting Custom Orders &amp; Bouquet Creations
+                          </strong>
+                          <span style={{ fontSize: '0.78rem', color: C.textSecondary }}>
+                            {settings.customOrdersEnabled !== false
+                              ? 'Enabled — Customers can enter The Bouquet Studio and customize bespoke pieces.'
+                              : 'Disabled — The custom orders section is gracefully paused with a notice; ready-to-ship catalog remains open.'}
+                          </span>
+                        </div>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', cursor: 'pointer', userSelect: 'none' }}>
+                          <input
+                            type="checkbox"
+                            checked={settings.customOrdersEnabled !== false}
+                            onChange={e => setSettings({ ...settings, customOrdersEnabled: e.target.checked })}
+                            style={{ width: '18px', height: '18px', accentColor: C.navy, cursor: 'pointer' }}
+                          />
+                          <span style={{ fontSize: '0.86rem', fontWeight: 700, color: settings.customOrdersEnabled !== false ? C.navy : C.danger }}>
+                            {settings.customOrdersEnabled !== false ? 'Enabled' : 'Paused'}
+                          </span>
+                        </label>
+                      </div>
+
+                      <button
+                        type="submit"
+                        disabled={savingSettings}
+                        style={{
+                          alignSelf: 'flex-start',
+                          background: C.navy,
+                          color: '#FFFFFF',
+                          border: 'none',
+                          padding: '0.65rem 1.25rem',
+                          borderRadius: '8px',
+                          fontWeight: 700,
+                          cursor: savingSettings ? 'not-allowed' : 'pointer',
+                          opacity: savingSettings ? 0.75 : 1
+                        }}
+                      >
+                        {savingSettings ? 'Saving...' : 'Save Custom Order Settings'}
                       </button>
                     </form>
                   </div>

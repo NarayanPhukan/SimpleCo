@@ -421,6 +421,7 @@ function App() {
     announcementText?: string;
     announcementBadge?: string;
     announcementActive?: boolean;
+    customOrdersEnabled?: boolean;
     instagramUrl?: string;
     socialLinks?: {
       instagram?: string;
@@ -433,6 +434,7 @@ function App() {
     announcementText: "Thoughtfully handmade. Beautifully yours.",
     announcementBadge: "Complimentary shipping on orders above ₹2,500",
     announcementActive: true,
+    customOrdersEnabled: true,
     instagramUrl: "https://instagram.com/babyygurll.in",
     socialLinks: {
       instagram: "https://instagram.com/babyygurll.in"
@@ -1460,40 +1462,42 @@ function App() {
         {productGrid(products.slice(4, 8).length ? products.slice(4, 8) : products.slice(0, 4))}
       </section>
 
-      <section className="studio-promo">
-        <div className="studio-promo-copy">
-          <span className="eyebrow">A BOUQUET AS UNIQUE AS YOUR STORY</span>
-          <h2>
-            Your flowers.
-            <br />
-            Your colours.
-            <br />
-            <em>Your kind of forever.</em>
-          </h2>
-          <p>
-            Choose the blooms, find your palette, and let us handcraft something that could only be
-            yours.
-          </p>
-          <button className="button button-dark" onClick={() => navigate("bouquet")}>
-            Enter the bouquet studio
-            <Icon name="arrow" size={18} />
-          </button>
-          <span className="small-note">Thoughtfully personalised. Beautifully handmade.</span>
-        </div>
-        <div className="studio-promo-image">
-          <img
-            src="/images/bouquet-editorial.png"
-            alt="Custom forever bouquet with ivory roses and golden tulips"
-            loading="lazy"
-          />
-          <span className="studio-seal">
-            THE BOUQUET
-            <br />
-            <em>Studio</em>
-            <span>MADE JUST FOR YOU</span>
-          </span>
-        </div>
-      </section>
+      {storeSettings.customOrdersEnabled !== false && (
+        <section className="studio-promo">
+          <div className="studio-promo-copy">
+            <span className="eyebrow">A BOUQUET AS UNIQUE AS YOUR STORY</span>
+            <h2>
+              Your flowers.
+              <br />
+              Your colours.
+              <br />
+              <em>Your kind of forever.</em>
+            </h2>
+            <p>
+              Choose the blooms, find your palette, and let us handcraft something that could only be
+              yours.
+            </p>
+            <button className="button button-dark" onClick={() => navigate("bouquet")}>
+              Enter the bouquet studio
+              <Icon name="arrow" size={18} />
+            </button>
+            <span className="small-note">Thoughtfully personalised. Beautifully handmade.</span>
+          </div>
+          <div className="studio-promo-image">
+            <img
+              src="/images/bouquet-editorial.png"
+              alt="Custom forever bouquet with ivory roses and golden tulips"
+              loading="lazy"
+            />
+            <span className="studio-seal">
+              THE BOUQUET
+              <br />
+              <em>Studio</em>
+              <span>MADE JUST FOR YOU</span>
+            </span>
+          </div>
+        </section>
+      )}
 
       <section className="section journal-section">
         <div className="section-heading">
@@ -1997,7 +2001,35 @@ function App() {
             : "Your imagination, our hands. Let’s make something meaningful."}
         </p>
       </div>
-      <div className="studio-layout">
+
+      {storeSettings.customOrdersEnabled === false ? (
+        <div style={{ textAlign: "center", padding: "4rem 1.5rem", maxWidth: "620px", margin: "2rem auto", background: "#fcfbf9", borderRadius: "16px", border: "1px solid #ede8e1" }}>
+          <div style={{ fontSize: "2.75rem", marginBottom: "1rem" }}>🧶</div>
+          <span style={{ fontSize: "0.75rem", fontWeight: 700, letterSpacing: "1px", textTransform: "uppercase", color: "#8a7e72" }}>
+            Studio Notice
+          </span>
+          <h2 style={{ fontFamily: "var(--serif)", fontSize: "1.85rem", color: "#22252b", margin: "0.6rem 0 0.85rem" }}>
+            Custom Orders Are Currently Paused
+          </h2>
+          <p style={{ color: "#6b6459", lineHeight: 1.7, fontSize: "0.95rem", marginBottom: "1.75rem" }}>
+            Our handmade crochet atelier is currently catching up with existing bespoke batches to give each stitch the slow, devoted care it deserves. The Bouquet Studio and custom commissions will reopen soon!
+          </p>
+          <div style={{ display: "flex", gap: "0.75rem", justifyContent: "center", flexWrap: "wrap" }}>
+            <button className="button button-dark" onClick={() => shop()}>
+              Explore Ready-to-Ship Pieces
+              <Icon name="arrow" size={17} />
+            </button>
+            <button
+              className="button"
+              style={{ background: "#ffffff", border: "1px solid #d5cec5", color: "#22252b" }}
+              onClick={() => navigate("home")}
+            >
+              Back to Boutique Home
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="studio-layout">
         <div className="studio-preview">
           <img
             src={
@@ -2160,6 +2192,7 @@ function App() {
           </form>
         )}
       </div>
+      )}
     </main>
   );
 
@@ -3508,7 +3541,9 @@ function App() {
             >
               Collections
             </button>
-            <button onClick={() => navigate("bouquet")}>Custom Orders</button>
+            {storeSettings.customOrdersEnabled !== false && (
+              <button onClick={() => navigate("bouquet")}>Custom Orders</button>
+            )}
             <button onClick={() => navigate("about")}>Our Story</button>
           </nav>
           <div className="header-actions">
@@ -3614,8 +3649,12 @@ function App() {
             <button onClick={() => shop()}>All pieces</button>
             <button onClick={() => shop("Bestsellers")}>Bestsellers</button>
             <button onClick={() => shop("New arrivals")}>New arrivals</button>
-            <button onClick={() => navigate("bouquet")}>Bouquet Studio</button>
-            <button onClick={() => navigate("commission")}>Custom commissions</button>
+            {storeSettings.customOrdersEnabled !== false && (
+              <>
+                <button onClick={() => navigate("bouquet")}>Bouquet Studio</button>
+                <button onClick={() => navigate("commission")}>Custom commissions</button>
+              </>
+            )}
           </div>
           <div className="footer-column">
             <h3>HERE TO HELP</h3>
@@ -3832,20 +3871,28 @@ function App() {
                 {/* Section 2: The Bespoke Studio */}
                 <div className="mobile-nav-section">
                   <span className="mobile-nav-eyebrow">THE BESPOKE ATELIER</span>
-                  <button className="mobile-nav-link" onClick={() => navigate("bouquet")}>
-                    <span style={{ display: "flex", alignItems: "center", gap: "9px" }}>
-                      <span>💐</span>
-                      <span>The Bouquet Studio</span>
-                    </span>
-                    <Icon name="arrow" size={15} />
-                  </button>
-                  <button className="mobile-nav-link" onClick={() => navigate("commission")}>
-                    <span style={{ display: "flex", alignItems: "center", gap: "9px" }}>
-                      <span>🧶</span>
-                      <span>Custom Commissions</span>
-                    </span>
-                    <Icon name="arrow" size={15} />
-                  </button>
+                  {storeSettings.customOrdersEnabled !== false ? (
+                    <>
+                      <button className="mobile-nav-link" onClick={() => navigate("bouquet")}>
+                        <span style={{ display: "flex", alignItems: "center", gap: "9px" }}>
+                          <span>💐</span>
+                          <span>The Bouquet Studio</span>
+                        </span>
+                        <Icon name="arrow" size={15} />
+                      </button>
+                      <button className="mobile-nav-link" onClick={() => navigate("commission")}>
+                        <span style={{ display: "flex", alignItems: "center", gap: "9px" }}>
+                          <span>🧶</span>
+                          <span>Custom Commissions</span>
+                        </span>
+                        <Icon name="arrow" size={15} />
+                      </button>
+                    </>
+                  ) : (
+                    <div style={{ padding: "0.5rem 0", fontSize: "12px", color: "#8a7e72", fontStyle: "italic" }}>
+                      ✦ Custom commissions currently paused
+                    </div>
+                  )}
                   <button className="mobile-nav-link" onClick={() => navigate("tracking")}>
                     <span style={{ display: "flex", alignItems: "center", gap: "9px" }}>
                       <span>📦</span>
