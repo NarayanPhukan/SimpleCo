@@ -3634,13 +3634,6 @@ function App() {
         </div>
         <div className="footer-bottom">
           <span>© {new Date().getFullYear()} BabyyGurll. All things, thoughtfully made.</span>
-          <a
-            href="/downloads/babyygurll-website.zip"
-            download="babyygurll-website.zip"
-            className="underline underline-offset-4"
-          >
-            Download website files
-          </a>
           <span>
             INDIA · INR ₹<span className="footer-dot" /> A slower kind of beautiful.
           </span>
@@ -3723,53 +3716,128 @@ function App() {
                 </div>
               </div>
             ) : (
-              <nav className="mobile-navigation">
-                <button onClick={() => shop()}>
-                  Shop all pieces
-                  <Icon name="arrow" />
-                </button>
-                {categories.map((item) => (
-                  <button key={item.name} onClick={() => shop(item.name)}>
-                    {item.name}
-                    <Icon name="arrow" />
+              <nav className="mobile-navigation" aria-label="Mobile navigation">
+                {/* Search Quick Action */}
+                <div style={{ marginBottom: "18px" }}>
+                  <button
+                    type="button"
+                    onClick={() => setPanel("search")}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "10px",
+                      width: "100%",
+                      padding: "11px 14px",
+                      background: "#f4f1eb",
+                      border: "1px solid #e5dfd5",
+                      borderRadius: "8px",
+                      fontSize: "12.5px",
+                      color: "#6b6459",
+                      cursor: "pointer",
+                      textAlign: "left",
+                    }}
+                  >
+                    <Icon name="search" size={16} />
+                    <span>Search for lovely crochet pieces…</span>
                   </button>
-                ))}
-                <hr />
-                <button onClick={() => navigate("bouquet")}>
-                  The Bouquet Studio
-                  <Icon name="arrow" />
-                </button>
-                <button onClick={() => navigate("commission")}>
-                  Custom commissions
-                  <Icon name="arrow" />
-                </button>
-                <button onClick={() => navigate("about")}>
-                  Our story
-                  <Icon name="arrow" />
-                </button>
-                <button onClick={() => navigate("wishlist")}>
-                  Wishlist ({wishlist.length})<Icon name="heart" />
-                </button>
-                <button onClick={() => (user ? navigate("account") : setPanel("account"))}>
-                  My account
-                  <Icon name="user" />
-                </button>
-                <a
-                  href="/babyygurll-boutique.apk"
-                  download="babyygurll-boutique.apk"
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    width: "100%",
-                    padding: "16px 0",
-                    fontFamily: "var(--serif)",
-                    fontSize: "24px",
-                  }}
-                >
-                  Download App (.apk)
-                  <Icon name="arrow" />
-                </a>
+                </div>
+
+                {/* Section 1: Collections & Boutique Pieces */}
+                <div className="mobile-nav-section">
+                  <span className="mobile-nav-eyebrow">COLLECTIONS &amp; PIECES</span>
+                  <button
+                    className="mobile-nav-link primary"
+                    onClick={() => shop()}
+                  >
+                    <span>Shop All Pieces</span>
+                    <Icon name="arrow" size={16} />
+                  </button>
+                  <div className="mobile-category-grid">
+                    {categories.map((item) => (
+                      <button
+                        key={item.name}
+                        className="mobile-cat-pill"
+                        onClick={() => shop(item.name)}
+                      >
+                        {item.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="mobile-nav-divider" />
+
+                {/* Section 2: The Bespoke Studio */}
+                <div className="mobile-nav-section">
+                  <span className="mobile-nav-eyebrow">THE BESPOKE ATELIER</span>
+                  <button className="mobile-nav-link" onClick={() => navigate("bouquet")}>
+                    <span style={{ display: "flex", alignItems: "center", gap: "9px" }}>
+                      <span>💐</span>
+                      <span>The Bouquet Studio</span>
+                    </span>
+                    <Icon name="arrow" size={15} />
+                  </button>
+                  <button className="mobile-nav-link" onClick={() => navigate("commission")}>
+                    <span style={{ display: "flex", alignItems: "center", gap: "9px" }}>
+                      <span>🧶</span>
+                      <span>Custom Commissions</span>
+                    </span>
+                    <Icon name="arrow" size={15} />
+                  </button>
+                  <button className="mobile-nav-link" onClick={() => navigate("tracking")}>
+                    <span style={{ display: "flex", alignItems: "center", gap: "9px" }}>
+                      <span>📦</span>
+                      <span>Track Your Package</span>
+                    </span>
+                    <Icon name="arrow" size={15} />
+                  </button>
+                  <button className="mobile-nav-link" onClick={() => navigate("about")}>
+                    <span style={{ display: "flex", alignItems: "center", gap: "9px" }}>
+                      <span>🌿</span>
+                      <span>Our Story &amp; Heritage</span>
+                    </span>
+                    <Icon name="arrow" size={15} />
+                  </button>
+                </div>
+
+                <div className="mobile-nav-divider" />
+
+                {/* Section 3: Customer Account & Wishlist */}
+                <div className="mobile-nav-section">
+                  <span className="mobile-nav-eyebrow">YOUR ACCOUNT</span>
+                  <button
+                    className="mobile-nav-link"
+                    onClick={() => (user ? navigate("account") : setPanel("account"))}
+                  >
+                    <span style={{ display: "flex", alignItems: "center", gap: "9px" }}>
+                      <Icon name="user" size={16} />
+                      <span>{user ? (user.name ? `Account (${user.name})` : "My Account") : "Sign in / Register"}</span>
+                    </span>
+                    <Icon name="arrow" size={15} />
+                  </button>
+                  <button className="mobile-nav-link" onClick={() => navigate("wishlist")}>
+                    <span style={{ display: "flex", alignItems: "center", gap: "9px" }}>
+                      <Icon name="heart" size={16} />
+                      <span>Wishlist ({wishlist.length})</span>
+                    </span>
+                    <Icon name="arrow" size={15} />
+                  </button>
+                </div>
+
+                {/* Section 4: App Download & Assam Heritage Badge */}
+                <div className="mobile-nav-footer-box">
+                  <a
+                    href="/babyygurll-boutique.apk"
+                    download="babyygurll-boutique.apk"
+                    className="mobile-apk-download-btn"
+                  >
+                    <span>📱 Download Android App (.apk)</span>
+                    <Icon name="arrow" size={14} />
+                  </a>
+                  <p className="mobile-studio-origin">
+                    Handmade with love in North Lakhimpur, Assam 🇮🇳
+                  </p>
+                </div>
               </nav>
             )}
           </section>
