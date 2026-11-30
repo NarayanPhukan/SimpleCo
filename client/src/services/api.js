@@ -359,15 +359,15 @@ export const api = {
     return res.json();
   },
 
-  async verifyAdminPassword(password) {
+  async verifyAdminPassword(password, email) {
     const res = await fetch(`${API_BASE}/settings/verify-admin`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ password })
+      body: JSON.stringify({ password, email })
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
-      throw new Error(err.message || 'Invalid administrator password');
+      throw new Error(err.message || 'Invalid administrator credentials');
     }
     return res.json();
   },

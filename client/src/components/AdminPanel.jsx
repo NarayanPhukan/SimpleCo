@@ -201,21 +201,14 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
     e.preventDefault();
     setAuthError('');
     try {
-      const res = await api.verifyAdminPassword(adminPassword);
+      const res = await api.verifyAdminPassword(adminPassword, adminEmail);
       if (res.success) {
         setIsAuthenticated(true);
         sessionStorage.setItem('bgc_admin_auth', 'true');
         onShowToast('Signed in to Studio Management Portal', '✓');
       }
     } catch (err) {
-      // Fallback local check for admin convenience
-      if (adminPassword === 'admin123' || adminPassword === 'babyy123' || adminPassword === '1234') {
-        setIsAuthenticated(true);
-        sessionStorage.setItem('bgc_admin_auth', 'true');
-        onShowToast('Signed in to Studio Management Portal', '✓');
-      } else {
-        setAuthError(err.message || 'Invalid credentials. Please verify your password.');
-      }
+      setAuthError(err.message || 'Invalid administrator credentials. Please verify your email and password.');
     }
   };
 
@@ -918,13 +911,13 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
             <form onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
               <div>
                 <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: '#334155', marginBottom: '0.35rem' }}>
-                  Admin Email (Optional)
+                  Admin Email
                 </label>
                 <input 
                   type="email"
                   className="form-input"
                   style={{ width: '100%', padding: '0.75rem 1rem', fontSize: '0.9rem', borderRadius: '8px' }}
-                  placeholder="admin@babyygurll.in"
+                  placeholder="Enter administrator email"
                   value={adminEmail}
                   onChange={e => setAdminEmail(e.target.value)}
                 />

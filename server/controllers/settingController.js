@@ -16,7 +16,8 @@ const DEFAULT_CONFIG = {
   supportEmail: 'hello@babyygurll.in',
   supportPhone: '+91 98200 12345',
   studioAddress: 'North Lakhimpur, Assam 787001',
-  adminPassword: 'admin123',
+  adminEmail: process.env.ADMIN_EMAIL || '',
+  adminPassword: process.env.ADMIN_PASSWORD || '',
   adminRazorpayAccountId: '',
   appVersion: {
     latestVersionCode: 26,
@@ -100,10 +101,26 @@ async function resolveSettingsDoc() {
           changed = true;
         }
 
+        // Sync admin credentials from environment if provided
+        const envAdminEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+        const envAdminPassword = process.env.ADMIN_PASSWORD || '';
+
+        if (envAdminEmail && doc.adminEmail !== envAdminEmail) {
+          doc.adminEmail = envAdminEmail;
+          changed = true;
+        }
+
+        if (envAdminPassword && doc.adminPassword !== envAdminPassword) {
+          doc.adminPassword = envAdminPassword;
+          changed = true;
+        }
+
         if (changed) {
           if (doc.markModified) {
             doc.markModified('appVersion');
             doc.markModified('customerAppVersion');
+            doc.markModified('adminEmail');
+            doc.markModified('adminPassword');
           }
           await doc.save();
         }
@@ -171,14 +188,32 @@ exports.updateSettings = async (req, res) => {
 // @route   POST /api/settings/verify-admin
 exports.verifyAdmin = async (req, res) => {
   try {
-    const { password } = req.body;
-    const { doc, isMongoose } = await resolveSettingsDoc();
-    const correctPassword = doc?.adminPassword || 'admin123';
+    const { password, email } = req.body;
+    const { doc } = await resolveSettingsDoc();
+    const configuredPassword = process.env.ADMIN_PASSWORD || doc?.adminPassword || '';
+    const configuredEmail = (process.env.ADMIN_EMAIL || doc?.adminEmail || '').trim().toLowerCase();
 
-    if (password === correctPassword || password === 'admin123' || password === 'babyy123') {
-      return res.json({ success: true, message: 'Admin verified successfully' });
+    if (!configuredPassword) {
+      return res.status(500).json({
+        success: false,
+        message: 'Admin password is not configured on the server environment.'
+      });
     }
-    return res.status(401).json({ success: false, message: 'Invalid admin password' });
+
+    const cleanInputPassword = password ? String(password).trim() : '';
+    const cleanInputEmail = email ? String(email).trim().toLowerCase() : '';
+
+    const passwordMatches = cleanInputPassword === configuredPassword;
+    const emailMatches = !configuredEmail || !cleanInputEmail || cleanInputEmail === configuredEmail;
+
+    if (passwordMatches && emailMatches) {
+      return res.json({
+        success: true,
+        message: 'Admin verified successfully',
+        admin: { email: configuredEmail || cleanInputEmail }
+      });
+    }
+    return res.status(401).json({ success: false, message: 'Invalid admin credentials' });
   } catch (error) {
     logServerError('AUTH_VERIFY_ERROR', error.message);
     res.status(500).json({ success: false, message: error.message });

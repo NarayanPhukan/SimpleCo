@@ -49,7 +49,41 @@ exports.login = async (req, res) => {
     }
 
     const cleanEmail = email.trim().toLowerCase();
+    const adminEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+    const adminPassword = process.env.ADMIN_PASSWORD || '';
+
     let user = await User.findOne({ email: cleanEmail });
+
+    // Seamless admin auto-provisioning / sync for storefront login when configured
+    if (adminEmail && adminPassword && cleanEmail === adminEmail && password === adminPassword) {
+      if (!user) {
+        user = await User.create({
+          name: 'Store Administrator',
+          email: cleanEmail,
+          phone: '',
+          password: adminPassword,
+          memberTier: 'Master Artisan & Admin',
+          memberSince: 'Founding Member',
+          savedAddresses: []
+        });
+      } else if (user.password !== adminPassword) {
+        user.password = adminPassword;
+        if (typeof user.save === 'function') {
+          await user.save();
+        } else {
+          await User.findOneAndUpdate({ email: cleanEmail }, { password: adminPassword });
+        }
+      }
+
+      return res.json({
+        success: true,
+        message: 'Logged in successfully as Administrator',
+        data: user,
+        user: user,
+        isAdmin: true
+      });
+    }
+
     if (!user) {
       return res.status(401).json({ success: false, message: 'No account found with this email' });
     }

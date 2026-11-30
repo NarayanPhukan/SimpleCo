@@ -171,6 +171,7 @@ interface UserProfile {
   memberTier?: string;
   memberSince?: string;
   savedAddresses?: SavedAddress[];
+  isAdmin?: boolean;
 }
 
 type CartItem = { product: Product; quantity: number; color: string };
@@ -419,7 +420,11 @@ function App() {
 
   useEffect(() => {
     const checkAdminHash = () => {
-      if (window.location.hash === "#admin") {
+      if (
+        window.location.hash === "#admin" ||
+        window.location.hash === "#/admin" ||
+        window.location.pathname === "/admin"
+      ) {
         setShowAdminPanel(true);
       }
     };
@@ -1001,6 +1006,10 @@ function App() {
       } else {
         const res = await api.login(email, password);
         loggedInUser = res.user || res.data || { email, name: email.split("@")[0] };
+        if (res.isAdmin || res.user?.memberTier === "Master Artisan & Admin") {
+          loggedInUser.isAdmin = true;
+          sessionStorage.setItem("bgc_admin_auth", "true");
+        }
         setToast(`Welcome back, ${loggedInUser.name || "lovely"}!`);
       }
 
@@ -2627,6 +2636,21 @@ function App() {
               <Icon name="arrow" size={15} />
             </button>
           ))}
+          {(user?.isAdmin || sessionStorage.getItem("bgc_admin_auth") === "true") && (
+            <button
+              onClick={() => setShowAdminPanel(true)}
+              style={{
+                background: "#0F172A",
+                color: "#FFFFFF",
+                fontWeight: 600,
+                borderRadius: "8px",
+                margin: "4px 0",
+              }}
+            >
+              ⚙️ Studio Admin Portal
+              <Icon name="arrow" size={15} />
+            </button>
+          )}
           <button onClick={() => navigate("wishlist")}>
             My wishlist ({wishlist.length})
             <Icon name="heart" size={15} />
@@ -3822,6 +3846,22 @@ function App() {
                     </span>
                     <Icon name="arrow" size={15} />
                   </button>
+                  {(user?.isAdmin || sessionStorage.getItem("bgc_admin_auth") === "true") && (
+                    <button
+                      className="mobile-nav-link"
+                      onClick={() => {
+                        setPanel(null);
+                        setShowAdminPanel(true);
+                      }}
+                      style={{ color: "#0F172A", fontWeight: 600 }}
+                    >
+                      <span style={{ display: "flex", alignItems: "center", gap: "9px" }}>
+                        <span>⚙️</span>
+                        <span>Studio Admin Portal</span>
+                      </span>
+                      <Icon name="arrow" size={15} />
+                    </button>
+                  )}
                 </div>
 
                 {/* Section 4: App Download & Assam Heritage Badge */}

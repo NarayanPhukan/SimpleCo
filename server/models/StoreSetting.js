@@ -55,9 +55,13 @@ const storeSettingSchema = new mongoose.Schema({
     type: String,
     default: 'North Lakhimpur, Assam 787001'
   },
+  adminEmail: {
+    type: String,
+    default: ''
+  },
   adminPassword: {
     type: String,
-    default: 'admin123'
+    default: ''
   },
   adminRazorpayAccountId: {
     type: String,
