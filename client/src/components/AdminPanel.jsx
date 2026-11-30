@@ -211,8 +211,6 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
     }
   }, [isOpen, isAuthenticated]);
 
-  if (!isOpen) return null;
-
   // ---------------------------------------------------------------------------
   // Authentication Handlers
   // ---------------------------------------------------------------------------
@@ -727,6 +725,8 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
     danger: '#BE123C',
     dangerBg: '#FFF1F2'
   };
+
+  if (!isOpen) return null;
 
   return (
     <div
