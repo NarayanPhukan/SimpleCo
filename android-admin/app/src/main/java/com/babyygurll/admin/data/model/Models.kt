@@ -78,7 +78,7 @@ data class Product(
             if (!rawSku.isNullOrBlank()) return rawSku
             val effective = (if (id.isNotBlank()) id else mongoId.orEmpty())
             val clean = effective.filter { it.isLetterOrDigit() }.takeLast(6).uppercase()
-            return if (clean.isNotBlank()) "BGC-$clean" else "BGC-ITEM"
+            return if (clean.isNotBlank()) "SKU-$clean" else "SKU-ITEM"
         }
 
     val stockCount: Int

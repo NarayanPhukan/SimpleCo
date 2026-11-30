@@ -193,7 +193,8 @@ export const api = {
   },
 
   async getOrderById(orderId) {
-    const res = await requestWithFallback(`/orders/${encodeURIComponent(orderId)}`);
+    const clean = String(orderId || '').trim().replace(/^#/, '');
+    const res = await requestWithFallback(`/orders/${encodeURIComponent(clean)}`);
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.message || 'Order not found');

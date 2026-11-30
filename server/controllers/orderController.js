@@ -4,6 +4,26 @@ const { calculateShipping } = require('../services/shippingService');
 const paymentController = require('./paymentController');
 const { createNotificationInternal } = require('./notificationController');
 
+/**
+ * Generate guaranteed unique order number distinct from item SKU codes
+ * Format: BGC-ORD-YYMMDD-XXXXX (e.g. BGC-ORD-261130-58219)
+ */
+async function generateUniqueOrderId() {
+  const prefix = 'BGC-ORD';
+  const now = new Date();
+  const datePart = now.getFullYear().toString().slice(-2) +
+    String(now.getMonth() + 1).padStart(2, '0') +
+    String(now.getDate()).padStart(2, '0');
+
+  for (let attempt = 0; attempt < 25; attempt++) {
+    const randomPart = Math.floor(10000 + Math.random() * 90000);
+    const candidateId = `${prefix}-${datePart}-${randomPart}`;
+    const exists = await Order.findOne({ orderId: candidateId });
+    if (!exists) return candidateId;
+  }
+  return `${prefix}-${datePart}-${Date.now().toString().slice(-6)}`;
+}
+
 // @desc    Create new crochet order
 // @route   POST /api/orders
 exports.createOrder = async (req, res) => {
@@ -25,7 +45,10 @@ exports.createOrder = async (req, res) => {
     );
     const codHandlingFee = isCOD ? 20 : 0;
 
-    const newOrderId = 'BGC-' + Math.floor(10000 + Math.random() * 90000);
+    // Guaranteed unique order number distinct from product/item codes
+    const newOrderId = req.body.orderId && String(req.body.orderId).startsWith('BGC-ORD-')
+      ? String(req.body.orderId).trim()
+      : await generateUniqueOrderId();
     const trackingNumber = 'TRK-' + newOrderId + '-IN';
     const now = new Date();
     const dateFormatted = now.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric', year: 'numeric' });
@@ -84,15 +107,21 @@ exports.createOrder = async (req, res) => {
       country: shippingAddress?.country || 'India'
     };
 
-    const normalizedItems = (items || []).map(it => ({
-      id: it.id || it.productId || 'item-' + Math.random().toString(36).substring(2, 7),
-      name: it.name || 'Handmade Crochet Piece',
-      color: it.color || (it.selectedColor && it.selectedColor.name) || 'Pastel Harmony',
-      quantity: Number(it.quantity) || 1,
-      price: Number(it.price) || 0,
-      image: it.image || '/assets/images/strawberry-cow.jpg',
-      customNote: it.customNote || ''
-    }));
+    const normalizedItems = (items || []).map((it, idx) => {
+      const itemNum = it.itemNumber || it.itemCode || `ITEM-${(idx + 1).toString().padStart(3, '0')}`;
+      const itemSku = it.sku || (it.id ? `SKU-${String(it.id).replace(/[^a-zA-Z0-9]/g, '').slice(-8).toUpperCase()}` : `SKU-PROD-${idx + 1}`);
+      return {
+        id: String(it.id || it.productId || `item-${idx + 1}`),
+        itemNumber: itemNum,
+        sku: itemSku,
+        name: it.name || 'Handmade Crochet Piece',
+        color: it.color || (it.selectedColor && it.selectedColor.name) || 'Pastel Harmony',
+        quantity: Number(it.quantity) || 1,
+        price: Number(it.price) || 0,
+        image: it.image || '/assets/images/strawberry-cow.jpg',
+        customNote: it.customNote || ''
+      };
+    });
 
     // Auto-detect and calculate shipping charge based on distance and delivery partner
     let subtotalVal = Number(totals?.subtotal || 0);
@@ -366,14 +395,31 @@ exports.deleteOrder = async (req, res) => {
   }
 };
 
-// @desc    Get order by Order ID (for live order tracking)
+// @desc    Get order by Order ID or Tracking Number (for live order tracking)
 // @route   GET /api/orders/:orderId
 exports.getOrderById = async (req, res) => {
   try {
-    const cleanId = req.params.orderId.trim().toUpperCase();
-    const order = await Order.findOne({ orderId: cleanId });
+    const rawId = (req.params.orderId || '').trim();
+    const cleanId = rawId.replace(/^#/, '').toUpperCase();
+
+    // Look up by exact orderId, trackingNumber, or normalized clean ID
+    let order = await Order.findOne({
+      $or: [
+        { orderId: cleanId },
+        { orderId: rawId },
+        { trackingNumber: cleanId },
+        { trackingNumber: rawId }
+      ]
+    });
+
     if (!order) {
-      return res.status(404).json({ success: false, message: `Order #${cleanId} not found` });
+      order = await Order.findOne({
+        orderId: { $regex: new RegExp(`^${cleanId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') }
+      });
+    }
+
+    if (!order) {
+      return res.status(404).json({ success: false, message: `Order #${rawId} not found in the atelier` });
     }
     res.json({ success: true, data: order });
   } catch (error) {

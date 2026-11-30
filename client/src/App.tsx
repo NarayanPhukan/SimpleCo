@@ -291,6 +291,12 @@ function App() {
   const [studioSize, setStudioSize] = useState("Classic · 5 stems");
   const [policy, setPolicy] = useState("Shipping & delivery");
   const [tracking, setTracking] = useState(false);
+  const [trackOrderNumber, setTrackOrderNumber] = useState("");
+  const [trackEmail, setTrackEmail] = useState("");
+  const [trackingLoading, setTrackingLoading] = useState(false);
+  const [trackedOrder, setTrackedOrder] = useState<any | null>(null);
+  const [trackError, setTrackError] = useState("");
+  const [userMatchedOrders, setUserMatchedOrders] = useState<any[]>([]);
   const [addressSaved, setAddressSaved] = useState(false);
   const [checkoutDone, setCheckoutDone] = useState(false);
   const [shippingInfo, setShippingInfo] = useState<{
@@ -752,10 +758,119 @@ function App() {
     }
   }, [user, accountTab]);
 
+  // Prefill tracking email from authenticated user or latest placed order
+  useEffect(() => {
+    if (page === "tracking") {
+      if (user?.email && !trackEmail) {
+        setTrackEmail(user.email);
+      }
+      if (userOrders.length > 0 && !trackOrderNumber && !trackedOrder) {
+        setTrackOrderNumber(userOrders[0].orderId);
+      }
+    }
+  }, [page, user, userOrders, trackEmail, trackOrderNumber, trackedOrder]);
+
   const navigate = (next: string) => {
     setPage(next);
     setPanel(null);
     window.scrollTo({ top: 0, behavior: "instant" });
+  };
+
+  const handleTrackSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setTrackError("");
+    setUserMatchedOrders([]);
+    const rawOrderNo = trackOrderNumber.trim();
+    const cleanOrderNo = rawOrderNo.replace(/^#/, "").toUpperCase();
+    const cleanEmail = trackEmail.trim().toLowerCase();
+
+    if (!cleanOrderNo && !cleanEmail) {
+      setTrackError("Please enter an Order Number or Email Address to track your package.");
+      return;
+    }
+
+    setTrackingLoading(true);
+    setTracking(true);
+
+    try {
+      // 1. If an Order Number is given, look up by ID
+      if (cleanOrderNo) {
+        try {
+          const res = await api.getOrderById(cleanOrderNo);
+          const found = res?.data || res;
+          if (found && (found.orderId || found._id)) {
+            setTrackedOrder(found);
+            setTrackError("");
+            setTrackingLoading(false);
+
+            if (cleanEmail) {
+              try {
+                const emailRes = await api.getOrders(cleanEmail);
+                const emailOrders = Array.isArray(emailRes) ? emailRes : (emailRes?.data || []);
+                const others = emailOrders.filter((o: any) => o.orderId !== found.orderId);
+                if (others.length > 0) {
+                  setUserMatchedOrders(others);
+                }
+              } catch (_) {}
+            }
+            return;
+          }
+        } catch (fetchErr: any) {
+          if (!cleanEmail) {
+            setTrackError(
+              `We couldn't locate Order #${rawOrderNo} in the atelier. Please verify the order number or provide your email address.`
+            );
+            setTrackedOrder(null);
+            setTrackingLoading(false);
+            return;
+          }
+        }
+      }
+
+      // 2. Look up by email if order number wasn't found or was omitted
+      if (cleanEmail) {
+        const emailRes = await api.getOrders(cleanEmail);
+        const emailOrders = Array.isArray(emailRes) ? emailRes : (emailRes?.data || []);
+        if (emailOrders.length > 0) {
+          if (cleanOrderNo) {
+            const matched = emailOrders.find(
+              (o: any) =>
+                o.orderId?.toUpperCase() === cleanOrderNo ||
+                o.trackingNumber?.toUpperCase() === cleanOrderNo ||
+                o.orderId?.toUpperCase().includes(cleanOrderNo)
+            );
+            if (matched) {
+              setTrackedOrder(matched);
+              setTrackError("");
+              setTrackingLoading(false);
+              return;
+            }
+          }
+          setTrackedOrder(emailOrders[0]);
+          if (emailOrders.length > 1) {
+            setUserMatchedOrders(emailOrders.slice(1));
+          }
+          setTrackError("");
+          setTrackingLoading(false);
+          return;
+        } else {
+          setTrackError(
+            `No orders found under ${trackEmail}. Please verify your email or check the confirmation sent to your inbox.`
+          );
+          setTrackedOrder(null);
+          setTrackingLoading(false);
+          return;
+        }
+      }
+
+      setTrackError("Order could not be located. Please check the order number or email.");
+      setTrackedOrder(null);
+    } catch (err: any) {
+      setTrackError(err.message || "Failed to lookup order. Please check your connection.");
+      setTrackedOrder(null);
+    } finally {
+      setTrackingLoading(false);
+    }
   };
 
   const handleProceedToCheckout = () => {
@@ -858,8 +973,10 @@ function App() {
           paymentMethod: "Cash on Delivery",
           paymentStatus: "Pending (Cash on Delivery)",
           isCOD: true,
-          items: cart.map((item) => ({
+          items: cart.map((item, idx) => ({
             id: String(item.product.id),
+            itemNumber: item.product.sku || `ITEM-${(idx + 1).toString().padStart(3, "0")}`,
+            sku: item.product.sku || `SKU-${String(item.product.id)}`,
             name: item.product.name,
             color: item.color,
             quantity: item.quantity,
@@ -877,8 +994,13 @@ function App() {
 
         const res = await api.createOrder(orderPayload);
         const created = res.order || res.data || orderPayload;
+        const now = new Date();
+        const dateCode = now.getFullYear().toString().slice(-2) +
+          String(now.getMonth() + 1).padStart(2, "0") +
+          String(now.getDate()).padStart(2, "0");
+        const fallbackOrderId = `BGC-ORD-${dateCode}-${Math.floor(10000 + Math.random() * 90000)}`;
         setPlacedOrder({
-          orderId: created.orderId || "BGC-" + Math.floor(10000 + Math.random() * 90000),
+          orderId: created.orderId || fallbackOrderId,
           trackingNumber: created.trackingNumber || `TRK-BGC-${Date.now()}-IN`,
           carrier: created.carrier || shippingInfo?.partnerName || "Regional Assam Express",
           estimatedDelivery: created.estimatedDelivery || "4-5 Business Days",
@@ -931,8 +1053,10 @@ function App() {
                 `pay_${Date.now()}`,
               razorpayOrderId:
                 verifiedPayment?.order_id || verifiedPayment?.razorpay_order_id,
-              items: cart.map((item) => ({
+              items: cart.map((item, idx) => ({
                 id: String(item.product.id),
+                itemNumber: item.product.sku || `ITEM-${(idx + 1).toString().padStart(3, "0")}`,
+                sku: item.product.sku || `SKU-${String(item.product.id)}`,
                 name: item.product.name,
                 color: item.color,
                 quantity: item.quantity,
@@ -950,8 +1074,13 @@ function App() {
 
             const res = await api.createOrder(orderPayload);
             const created = res.order || res.data || orderPayload;
+            const now = new Date();
+            const dateCode = now.getFullYear().toString().slice(-2) +
+              String(now.getMonth() + 1).padStart(2, "0") +
+              String(now.getDate()).padStart(2, "0");
+            const fallbackOrderId = `BGC-ORD-${dateCode}-${Math.floor(10000 + Math.random() * 90000)}`;
             setPlacedOrder({
-              orderId: created.orderId || "BGC-" + Math.floor(10000 + Math.random() * 90000),
+              orderId: created.orderId || fallbackOrderId,
               trackingNumber: created.trackingNumber || `TRK-BGC-${Date.now()}-IN`,
               carrier: created.carrier || shippingInfo?.partnerName || "Regional Assam Express",
               estimatedDelivery: created.estimatedDelivery || "4-5 Business Days",
@@ -2053,12 +2182,24 @@ function App() {
             <button
               className="button button-dark"
               onClick={() => {
+                setTrackOrderNumber(placedOrder.orderId);
+                setTrackEmail(placedOrder.shippingAddress?.email || user?.email || "");
+                setTrackedOrder(placedOrder);
+                setTracking(true);
+                navigate("tracking");
+              }}
+            >
+              Track package live
+              <Icon name="arrow" size={17} />
+            </button>
+            <button
+              className="button button-light"
+              onClick={() => {
                 setAccountTab("My orders");
                 navigate("account");
               }}
             >
               View in My Orders
-              <Icon name="arrow" size={17} />
             </button>
             <button className="button button-light" onClick={() => shop()}>
               Continue shopping
@@ -2512,19 +2653,38 @@ function App() {
                           <div className="account-order-item-info">
                             <div className="account-order-item-name">{it.name}</div>
                             <div className="account-order-item-meta">
-                              {it.color} · Qty: {it.quantity} · {money(it.price)}
+                              <span style={{ fontWeight: 600, color: "#6e6659" }}>
+                                {it.itemNumber || it.sku || `ITEM-${(idx + 1).toString().padStart(3, "0")}`}
+                              </span>
+                              {" · "}{it.color} · Qty: {it.quantity} · {money(it.price)}
                             </div>
                           </div>
                         </div>
                       ))}
                     </div>
-                    <div className="account-order-footer">
-                      <span className="account-order-tracking">
-                        {ord.carrier ? `${ord.carrier} · ` : ""}Waybill: {ord.trackingNumber}
-                      </span>
-                      <span className="account-order-total">
-                        Total: {money(ord.totals?.total || ord.totalAmount || 0)}
-                      </span>
+                    <div className="account-order-footer" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
+                      <div>
+                        <span className="account-order-tracking" style={{ display: "block" }}>
+                          {ord.carrier ? `${ord.carrier} · ` : ""}Waybill: {ord.trackingNumber}
+                        </span>
+                        <span className="account-order-total" style={{ display: "block", marginTop: "2px" }}>
+                          Total: {money(ord.total || ord.totals?.total || ord.totalAmount || 0)}
+                        </span>
+                      </div>
+                      <button
+                        className="button button-dark"
+                        style={{ padding: "7px 14px", fontSize: "11.5px" }}
+                        onClick={() => {
+                          setTrackOrderNumber(ord.orderId);
+                          setTrackEmail(user?.email || ord.userEmail || "");
+                          setTrackedOrder(ord);
+                          setTracking(true);
+                          navigate("tracking");
+                        }}
+                      >
+                        Track package live
+                        <Icon name="arrow" size={14} />
+                      </button>
                     </div>
                   </div>
                 ))}
@@ -2791,42 +2951,318 @@ function App() {
           <span className="eyebrow">GOOD THINGS ARE ON THEIR WAY</span>
           <h1>Follow your little joy.</h1>
           <p>Enter your order number or email address to track your handcrafted package.</p>
-          <form
-            className="stack-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              setTracking(true);
-            }}
-          >
+          <form className="stack-form" onSubmit={handleTrackSubmit}>
             <label>
               Order number
-              <input placeholder="BGC-10294" required />
+              <input
+                placeholder="e.g. BGC-ORD-261130-10294 or BGC-73041"
+                value={trackOrderNumber}
+                onChange={(e) => setTrackOrderNumber(e.target.value)}
+              />
             </label>
             <label>
               Email address
-              <input type="email" required />
+              <input
+                type="email"
+                placeholder="e.g. narayanphukan30@gmail.com"
+                value={trackEmail}
+                onChange={(e) => setTrackEmail(e.target.value)}
+              />
             </label>
-            <button className="button button-dark">
-              Track your order
+            <button className="button button-dark" type="submit" disabled={trackingLoading}>
+              {trackingLoading ? "Locating order in atelier…" : "Track your order"}
               <Icon name="arrow" size={17} />
             </button>
           </form>
-          {tracking && (
+
+          {trackError && (
+            <div
+              className="auth-error-message"
+              role="alert"
+              style={{ marginTop: "24px", textAlign: "left" }}
+            >
+              {trackError}
+            </div>
+          )}
+
+          {trackingLoading && (
+            <div
+              style={{
+                marginTop: "32px",
+                padding: "24px",
+                background: "#f4f1ea",
+                borderRadius: "8px",
+                textAlign: "center",
+              }}
+            >
+              <span className="eyebrow">SEARCHING THE ATELIER</span>
+              <p style={{ marginTop: "8px", fontSize: "12.5px", color: "#66615b" }}>
+                Connecting to live workshop and delivery partners…
+              </p>
+            </div>
+          )}
+
+          {tracking && trackedOrder && !trackingLoading && (
             <div className="tracking-result">
-              <span className="eyebrow">ORDER SHIPMENT STATUS</span>
-              <h2>A little love in the making.</h2>
-              {[
-                "Order received",
-                "Being lovingly handmade",
-                "Beautifully wrapped",
-                "On its way to you",
-              ].map((step, index) => (
-                <div key={step} className={index < 2 ? "complete" : ""}>
-                  <span>{index < 2 ? <Icon name="check" size={13} /> : index + 1}</span>
-                  <p>{step}</p>
+              <span className="eyebrow">LIVE WORKSHOP &amp; DISPATCH STATUS</span>
+              <h2>{trackedOrder.statusLabel || "Order confirmed in atelier."}</h2>
+
+              {/* Order Metadata Box */}
+              <div
+                style={{
+                  background: "#ffffff",
+                  border: "1px solid #dfd8cd",
+                  borderRadius: "8px",
+                  padding: "16px 18px",
+                  marginBottom: "24px",
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
+                  gap: "14px",
+                }}
+              >
+                <div>
+                  <span style={{ fontSize: "10.5px", color: "#8c8479", textTransform: "uppercase", letterSpacing: "0.05em", display: "block" }}>
+                    Order Number
+                  </span>
+                  <strong style={{ fontSize: "14px", color: "#202020", fontWeight: 700 }}>
+                    #{trackedOrder.orderId}
+                  </strong>
                 </div>
-              ))}
-              <p className="small-note">Illustrative status only. No real order was looked up.</p>
+                <div>
+                  <span style={{ fontSize: "10.5px", color: "#8c8479", textTransform: "uppercase", letterSpacing: "0.05em", display: "block" }}>
+                    Carrier &amp; Waybill
+                  </span>
+                  <strong style={{ fontSize: "13px", color: "#202020", fontWeight: 600 }}>
+                    {trackedOrder.carrier || "Regional Assam Express"}
+                  </strong>
+                  <div style={{ fontSize: "11px", color: "#66615b", marginTop: "2px" }}>
+                    {trackedOrder.trackingNumber}
+                  </div>
+                </div>
+                <div>
+                  <span style={{ fontSize: "10.5px", color: "#8c8479", textTransform: "uppercase", letterSpacing: "0.05em", display: "block" }}>
+                    Estimated Delivery
+                  </span>
+                  <strong style={{ fontSize: "13px", color: "#202020", fontWeight: 600 }}>
+                    {trackedOrder.estimatedDelivery || "4-5 Business Days"}
+                  </strong>
+                </div>
+                <div>
+                  <span style={{ fontSize: "10.5px", color: "#8c8479", textTransform: "uppercase", letterSpacing: "0.05em", display: "block" }}>
+                    Payment &amp; Total
+                  </span>
+                  <strong style={{ fontSize: "13.5px", color: "#202020", fontWeight: 700 }}>
+                    {money(trackedOrder.total)}
+                  </strong>
+                  <div style={{ fontSize: "11px", color: "#547352", fontWeight: 500 }}>
+                    {trackedOrder.paymentMethod || "Online"} ({trackedOrder.paymentStatus || "Paid"})
+                  </div>
+                </div>
+              </div>
+
+              {/* Live Timeline Stepper */}
+              <div style={{ marginBottom: "24px" }}>
+                {(trackedOrder.timeline && trackedOrder.timeline.length > 0
+                  ? trackedOrder.timeline
+                  : [
+                      { stage: "received", title: "Order Placed & Yarn Selected", completed: true, current: false, desc: "Order confirmed! Yarn assigned." },
+                      { stage: "crafted", title: "Handmade Stitched with Love", completed: trackedOrder.statusStage >= 1, current: trackedOrder.statusStage === 1, desc: "Master crafter working on hooks." },
+                      { stage: "packed", title: "Ribbon Wrapped & Sweet Scented", completed: trackedOrder.statusStage >= 2, current: trackedOrder.statusStage === 2, desc: "Carefully wrapped with satin ribbon." },
+                      { stage: "shipped", title: "Departed Studio & In Transit", completed: trackedOrder.statusStage >= 3, current: trackedOrder.statusStage === 3, desc: "Waybill active with courier partner." },
+                      { stage: "delivered", title: "Delivered to Doorstep", completed: trackedOrder.statusStage >= 4, current: trackedOrder.statusStage === 4, desc: "Artisan package at your destination." },
+                    ]
+                ).map((step: any, index: number) => {
+                  const isDone = step.completed || index < trackedOrder.statusStage;
+                  const isCurrent = step.current || index === trackedOrder.statusStage;
+                  return (
+                    <div
+                      key={step.title || index}
+                      style={{
+                        display: "flex",
+                        alignItems: "flex-start",
+                        gap: "14px",
+                        padding: "12px 0",
+                        borderBottom: index < 4 ? "1px solid #e6e2d8" : "none",
+                        color: isDone ? "#3e4f3c" : isCurrent ? "#202020" : "#999285",
+                      }}
+                    >
+                      <span
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          width: "26px",
+                          height: "26px",
+                          borderRadius: "50%",
+                          flexShrink: 0,
+                          fontSize: "11px",
+                          fontWeight: 600,
+                          background: isDone ? "#4b6748" : isCurrent ? "#202020" : "transparent",
+                          color: isDone || isCurrent ? "#ffffff" : "#999285",
+                          border: isDone || isCurrent ? "none" : "1.5px solid #c9c0b1",
+                          marginTop: "2px",
+                        }}
+                      >
+                        {isDone ? <Icon name="check" size={13} /> : index + 1}
+                      </span>
+                      <div style={{ flex: 1 }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: "6px" }}>
+                          <strong style={{ fontSize: "13px", fontWeight: isCurrent ? 700 : 600 }}>
+                            {step.title}
+                          </strong>
+                          {step.time && (
+                            <span style={{ fontSize: "11px", color: isDone ? "#586d55" : "#888279" }}>
+                              {step.time}
+                            </span>
+                          )}
+                        </div>
+                        {step.desc && (
+                          <p style={{ margin: "4px 0 0", fontSize: "11.5px", lineHeight: "1.45", color: "#615c54" }}>
+                            {step.desc}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Destination & Recipient Address */}
+              {trackedOrder.shippingAddress && (
+                <div
+                  style={{
+                    background: "#fdfcfa",
+                    border: "1px solid #e4ddd3",
+                    borderRadius: "6px",
+                    padding: "14px 16px",
+                    marginBottom: "20px",
+                  }}
+                >
+                  <span style={{ fontSize: "10px", color: "#8c8479", textTransform: "uppercase", letterSpacing: "0.06em", display: "block", marginBottom: "4px" }}>
+                    Delivery Destination
+                  </span>
+                  <strong style={{ fontSize: "13px", color: "#202020" }}>
+                    {trackedOrder.shippingAddress.recipientName}
+                  </strong>
+                  <div style={{ fontSize: "12px", color: "#555047", marginTop: "2px", lineHeight: "1.4" }}>
+                    {trackedOrder.shippingAddress.street}, {trackedOrder.shippingAddress.city},{" "}
+                    {trackedOrder.shippingAddress.state} - {trackedOrder.shippingAddress.zip}
+                  </div>
+                  {trackedOrder.shippingAddress.phone && (
+                    <div style={{ fontSize: "11.5px", color: "#77726b", marginTop: "3px" }}>
+                      Phone: {trackedOrder.shippingAddress.phone}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Real Items Ordered with distinct Item Numbers */}
+              {trackedOrder.items && trackedOrder.items.length > 0 && (
+                <div style={{ marginBottom: "20px" }}>
+                  <span style={{ fontSize: "10px", color: "#8c8479", textTransform: "uppercase", letterSpacing: "0.06em", display: "block", marginBottom: "8px" }}>
+                    Ordered Pieces ({trackedOrder.items.length})
+                  </span>
+                  <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                    {trackedOrder.items.map((it: any, idx: number) => {
+                      const itemNumberLabel = it.itemNumber || it.sku || `ITEM-${(idx + 1).toString().padStart(3, "0")}`;
+                      return (
+                        <div
+                          key={it.id || idx}
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: "12px",
+                            padding: "10px 12px",
+                            background: "#ffffff",
+                            border: "1px solid #e8e2d8",
+                            borderRadius: "6px",
+                          }}
+                        >
+                          <img
+                            src={img(it.image)}
+                            alt={it.name}
+                            style={{ width: "48px", height: "48px", objectFit: "cover", borderRadius: "4px" }}
+                          />
+                          <div style={{ flex: 1 }}>
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
+                              <strong style={{ fontSize: "12.5px", color: "#202020" }}>{it.name}</strong>
+                              <span style={{ fontSize: "12.5px", fontWeight: 600, color: "#202020" }}>
+                                {money(it.price * (it.quantity || 1))}
+                              </span>
+                            </div>
+                            <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", marginTop: "3px", fontSize: "11px", color: "#66615b" }}>
+                              <span style={{ background: "#f2ece1", padding: "1px 6px", borderRadius: "3px", color: "#54493b", fontWeight: 600 }}>
+                                Item No: {itemNumberLabel}
+                              </span>
+                              <span>Color: {it.color || "Default"}</span>
+                              <span>Qty: {it.quantity || 1}</span>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Other Orders for this Email (if any) */}
+              {userMatchedOrders.length > 0 && (
+                <div style={{ marginTop: "20px", padding: "12px 14px", background: "#f5f0e6", borderRadius: "6px" }}>
+                  <span style={{ fontSize: "10.5px", color: "#776c5b", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.04em", display: "block", marginBottom: "8px" }}>
+                    Other Orders Placed by You:
+                  </span>
+                  <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                    {userMatchedOrders.map((ord: any) => (
+                      <button
+                        key={ord.orderId || ord._id}
+                        type="button"
+                        onClick={() => {
+                          setTrackOrderNumber(ord.orderId);
+                          setTrackedOrder(ord);
+                        }}
+                        style={{
+                          background: "#ffffff",
+                          border: "1px solid #d4cabb",
+                          borderRadius: "4px",
+                          padding: "5px 10px",
+                          fontSize: "11.5px",
+                          color: "#202020",
+                          cursor: "pointer",
+                          fontWeight: 500,
+                        }}
+                      >
+                        #{ord.orderId} ({money(ord.total)})
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div style={{ marginTop: "22px", display: "flex", gap: "10px", flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTrackedOrder(null);
+                    setTrackOrderNumber("");
+                    setTrackError("");
+                  }}
+                  style={{
+                    background: "transparent",
+                    border: "1px solid #c9c0b1",
+                    borderRadius: "4px",
+                    padding: "8px 16px",
+                    fontSize: "12px",
+                    color: "#202020",
+                    cursor: "pointer",
+                  }}
+                >
+                  Track another order
+                </button>
+              </div>
+
+              <p className="small-note" style={{ marginTop: "18px", color: "#777169" }}>
+                Live atelier status • Handcrafted in North Lakhimpur, Assam. Wrapped with love.
+              </p>
             </div>
           )}
         </div>

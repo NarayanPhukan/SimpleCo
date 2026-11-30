@@ -351,7 +351,8 @@ export const CheckoutModal = ({
           };
 
           const res = await api.createOrder(orderPayload);
-          const newId = res.data?.orderId || res.orderId || ('BGC-' + Math.floor(10000 + Math.random() * 90000));
+          const dateCode = new Date().toISOString().slice(2, 10).replace(/-/g, '');
+          const newId = res.data?.orderId || res.orderId || (`BGC-ORD-${dateCode}-` + Math.floor(10000 + Math.random() * 90000));
           setPlacedOrderId(newId);
           clearCart();
           removeCoupon();
@@ -360,7 +361,8 @@ export const CheckoutModal = ({
           if (onOrderPlacedSuccess) onOrderPlacedSuccess(newId);
           onShowToast(`Payment verified! Order #${newId} placed successfully`, '✓');
         } catch (createErr) {
-          const fallbackId = 'BGC-' + Math.floor(10000 + Math.random() * 90000);
+          const dateCode = new Date().toISOString().slice(2, 10).replace(/-/g, '');
+          const fallbackId = `BGC-ORD-${dateCode}-` + Math.floor(10000 + Math.random() * 90000);
           setPlacedOrderId(fallbackId);
           clearCart();
           removeCoupon();

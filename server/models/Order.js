@@ -3,6 +3,8 @@ const { getDBState } = require('../config/db');
 
 const orderItemSchema = new mongoose.Schema({
   id: { type: String, required: true },
+  itemNumber: { type: String, default: '' },
+  sku: { type: String, default: '' },
   name: { type: String, required: true },
   color: { type: String, default: 'Default' },
   quantity: { type: Number, required: true, min: 1 },
