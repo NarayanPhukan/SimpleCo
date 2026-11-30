@@ -23,18 +23,6 @@ import {
 } from './Icons';
 import { BOUTIQUE_CATEGORIES } from '../constants/categories';
 
-// Studio Curated Presets
-const STUDIO_PHOTO_PRESETS = [
-  { id: 'scrunchie', title: 'Blueberry Bliss Scrunchie', url: '/assets/images/scrunchie.jpg' },
-  { id: 'tulip', title: 'Everlasting Tulip Bouquet', url: '/assets/images/tulip-bouquet.jpg' },
-  { id: 'hat', title: 'Daisy Garden Bucket Hat', url: '/assets/images/bucket-hat.jpg' },
-  { id: 'cardigan', title: 'Pastel Cloud Cardigan', url: '/assets/images/crochet-cardigan.jpg' },
-  { id: 'bag', title: 'Vintage Blossom Tote', url: '/assets/images/granny-bag.jpg' },
-  { id: 'bunny', title: 'Lavender Lop Bunny', url: '/assets/images/lavender-bunny.jpg' },
-  { id: 'keychain', title: 'Mini Sweet Berry Charm', url: '/assets/images/strawberry-keychain.jpg' },
-  { id: 'coasters', title: 'Pastel Blossom Coaster Set', url: '/assets/images/crochet-coasters.jpg' }
-];
-
 export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdated, onSettingsUpdated }) => {
   const cartCtx = useCart();
   const formatPrice = cartCtx?.formatPrice || ((val) => '₹' + Math.round(Number(val) || 0).toLocaleString('en-IN'));
@@ -70,7 +58,6 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
   const [isEditingProduct, setIsEditingProduct] = useState(false);
   const [savingProduct, setSavingProduct] = useState(false);
   const [modalTab, setModalTab] = useState('essentials'); // 'essentials' or 'details'
-  const [imageInputMode, setImageInputMode] = useState('gallery'); // 'gallery', 'upload', 'url'
   const [productForm, setProductForm] = useState({
     _id: '',
     id: '',
@@ -513,6 +500,11 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
       onShowToast('Please provide a valid retail price', '!');
       return;
     }
+    if (!productForm.image || !productForm.image.trim()) {
+      setModalTab('essentials');
+      onShowToast('Please upload a product photo from your device or paste an image URL', '!');
+      return;
+    }
 
     try {
       setSavingProduct(true);
@@ -527,7 +519,7 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
         categoryName: productForm.categoryName || 'Bags & Purses',
         subcategory: productForm.subcategory || '',
         subcategoryName: productForm.subcategoryName || '',
-        image: productForm.image || '/assets/images/tulip-bouquet.jpg',
+        image: productForm.image.trim(),
         badge: productForm.badge || 'Handcrafted',
         inStock: productForm.inStock !== false,
         leadTime: productForm.leadTime || 'Handmade to order (3-4 days)',
@@ -2011,11 +2003,18 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                           {filteredProducts.map(p => (
                             <tr key={p._id || p.id} style={{ borderBottom: `1px solid ${C.border}` }}>
                               <td style={{ padding: '0.85rem 1rem' }}>
-                                <img
-                                  src={p.image || '/assets/images/tulip-bouquet.jpg'}
-                                  alt={p.name}
-                                  style={{ width: '48px', height: '48px', objectFit: 'cover', borderRadius: '8px', border: `1px solid ${C.border}` }}
-                                />
+                                {p.image ? (
+                                  <img
+                                    src={p.image}
+                                    alt={p.name}
+                                    style={{ width: '48px', height: '48px', objectFit: 'cover', borderRadius: '8px', border: `1px solid ${C.border}` }}
+                                    onError={(e) => { e.currentTarget.style.opacity = '0.5'; }}
+                                  />
+                                ) : (
+                                  <div style={{ width: '48px', height: '48px', borderRadius: '8px', background: C.bg, border: `1px solid ${C.border}`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.2rem' }}>
+                                    🧶
+                                  </div>
+                                )}
                               </td>
                               <td style={{ padding: '0.85rem 1rem' }}>
                                 <strong style={{ color: C.textPrimary, display: 'block', fontSize: '0.9rem' }}>{p.name}</strong>
@@ -2116,12 +2115,19 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                             flexDirection: 'column'
                           }}
                         >
-                          <div style={{ height: '180px', position: 'relative' }}>
-                            <img
-                              src={p.image || '/assets/images/tulip-bouquet.jpg'}
-                              alt={p.name}
-                              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                            />
+                          <div style={{ height: '180px', position: 'relative', background: C.bg }}>
+                            {p.image ? (
+                              <img
+                                src={p.image}
+                                alt={p.name}
+                                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                                onError={(e) => { e.currentTarget.style.opacity = '0.5'; }}
+                              />
+                            ) : (
+                              <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '2.5rem' }}>
+                                🧶
+                              </div>
+                            )}
                             <span
                               style={{
                                 position: 'absolute',
@@ -2307,16 +2313,73 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                                 </div>
                               </div>
 
-                              {/* Photo Uploader with Live Preview */}
+                              {/* Photo Uploader with Live Preview - No Dummy Photos */}
                               <div>
-                                <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: '0.35rem' }}>Product Photo</label>
+                                <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: '0.35rem' }}>
+                                  Product Photo *
+                                </label>
                                 <div style={{ display: 'flex', gap: '1rem', alignItems: 'center' }}>
-                                  <img
-                                    src={productForm.image || '/assets/images/tulip-bouquet.jpg'}
-                                    alt="Preview"
-                                    style={{ width: '64px', height: '64px', borderRadius: '8px', objectFit: 'cover', border: `1px solid ${C.border}` }}
-                                  />
-                                  <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                                  {productForm.image ? (
+                                    <div style={{ position: 'relative', width: '70px', height: '70px', flexShrink: 0 }}>
+                                      <img
+                                        src={productForm.image}
+                                        alt="Product Preview"
+                                        style={{ width: '100%', height: '100%', borderRadius: '8px', objectFit: 'cover', border: `1px solid ${C.border}` }}
+                                      />
+                                      <button
+                                        type="button"
+                                        onClick={() => setProductForm({ ...productForm, image: '' })}
+                                        style={{
+                                          position: 'absolute',
+                                          top: -6,
+                                          right: -6,
+                                          width: '20px',
+                                          height: '20px',
+                                          borderRadius: '50%',
+                                          background: '#EF4444',
+                                          color: '#FFFFFF',
+                                          border: '2px solid #FFFFFF',
+                                          fontSize: '11px',
+                                          fontWeight: 'bold',
+                                          cursor: 'pointer',
+                                          display: 'flex',
+                                          alignItems: 'center',
+                                          justifyContent: 'center',
+                                          boxShadow: '0 2px 4px rgba(0,0,0,0.2)'
+                                        }}
+                                        title="Remove photo"
+                                      >
+                                        ✕
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <div
+                                      onClick={() => fileInputRef.current?.click()}
+                                      style={{
+                                        width: '70px',
+                                        height: '70px',
+                                        borderRadius: '8px',
+                                        border: `1.5px dashed ${C.border}`,
+                                        background: C.bg,
+                                        display: 'flex',
+                                        flexDirection: 'column',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        cursor: 'pointer',
+                                        color: C.textSecondary,
+                                        fontSize: '0.7rem',
+                                        flexShrink: 0,
+                                        gap: '2px',
+                                        transition: 'border-color 0.2s ease'
+                                      }}
+                                      title="Click to select photo from device"
+                                    >
+                                      <span style={{ fontSize: '1.25rem', lineHeight: 1 }}>📷</span>
+                                      <span style={{ fontWeight: 600, fontSize: '0.66rem' }}>Add Photo</span>
+                                    </div>
+                                  )}
+
+                                  <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
                                     <input
                                       type="file"
                                       ref={fileInputRef}
@@ -2324,46 +2387,57 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                                       style={{ display: 'none' }}
                                       accept="image/*"
                                     />
-                                    <div style={{ display: 'flex', gap: '0.5rem' }}>
+                                    <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
                                       <button
                                         type="button"
                                         onClick={() => fileInputRef.current?.click()}
-                                        style={{ padding: '0.4rem 0.75rem', borderRadius: '6px', border: `1px solid ${C.border}`, background: C.bg, fontSize: '0.78rem', cursor: 'pointer', fontWeight: 600 }}
+                                        style={{
+                                          padding: '0.45rem 0.85rem',
+                                          borderRadius: '6px',
+                                          border: `1px solid ${C.navy}`,
+                                          background: C.navy,
+                                          color: '#FFFFFF',
+                                          fontSize: '0.8rem',
+                                          cursor: 'pointer',
+                                          fontWeight: 600,
+                                          display: 'flex',
+                                          alignItems: 'center',
+                                          gap: '0.35rem'
+                                        }}
                                       >
-                                        Upload Device Photo
+                                        <span>📁</span> Upload Device Photo
                                       </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => setImageInputMode(imageInputMode === 'gallery' ? 'none' : 'gallery')}
-                                        style={{ padding: '0.4rem 0.75rem', borderRadius: '6px', border: `1px solid ${C.border}`, background: C.bg, fontSize: '0.78rem', cursor: 'pointer', fontWeight: 600 }}
-                                      >
-                                        Choose Preset Photo
-                                      </button>
+                                      {productForm.image && (
+                                        <button
+                                          type="button"
+                                          onClick={() => setProductForm({ ...productForm, image: '' })}
+                                          style={{
+                                            padding: '0.45rem 0.75rem',
+                                            borderRadius: '6px',
+                                            border: `1px solid ${C.border}`,
+                                            background: 'transparent',
+                                            color: C.danger,
+                                            fontSize: '0.78rem',
+                                            cursor: 'pointer',
+                                            fontWeight: 600
+                                          }}
+                                        >
+                                          Remove Photo
+                                        </button>
+                                      )}
                                     </div>
                                     <input
                                       type="text"
-                                      placeholder="Or paste public image URL..."
+                                      placeholder="Or paste direct image URL (https://...)"
                                       value={productForm.image}
                                       onChange={e => setProductForm({ ...productForm, image: e.target.value })}
-                                      style={{ padding: '0.35rem 0.65rem', borderRadius: '6px', border: `1px solid ${C.border}`, fontSize: '0.78rem' }}
+                                      style={{ padding: '0.45rem 0.7rem', borderRadius: '6px', border: `1px solid ${C.border}`, fontSize: '0.8rem' }}
                                     />
+                                    <span style={{ fontSize: '0.7rem', color: C.textSecondary }}>
+                                      Upload your actual handmade crochet photograph (PNG, JPG, or WebP).
+                                    </span>
                                   </div>
                                 </div>
-
-                                {imageInputMode === 'gallery' && (
-                                  <div style={{ display: 'flex', gap: '0.5rem', overflowX: 'auto', marginTop: '0.75rem', paddingBottom: '0.35rem' }}>
-                                    {STUDIO_PHOTO_PRESETS.map(preset => (
-                                      <img
-                                        key={preset.id}
-                                        src={preset.url}
-                                        alt={preset.title}
-                                        onClick={() => setProductForm({ ...productForm, image: preset.url })}
-                                        style={{ width: '45px', height: '45px', borderRadius: '6px', objectFit: 'cover', cursor: 'pointer', border: productForm.image === preset.url ? `2px solid ${C.navy}` : `1px solid ${C.border}` }}
-                                        title={preset.title}
-                                      />
-                                    ))}
-                                  </div>
-                                )}
                               </div>
 
                               <div>
@@ -2705,7 +2779,7 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                             <div style={{ display: 'flex', gap: '0.75rem', overflowX: 'auto', marginBottom: '1rem' }}>
                               {(order.items || []).map((item, idx) => (
                                 <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', background: C.surface, border: `1px solid ${C.border}`, padding: '0.45rem 0.75rem', borderRadius: '8px', fontSize: '0.8rem', flexShrink: 0 }}>
-                                  <img src={item.image} alt={item.name} style={{ width: '36px', height: '36px', borderRadius: '6px', objectFit: 'cover' }} onError={(e) => { e.target.src = '/assets/images/tulip-bouquet.jpg'; }} />
+                                  <img src={item.image} alt={item.name} style={{ width: '36px', height: '36px', borderRadius: '6px', objectFit: 'cover' }} onError={(e) => { e.currentTarget.style.opacity = '0.4'; }} />
                                   <div>
                                     <div style={{ fontWeight: 600, color: C.textPrimary }}>{item.name}</div>
                                     <div style={{ color: C.textSecondary, fontSize: '0.72rem' }}>

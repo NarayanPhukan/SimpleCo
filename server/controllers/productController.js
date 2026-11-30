@@ -148,7 +148,7 @@ exports.createProduct = async (req, res) => {
       : (image ? [image] : []);
     const validImages = imagesList.filter(img => img && typeof img === 'string' && img.trim().length > 0);
     const nonMockImage = validImages.find(img => !img.includes('/assets/images/'));
-    const primaryImage = nonMockImage || validImages[0] || image || '/assets/images/tulip-bouquet.jpg';
+    const primaryImage = nonMockImage || validImages[0] || image || '';
 
     const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)+/g, '') + '-' + Math.floor(100 + Math.random() * 900);
 

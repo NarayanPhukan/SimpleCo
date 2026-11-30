@@ -29,7 +29,7 @@ const productSchema = new mongoose.Schema({
   subcategoryName: { type: String, default: '' },
   price: { type: Number, required: true },
   originalPrice: { type: Number },
-  image: { type: String, default: '/assets/images/tulip-bouquet.jpg' },
+  image: { type: String, default: '' },
   images: [{ type: String }],
   badge: { type: String, default: 'Handcrafted' },
   rating: { type: Number, default: 5.0 },
