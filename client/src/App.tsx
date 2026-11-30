@@ -186,8 +186,42 @@ function App() {
   const [sort, setSort] = useState("Featured");
   const [filterOpen, setFilterOpen] = useState(false);
   const [underBudget, setUnderBudget] = useState(false);
-  const [wishlist, setWishlist] = useState<(number | string)[]>([]);
-  const [cart, setCart] = useState<CartItem[]>([]);
+  // Persistent wishlist loaded from localStorage
+  const [wishlist, setWishlist] = useState<(number | string)[]>(() => {
+    try {
+      const saved = localStorage.getItem("bgc_wishlist_inr_v1");
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch (e) {
+      console.warn("Failed to read wishlist from localStorage:", e);
+    }
+    return [];
+  });
+
+  // Persistent shopping bag/cart loaded from localStorage
+  const [cart, setCart] = useState<CartItem[]>(() => {
+    try {
+      const saved = localStorage.getItem("bgc_cart_inr_v1");
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          return parsed.filter(
+            (item: any) =>
+              item &&
+              item.product &&
+              item.product.id != null &&
+              typeof item.quantity === "number" &&
+              item.quantity > 0
+          );
+        }
+      }
+    } catch (e) {
+      console.warn("Failed to read cart from localStorage:", e);
+    }
+    return [];
+  });
   const itemCount = cart.reduce((sum, item) => sum + item.quantity, 0);
   const total = cart.reduce((sum, item) => sum + item.product.price * item.quantity, 0);
   const [quantity, setQuantity] = useState(1);
@@ -344,6 +378,92 @@ function App() {
       count: products.filter((p) => p.category === catName).length,
     };
   });
+
+  // Persist shopping bag/cart to localStorage whenever it changes
+  useEffect(() => {
+    try {
+      localStorage.setItem("bgc_cart_inr_v1", JSON.stringify(cart));
+    } catch (e) {
+      console.warn("Failed to persist cart to localStorage:", e);
+    }
+  }, [cart]);
+
+  // Persist wishlist to localStorage whenever it changes
+  useEffect(() => {
+    try {
+      localStorage.setItem("bgc_wishlist_inr_v1", JSON.stringify(wishlist));
+    } catch (e) {
+      console.warn("Failed to persist wishlist to localStorage:", e);
+    }
+  }, [wishlist]);
+
+  // Synchronize cart and wishlist across browser tabs and windows
+  useEffect(() => {
+    const handleStorageChange = (e: StorageEvent) => {
+      if (e.key === "bgc_cart_inr_v1" && e.newValue) {
+        try {
+          const parsed = JSON.parse(e.newValue);
+          if (Array.isArray(parsed)) {
+            setCart(
+              parsed.filter(
+                (item: any) =>
+                  item &&
+                  item.product &&
+                  item.product.id != null &&
+                  typeof item.quantity === "number" &&
+                  item.quantity > 0
+              )
+            );
+          }
+        } catch (_) {}
+      }
+      if (e.key === "bgc_wishlist_inr_v1" && e.newValue) {
+        try {
+          const parsed = JSON.parse(e.newValue);
+          if (Array.isArray(parsed)) {
+            setWishlist(parsed);
+          }
+        } catch (_) {}
+      }
+    };
+
+    window.addEventListener("storage", handleStorageChange);
+    return () => window.removeEventListener("storage", handleStorageChange);
+  }, []);
+
+  // Keep cart items refreshed with live product details (prices, stock, images)
+  useEffect(() => {
+    if (products.length > 0) {
+      setCart((prevCart) => {
+        if (!prevCart.length) return prevCart;
+        let changed = false;
+        const updated = prevCart.map((item) => {
+          const liveProduct = products.find((p) => String(p.id) === String(item.product.id));
+          if (
+            liveProduct &&
+            (liveProduct.price !== item.product.price ||
+              liveProduct.name !== item.product.name ||
+              liveProduct.image !== item.product.image ||
+              liveProduct.inStock !== item.product.inStock)
+          ) {
+            changed = true;
+            return {
+              ...item,
+              product: {
+                ...item.product,
+                price: liveProduct.price,
+                name: liveProduct.name,
+                image: liveProduct.image,
+                inStock: liveProduct.inStock,
+              },
+            };
+          }
+          return item;
+        });
+        return changed ? updated : prevCart;
+      });
+    }
+  }, [products]);
 
   // Keep activeProduct in sync whenever products are updated or synced
   useEffect(() => {
