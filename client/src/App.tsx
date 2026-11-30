@@ -267,9 +267,11 @@ function App() {
     carrier: string;
     estimatedDelivery: string;
     total: number;
+    paymentMethod?: string;
     shippingAddress: any;
     items: any[];
   } | null>(null);
+  const [checkoutPaymentMethod, setCheckoutPaymentMethod] = useState<"online" | "cod">("online");
   const [userOrders, setUserOrders] = useState<any[]>([]);
   const [loadingOrders, setLoadingOrders] = useState(false);
 
@@ -832,11 +834,73 @@ function App() {
     setPlacingOrder(true);
     setOrderError("");
 
+    const isCOD = checkoutPaymentMethod === "cod";
+    const codHandlingFee = isCOD ? 20 : 0;
     const effectiveShipping = total >= 2500 ? 0 : (shippingInfo?.shippingCost ?? (total ? 99 : 0));
-    const grandTotal = total + effectiveShipping;
+    const grandTotal = total + effectiveShipping + codHandlingFee;
 
     const recipientFullName =
       [checkoutFirstName, checkoutLastName].filter(Boolean).join(" ") || user.name || "Customer";
+
+    if (isCOD) {
+      try {
+        const orderPayload = {
+          userEmail: (checkoutEmail || user.email).trim().toLowerCase(),
+          shippingAddress: {
+            recipientName: recipientFullName,
+            phone: checkoutPhone || user.phone || "+91 98200 00000",
+            street: checkoutStreet || "Delivery Address",
+            city: checkoutCity || "North Lakhimpur",
+            state: checkoutState || "Assam",
+            zip: checkoutPin || "787001",
+            country: "India",
+          },
+          paymentMethod: "Cash on Delivery",
+          paymentStatus: "Pending (Cash on Delivery)",
+          isCOD: true,
+          items: cart.map((item) => ({
+            id: String(item.product.id),
+            name: item.product.name,
+            color: item.color,
+            quantity: item.quantity,
+            price: item.product.price,
+            image: item.product.image,
+          })),
+          totals: {
+            subtotal: total,
+            shipping: effectiveShipping,
+            handling: codHandlingFee,
+            discount: 0,
+            total: grandTotal,
+          },
+        };
+
+        const res = await api.createOrder(orderPayload);
+        const created = res.order || res.data || orderPayload;
+        setPlacedOrder({
+          orderId: created.orderId || "BGC-" + Math.floor(10000 + Math.random() * 90000),
+          trackingNumber: created.trackingNumber || `TRK-BGC-${Date.now()}-IN`,
+          carrier: created.carrier || shippingInfo?.partnerName || "Regional Assam Express",
+          estimatedDelivery: created.estimatedDelivery || "4-5 Business Days",
+          total: grandTotal,
+          paymentMethod: "Cash on Delivery",
+          shippingAddress: orderPayload.shippingAddress,
+          items: orderPayload.items,
+        });
+        setCart([]);
+        setCheckoutDone(true);
+        setToast("Cash on Delivery order confirmed with love!");
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      } catch (createErr: any) {
+        setOrderError(
+          "Could not place COD order: " +
+            (createErr.message || "Please check your details and try again.")
+        );
+      } finally {
+        setPlacingOrder(false);
+      }
+      return;
+    }
 
     try {
       await openRazorpayStandardCheckout({
@@ -859,7 +923,7 @@ function App() {
                 zip: checkoutPin || "787001",
                 country: "India",
               },
-              paymentMethod: "Razorpay Online",
+              paymentMethod: "Online Payment",
               paymentStatus: "Paid",
               razorpayPaymentId:
                 verifiedPayment?.payment_id ||
@@ -878,6 +942,7 @@ function App() {
               totals: {
                 subtotal: total,
                 shipping: effectiveShipping,
+                handling: 0,
                 discount: 0,
                 total: grandTotal,
               },
@@ -891,6 +956,7 @@ function App() {
               carrier: created.carrier || shippingInfo?.partnerName || "Regional Assam Express",
               estimatedDelivery: created.estimatedDelivery || "4-5 Business Days",
               total: grandTotal,
+              paymentMethod: "Online Payment",
               shippingAddress: orderPayload.shippingAddress,
               items: orderPayload.items,
             });
@@ -916,7 +982,7 @@ function App() {
         },
       });
     } catch (err: any) {
-      setOrderError(err.message || "Failed to launch Razorpay checkout.");
+      setOrderError(err.message || "Failed to initialize online payment.");
       setPlacingOrder(false);
     }
   };
@@ -1977,8 +2043,10 @@ function App() {
               <strong>{placedOrder.estimatedDelivery}</strong>
             </div>
             <div>
-              <span>Total Paid</span>
-              <strong>{money(placedOrder.total)} (Razorpay Online)</strong>
+              <span>{placedOrder.paymentMethod === "Cash on Delivery" ? "Total Due on Delivery" : "Total Paid"}</span>
+              <strong>
+                {money(placedOrder.total)} ({placedOrder.paymentMethod || "Online Payment"})
+              </strong>
             </div>
           </div>
           <div style={{ marginTop: 24, display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap" }}>
@@ -2002,7 +2070,7 @@ function App() {
           <div className="page-intro">
             <span className="eyebrow">ALMOST YOURS</span>
             <h1>The finishing touches.</h1>
-            <p>Secure checkout powered by Razorpay. Handcrafted with love in Assam.</p>
+            <p>Secure checkout. Handcrafted with love in Assam.</p>
           </div>
           <div className="checkout-layout">
             <form
@@ -2107,14 +2175,19 @@ function App() {
                 />
               </label>
               <h3>03 · Payment</h3>
+
+              {/* Option 1: Online Payment */}
               <div
-                className="payment-method-box"
+                className={`payment-option-card ${checkoutPaymentMethod === "online" ? "selected" : ""}`}
+                onClick={() => setCheckoutPaymentMethod("online")}
                 style={{
-                  padding: "14px 16px",
-                  background: "#fcfbf8",
-                  border: "1px solid #e4ddd3",
+                  padding: "16px 18px",
+                  background: checkoutPaymentMethod === "online" ? "#fbf9f5" : "#ffffff",
+                  border: checkoutPaymentMethod === "online" ? "1.5px solid #202020" : "1px solid #e4ddd3",
                   borderRadius: "6px",
-                  marginBottom: "16px",
+                  marginBottom: "12px",
+                  cursor: "pointer",
+                  transition: "all 0.15s ease",
                 }}
               >
                 <div
@@ -2128,17 +2201,18 @@ function App() {
                   <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
                     <input
                       type="radio"
-                      id="payment-razorpay"
-                      name="paymentMethod"
-                      checked
-                      readOnly
-                      style={{ accentColor: "#202020", width: "16px", height: "16px" }}
+                      id="payment-online"
+                      name="paymentOption"
+                      value="online"
+                      checked={checkoutPaymentMethod === "online"}
+                      onChange={() => setCheckoutPaymentMethod("online")}
+                      style={{ accentColor: "#202020", width: "17px", height: "17px", cursor: "pointer" }}
                     />
                     <label
-                      htmlFor="payment-razorpay"
-                      style={{ fontWeight: 600, color: "#202020", cursor: "pointer", fontSize: "13px" }}
+                      htmlFor="payment-online"
+                      style={{ fontWeight: 600, color: "#202020", cursor: "pointer", fontSize: "13.5px" }}
                     >
-                      Razorpay Online Payment
+                      1. Online Payment
                     </label>
                   </div>
                   <span
@@ -2151,18 +2225,82 @@ function App() {
                       fontWeight: 500,
                     }}
                   >
-                    Active & Verified
+                    Direct & Verified
                   </span>
                 </div>
                 <p
                   style={{
                     fontSize: "12px",
                     color: "#66615b",
-                    margin: "4px 0 0 26px",
+                    margin: "4px 0 0 27px",
                     lineHeight: "1.5",
                   }}
                 >
                   Pay securely using UPI (Google Pay, PhonePe, Paytm), Debit/Credit Cards, or NetBanking.
+                </p>
+              </div>
+
+              {/* Option 2: Cash on Delivery */}
+              <div
+                className={`payment-option-card ${checkoutPaymentMethod === "cod" ? "selected" : ""}`}
+                onClick={() => setCheckoutPaymentMethod("cod")}
+                style={{
+                  padding: "16px 18px",
+                  background: checkoutPaymentMethod === "cod" ? "#fbf9f5" : "#ffffff",
+                  border: checkoutPaymentMethod === "cod" ? "1.5px solid #202020" : "1px solid #e4ddd3",
+                  borderRadius: "6px",
+                  marginBottom: "16px",
+                  cursor: "pointer",
+                  transition: "all 0.15s ease",
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    marginBottom: "6px",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                    <input
+                      type="radio"
+                      id="payment-cod"
+                      name="paymentOption"
+                      value="cod"
+                      checked={checkoutPaymentMethod === "cod"}
+                      onChange={() => setCheckoutPaymentMethod("cod")}
+                      style={{ accentColor: "#202020", width: "17px", height: "17px", cursor: "pointer" }}
+                    />
+                    <label
+                      htmlFor="payment-cod"
+                      style={{ fontWeight: 600, color: "#202020", cursor: "pointer", fontSize: "13.5px" }}
+                    >
+                      2. Cash on Delivery
+                    </label>
+                  </div>
+                  <span
+                    style={{
+                      fontSize: "11px",
+                      background: "#fbf3e6",
+                      color: "#8a5814",
+                      padding: "2px 8px",
+                      borderRadius: "12px",
+                      fontWeight: 500,
+                    }}
+                  >
+                    +₹20 Handling Charge
+                  </span>
+                </div>
+                <p
+                  style={{
+                    fontSize: "12px",
+                    color: "#66615b",
+                    margin: "4px 0 0 27px",
+                    lineHeight: "1.5",
+                  }}
+                >
+                  Pay with cash or UPI at your doorstep upon parcel delivery. An additional ₹20 handling fee is added for courier handling.
                 </p>
               </div>
 
@@ -2174,7 +2312,8 @@ function App() {
 
               {(() => {
                 const effectiveShipping = total >= 2500 ? 0 : (shippingInfo?.shippingCost ?? (total ? 99 : 0));
-                const grandTotal = total + effectiveShipping;
+                const codHandling = checkoutPaymentMethod === "cod" ? 20 : 0;
+                const grandTotal = total + effectiveShipping + codHandling;
                 return (
                   <button
                     className="button button-dark"
@@ -2183,8 +2322,12 @@ function App() {
                     style={{ width: "100%", justifyContent: "center" }}
                   >
                     {placingOrder
-                      ? "Opening Razorpay checkout…"
-                      : `Proceed to Pay ${money(grandTotal)}`}
+                      ? checkoutPaymentMethod === "cod"
+                        ? "Placing your COD order…"
+                        : "Connecting to secure payment…"
+                      : checkoutPaymentMethod === "cod"
+                        ? `Place Order (Cash on Delivery) — ${money(grandTotal)}`
+                        : `Proceed to Pay Online — ${money(grandTotal)}`}
                     <Icon name="arrow" size={17} />
                   </button>
                 );
@@ -2212,7 +2355,8 @@ function App() {
               ))}
               {(() => {
                 const effectiveShipping = total >= 2500 ? 0 : (shippingInfo?.shippingCost ?? (total ? 99 : 0));
-                const grandTotal = total + effectiveShipping;
+                const codHandling = checkoutPaymentMethod === "cod" ? 20 : 0;
+                const grandTotal = total + effectiveShipping + codHandling;
                 return (
                   <>
                     <div className="summary-line">
@@ -2232,14 +2376,40 @@ function App() {
                             : money(effectiveShipping)}
                       </span>
                     </div>
+                    {checkoutPaymentMethod === "cod" && (
+                      <div className="summary-line">
+                        <span>COD Handling charge</span>
+                        <span>₹20</span>
+                      </div>
+                    )}
                     <div className="summary-line total">
                       <span>Total amount</span>
                       <span>{money(grandTotal)}</span>
                     </div>
+                    {checkoutPaymentMethod === "cod" && (
+                      <div
+                        style={{
+                          fontSize: "11.5px",
+                          color: "#8a5814",
+                          background: "#fdf8f0",
+                          border: "1px solid #faeccb",
+                          padding: "8px 12px",
+                          borderRadius: "4px",
+                          marginTop: "8px",
+                          lineHeight: "1.4",
+                        }}
+                      >
+                        Includes ₹20 handling charge for Cash on Delivery courier processing.
+                      </div>
+                    )}
                     {shippingInfo && total < 2500 && (
                       <div className="shipping-calculation-callout">
                         <Icon name="truck" size={16} />
-                        <span>{shippingInfo.exampleCalculation}</span>
+                        <span>
+                          {checkoutPaymentMethod === "cod"
+                            ? `₹${total} (Product price) + ₹${effectiveShipping} (Shipping) + ₹20 (COD handling) = ₹${grandTotal} (Total amount)`
+                            : shippingInfo.exampleCalculation}
+                        </span>
                       </div>
                     )}
                     {total >= 2500 && (

@@ -46,6 +46,7 @@ const orderSchema = new mongoose.Schema({
   subtotal: { type: Number, required: true },
   discount: { type: Number, default: 0 },
   shippingCost: { type: Number, default: 0 },
+  handlingFee: { type: Number, default: 0 },
   tax: { type: Number, default: 0 },
   total: { type: Number, required: true },
   items: [orderItemSchema],

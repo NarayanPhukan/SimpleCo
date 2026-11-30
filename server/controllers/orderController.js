@@ -19,13 +19,11 @@ exports.createOrder = async (req, res) => {
       totals
     } = req.body;
 
-    // Enforce Online Razorpay Payments: Reject any COD attempts for regular storefront checkout (allow manual admin orders)
-    if (!req.body.isManualOrder && paymentMethod && paymentMethod.toLowerCase().includes('cod')) {
-      return res.status(400).json({
-        success: false,
-        message: 'Cash on Delivery (COD) is temporarily disabled. Please pay securely online via Razorpay.'
-      });
-    }
+    const isCOD = Boolean(
+      (paymentMethod && (paymentMethod.toLowerCase().includes('cod') || paymentMethod.toLowerCase().includes('cash on delivery'))) ||
+      req.body.isCOD
+    );
+    const codHandlingFee = isCOD ? 20 : 0;
 
     const newOrderId = 'BGC-' + Math.floor(10000 + Math.random() * 90000);
     const trackingNumber = 'TRK-' + newOrderId + '-IN';
@@ -123,7 +121,7 @@ exports.createOrder = async (req, res) => {
       console.warn('Auto shipping calculation fallback in orderController:', shipErr.message);
     }
 
-    const calculatedGrandTotal = Math.max(0, subtotalVal - discountVal + shippingVal + Number(totals?.tax || 0));
+    const calculatedGrandTotal = Math.max(0, subtotalVal - discountVal + shippingVal + codHandlingFee + Number(totals?.tax || 0));
     const finalTotal = totals?.total ? Number(totals.total) : calculatedGrandTotal;
 
     const order = await Order.create({
@@ -137,13 +135,14 @@ exports.createOrder = async (req, res) => {
       trackingNumber,
       estimatedDelivery: estDate,
       shippingAddress: normalizedAddress,
-      paymentMethod: paymentMethod || 'Razorpay Online',
-      paymentStatus: paymentStatus || 'paid',
+      paymentMethod: paymentMethod || (isCOD ? 'Cash on Delivery' : 'Online Payment'),
+      paymentStatus: paymentStatus || (isCOD ? 'Pending (Cash on Delivery)' : 'Paid'),
       razorpayPaymentId: razorpayPaymentId || '',
       razorpayOrderId: razorpayOrderId || '',
       subtotal: subtotalVal,
       discount: discountVal,
       shippingCost: shippingVal,
+      handlingFee: codHandlingFee,
       tax: totals?.tax || 0,
       total: finalTotal,
       items: normalizedItems,
