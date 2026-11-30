@@ -5,7 +5,23 @@ const isLocalhost = typeof window !== 'undefined' &&
   (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
 
 // When deployed on Vercel or preview, connect directly to Render cloud backend
-export const API_BASE = isLocalhost ? '/api' : (import.meta.env.VITE_API_URL || CLOUD_API_BASE);
+export const API_BASE = isLocalhost ? '/api' : ((typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_URL) || CLOUD_API_BASE);
+
+export async function requestWithFallback(path, options = {}) {
+  const primaryUrl = `${API_BASE}${path}`;
+  try {
+    const res = await fetch(primaryUrl, options);
+    if (!res.ok && [502, 503, 504].includes(res.status) && API_BASE !== CLOUD_API_BASE) {
+      return await fetch(`${CLOUD_API_BASE}${path}`, options);
+    }
+    return res;
+  } catch (err) {
+    if (API_BASE !== CLOUD_API_BASE) {
+      return await fetch(`${CLOUD_API_BASE}${path}`, options);
+    }
+    throw err;
+  }
+}
 
 export const api = {
   // Products
@@ -16,19 +32,20 @@ export const api = {
     if (params.search) query.append('search', params.search);
     if (params.sort) query.append('sort', params.sort);
     
-    const res = await fetch(`${API_BASE}/products?${query.toString()}`);
+    const queryStr = query.toString() ? `?${query.toString()}` : '';
+    const res = await requestWithFallback(`/products${queryStr}`);
     if (!res.ok) throw new Error('Failed to fetch products');
     return res.json();
   },
 
   async getProductById(id) {
-    const res = await fetch(`${API_BASE}/products/${id}`);
+    const res = await requestWithFallback(`/products/${encodeURIComponent(id)}`);
     if (!res.ok) throw new Error('Failed to fetch product details');
     return res.json();
   },
 
   async createProduct(productData) {
-    const res = await fetch(`${API_BASE}/products`, {
+    const res = await requestWithFallback('/products', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(productData)
@@ -41,7 +58,7 @@ export const api = {
   },
 
   async updateProduct(id, productData) {
-    const res = await fetch(`${API_BASE}/products/${encodeURIComponent(id)}`, {
+    const res = await requestWithFallback(`/products/${encodeURIComponent(id)}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(productData)
@@ -54,7 +71,7 @@ export const api = {
   },
 
   async deleteProduct(id) {
-    const res = await fetch(`${API_BASE}/products/${encodeURIComponent(id)}`, {
+    const res = await requestWithFallback(`/products/${encodeURIComponent(id)}`, {
       method: 'DELETE'
     });
     if (!res.ok) {
@@ -66,7 +83,7 @@ export const api = {
 
   // Auth & Addresses
   async login(email, password) {
-    const res = await fetch(`${API_BASE}/auth/login`, {
+    const res = await requestWithFallback('/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password })
@@ -79,7 +96,7 @@ export const api = {
   },
 
   async register(userData) {
-    const res = await fetch(`${API_BASE}/auth/register`, {
+    const res = await requestWithFallback('/auth/register', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(userData)
@@ -92,7 +109,7 @@ export const api = {
   },
 
   async forgotPassword(email, newPassword) {
-    const res = await fetch(`${API_BASE}/auth/forgot-password`, {
+    const res = await requestWithFallback('/auth/forgot-password', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, newPassword })
@@ -105,13 +122,13 @@ export const api = {
   },
 
   async getMe(email) {
-    const res = await fetch(`${API_BASE}/auth/me?email=${encodeURIComponent(email)}`);
+    const res = await requestWithFallback(`/auth/me?email=${encodeURIComponent(email)}`);
     if (!res.ok) throw new Error('Failed to fetch user profile');
     return res.json();
   },
 
   async addAddress(email, address) {
-    const res = await fetch(`${API_BASE}/auth/addresses`, {
+    const res = await requestWithFallback('/auth/addresses', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, address })
@@ -121,7 +138,7 @@ export const api = {
   },
 
   async updateAddress(email, addressId, address) {
-    const res = await fetch(`${API_BASE}/auth/addresses/${addressId}`, {
+    const res = await requestWithFallback(`/auth/addresses/${encodeURIComponent(addressId)}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, address })
@@ -131,7 +148,7 @@ export const api = {
   },
 
   async deleteAddress(email, addressId) {
-    const res = await fetch(`${API_BASE}/auth/addresses/${addressId}?email=${encodeURIComponent(email)}`, {
+    const res = await requestWithFallback(`/auth/addresses/${encodeURIComponent(addressId)}?email=${encodeURIComponent(email)}`, {
       method: 'DELETE'
     });
     if (!res.ok) throw new Error('Failed to delete address');
@@ -139,7 +156,7 @@ export const api = {
   },
 
   async setDefaultAddress(email, addressId) {
-    const res = await fetch(`${API_BASE}/auth/addresses/${addressId}/default`, {
+    const res = await requestWithFallback(`/auth/addresses/${encodeURIComponent(addressId)}/default`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email })
@@ -150,35 +167,35 @@ export const api = {
 
   // Orders & Live Tracking
   async createOrder(orderData) {
-    const res = await fetch(`${API_BASE}/orders`, {
+    const res = await requestWithFallback('/orders', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(orderData)
     });
     if (!res.ok) {
-      const err = await res.json();
+      const err = await res.json().catch(() => ({}));
       throw new Error(err.message || 'Failed to place order');
     }
     return res.json();
   },
 
   async getOrders(email) {
-    const url = email ? `${API_BASE}/orders?email=${encodeURIComponent(email)}` : `${API_BASE}/orders?all=true`;
-    const res = await fetch(url);
+    const url = email ? `/orders?email=${encodeURIComponent(email)}` : `/orders?all=true`;
+    const res = await requestWithFallback(url);
     if (!res.ok) throw new Error('Failed to fetch orders');
     return res.json();
   },
 
   async getAllOrders() {
-    const res = await fetch(`${API_BASE}/orders?all=true`);
+    const res = await requestWithFallback('/orders?all=true');
     if (!res.ok) throw new Error('Failed to fetch all orders');
     return res.json();
   },
 
   async getOrderById(orderId) {
-    const res = await fetch(`${API_BASE}/orders/${encodeURIComponent(orderId)}`);
+    const res = await requestWithFallback(`/orders/${encodeURIComponent(orderId)}`);
     if (!res.ok) {
-      const err = await res.json();
+      const err = await res.json().catch(() => ({}));
       throw new Error(err.message || 'Order not found');
     }
     return res.json();
@@ -406,7 +423,7 @@ export const api = {
 
   // Razorpay Standard Web Checkout API
   async createRazorpayOrder(payload) {
-    const res = await fetch(`${API_BASE}/create-order`, {
+    const res = await requestWithFallback('/create-order', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
@@ -419,7 +436,7 @@ export const api = {
   },
 
   async verifyRazorpayPayment(payload) {
-    const res = await fetch(`${API_BASE}/verify-payment`, {
+    const res = await requestWithFallback('/verify-payment', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
@@ -433,13 +450,13 @@ export const api = {
 
   async getRazorpayKey() {
     try {
-      const res = await fetch(`${API_BASE}/razorpay-key`);
+      const res = await requestWithFallback('/razorpay-key');
       if (res.ok) {
         const data = await res.json();
         return data.key_id;
       }
     } catch (e) {}
-    return import.meta.env.VITE_RAZORPAY_KEY_ID || '';
+    return (typeof import.meta !== 'undefined' && import.meta.env?.VITE_RAZORPAY_KEY_ID) || 'rzp_live_TmiLSHkOVIFPyZ';
   },
 
   // Notifications

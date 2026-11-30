@@ -212,8 +212,6 @@ export const CheckoutModal = ({
     }
   }, [isOpen, onClose]);
 
-  if (!isOpen) return null;
-
   const totals = getTotals();
   const chosenAddr = addresses.find(a => (a._id === selectedAddressId || a.id === selectedAddressId)) 
     || (addresses.length > 0 ? addresses[0] : addrForm);
@@ -246,6 +244,8 @@ export const CheckoutModal = ({
     loadShippingCharges();
     return () => { isCancelled = true; };
   }, [isOpen, activePincode, shippingMethod, totals.subtotal]);
+
+  if (!isOpen) return null;
 
   const dynamicShippingRate = shippingCalculation
     ? (shippingMethod === 'express' ? (shippingCalculation.options?.express?.rate || 119) : (shippingCalculation.options?.standard?.rate || 79))

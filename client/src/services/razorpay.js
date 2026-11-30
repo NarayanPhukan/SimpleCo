@@ -53,7 +53,7 @@ export const openRazorpayStandardCheckout = async ({
     });
 
     const orderId = orderRes.order_id || orderRes.id;
-    const razorpayKey = orderRes.key_id || (await api.getRazorpayKey()) || import.meta.env.VITE_RAZORPAY_KEY_ID;
+    const razorpayKey = orderRes.key_id || (await api.getRazorpayKey()) || (typeof import.meta !== 'undefined' && import.meta.env?.VITE_RAZORPAY_KEY_ID) || 'rzp_live_TmiLSHkOVIFPyZ';
 
     if (!orderId) {
       throw new Error('Could not retrieve Razorpay Order ID from server.');

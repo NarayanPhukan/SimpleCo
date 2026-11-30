@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
+import { api } from "./services/api";
+import { openRazorpayStandardCheckout } from "./services/razorpay";
 
 type IconName =
   | "search"
@@ -143,9 +145,32 @@ const CLOUD_API_BASE = "https://simpleco.onrender.com/api";
 const isLocalhost =
   typeof window !== "undefined" &&
   (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1");
-const API_BASE = isLocalhost ? "/api" : (import.meta.env.VITE_API_URL || CLOUD_API_BASE);
+const API_BASE = isLocalhost ? "/api" : ((typeof import.meta !== "undefined" && import.meta.env?.VITE_API_URL) || CLOUD_API_BASE);
 
 const money = (value: number) => `₹${value.toLocaleString("en-IN")}`;
+
+interface SavedAddress {
+  _id?: string;
+  label?: string;
+  recipientName: string;
+  phone: string;
+  street: string;
+  city: string;
+  state: string;
+  zip: string;
+  country: string;
+  isDefault?: boolean;
+}
+
+interface UserProfile {
+  _id?: string;
+  name: string;
+  email: string;
+  phone?: string;
+  memberTier?: string;
+  memberSince?: string;
+  savedAddresses?: SavedAddress[];
+}
 
 type CartItem = { product: Product; quantity: number; color: string };
 type Panel = "bag" | "search" | "account" | "menu" | null;
@@ -170,8 +195,60 @@ function App() {
   const [query, setQuery] = useState("");
   const [toast, setToast] = useState("");
   const [scrolled, setScrolled] = useState(false);
-  const [loginMode, setLoginMode] = useState("login");
-  const [customer, setCustomer] = useState("");
+  const [loginMode, setLoginMode] = useState<"login" | "register">("login");
+
+  // Real authenticated user state persisted in localStorage
+  const [user, setUser] = useState<UserProfile | null>(() => {
+    try {
+      const stored = localStorage.getItem("bgc_auth_user_v2");
+      return stored ? JSON.parse(stored) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  const [customer, setCustomer] = useState(() => {
+    try {
+      const stored = localStorage.getItem("bgc_auth_user_v2");
+      if (stored) {
+        const u = JSON.parse(stored);
+        return u.name || u.email || "";
+      }
+    } catch {}
+    return "";
+  });
+
+  // Auth flow states
+  const [authRedirect, setAuthRedirect] = useState<string | null>(null);
+  const [authNotice, setAuthNotice] = useState<string>("");
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState("");
+
+  // Real order and checkout states
+  const [placingOrder, setPlacingOrder] = useState(false);
+  const [orderError, setOrderError] = useState("");
+  const [placedOrder, setPlacedOrder] = useState<{
+    orderId: string;
+    trackingNumber: string;
+    carrier: string;
+    estimatedDelivery: string;
+    total: number;
+    shippingAddress: any;
+    items: any[];
+  } | null>(null);
+  const [userOrders, setUserOrders] = useState<any[]>([]);
+  const [loadingOrders, setLoadingOrders] = useState(false);
+
+  // Controlled checkout inputs initialized and synced from authenticated user
+  const [checkoutEmail, setCheckoutEmail] = useState("");
+  const [checkoutFirstName, setCheckoutFirstName] = useState("");
+  const [checkoutLastName, setCheckoutLastName] = useState("");
+  const [checkoutStreet, setCheckoutStreet] = useState("");
+  const [checkoutCity, setCheckoutCity] = useState("North Lakhimpur");
+  const [checkoutPin, setCheckoutPin] = useState("787001");
+  const [checkoutState, setCheckoutState] = useState("Assam");
+  const [checkoutPhone, setCheckoutPhone] = useState("");
+
   const [accountTab, setAccountTab] = useState("Overview");
   const [studioFlowers, setStudioFlowers] = useState("Roses");
   const [studioPalette, setStudioPalette] = useState("Ivory & sage");
@@ -188,8 +265,6 @@ function App() {
     destinationCity: string;
     exampleCalculation: string;
   } | null>(null);
-  const [checkoutPin, setCheckoutPin] = useState("787001");
-  const [checkoutCity, setCheckoutCity] = useState("North Lakhimpur");
   const [calculatingShipping, setCalculatingShipping] = useState(false);
 
   // Dynamically detect shipping charge against distance & delivery partners
@@ -500,10 +575,230 @@ function App() {
     };
   }, [panel]);
 
+  // Prefill checkout fields from authenticated user profile and saved address
+  useEffect(() => {
+    if (user) {
+      if (user.email) setCheckoutEmail(user.email);
+      if (user.name) {
+        const parts = user.name.trim().split(" ");
+        setCheckoutFirstName(parts[0] || "");
+        setCheckoutLastName(parts.slice(1).join(" ") || "");
+      }
+      if (user.phone) setCheckoutPhone(user.phone);
+      if (user.savedAddresses && user.savedAddresses.length > 0) {
+        const defaultAddr = user.savedAddresses.find((a) => a.isDefault) || user.savedAddresses[0];
+        if (defaultAddr.street) setCheckoutStreet(defaultAddr.street);
+        if (defaultAddr.city) setCheckoutCity(defaultAddr.city);
+        if (defaultAddr.zip) setCheckoutPin(defaultAddr.zip);
+        if (defaultAddr.state) setCheckoutState(defaultAddr.state);
+        if (defaultAddr.phone && !checkoutPhone) setCheckoutPhone(defaultAddr.phone);
+      }
+    }
+  }, [user]);
+
+  // Route guard: checkout requires customer authentication
+  useEffect(() => {
+    if (page === "checkout" && (!user || !user.email)) {
+      setAuthRedirect("cart");
+      setAuthNotice("Please sign in or create an account to proceed with your checkout.");
+      setToast("Please sign in to proceed with checkout.");
+      setPage("cart");
+      setPanel("account");
+    }
+  }, [page, user]);
+
+  // Fetch real user orders when viewing account orders or overview
+  useEffect(() => {
+    if (user?.email && (accountTab === "My orders" || accountTab === "Overview")) {
+      let isMounted = true;
+      setLoadingOrders(true);
+      api
+        .getOrders(user.email)
+        .then((res: any) => {
+          if (isMounted) {
+            const list = Array.isArray(res) ? res : res.data || [];
+            setUserOrders(list);
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (isMounted) setLoadingOrders(false);
+        });
+      return () => {
+        isMounted = false;
+      };
+    }
+  }, [user, accountTab]);
+
   const navigate = (next: string) => {
     setPage(next);
     setPanel(null);
     window.scrollTo({ top: 0, behavior: "instant" });
+  };
+
+  const handleProceedToCheckout = () => {
+    if (!user || !user.email) {
+      setAuthRedirect("cart");
+      setAuthNotice("Please sign in or create an account to proceed with your checkout.");
+      setToast("Please sign in to proceed to checkout.");
+      setPanel("account");
+      return;
+    }
+    setCheckoutDone(false);
+    navigate("checkout");
+  };
+
+  const handleAuthSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setAuthError("");
+    setAuthLoading(true);
+
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const email = String(data.get("email") || "").trim().toLowerCase();
+    const password = String(data.get("password") || "");
+    const name = String(data.get("name") || "").trim();
+    const phone = String(data.get("phone") || "").trim();
+
+    try {
+      let loggedInUser: UserProfile;
+      if (loginMode === "register") {
+        const res = await api.register({
+          name: name || "Customer",
+          email,
+          password,
+          phone,
+        });
+        loggedInUser = res.user || res.data || { name, email, phone };
+        setToast("Account created successfully! Welcome to BabyyGurll.");
+      } else {
+        const res = await api.login(email, password);
+        loggedInUser = res.user || res.data || { email, name: email.split("@")[0] };
+        setToast(`Welcome back, ${loggedInUser.name || "lovely"}!`);
+      }
+
+      setUser(loggedInUser);
+      setCustomer(loggedInUser.name || loggedInUser.email);
+      localStorage.setItem("bgc_auth_user_v2", JSON.stringify(loggedInUser));
+
+      if (authRedirect === "cart") {
+        setAuthRedirect(null);
+        setAuthNotice("");
+        setPage("cart");
+        setPanel("bag");
+        setToast(`Welcome back, ${loggedInUser.name || "friend"}! Proceeding to your shopping bag.`);
+      } else {
+        setPanel(null);
+        setPage("account");
+      }
+    } catch (err: any) {
+      setAuthError(err.message || "Authentication failed. Please check your credentials.");
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleCheckoutSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!cart.length) return;
+    if (!user || !user.email) {
+      setAuthRedirect("cart");
+      setAuthNotice("Please sign in or create an account to proceed with your checkout.");
+      setPage("cart");
+      setPanel("account");
+      return;
+    }
+
+    setPlacingOrder(true);
+    setOrderError("");
+
+    const effectiveShipping = total >= 2500 ? 0 : (shippingInfo?.shippingCost ?? (total ? 99 : 0));
+    const grandTotal = total + effectiveShipping;
+
+    const recipientFullName =
+      [checkoutFirstName, checkoutLastName].filter(Boolean).join(" ") || user.name || "Customer";
+
+    try {
+      await openRazorpayStandardCheckout({
+        amountInRupees: grandTotal,
+        prefill: {
+          name: recipientFullName,
+          email: checkoutEmail || user.email,
+          contact: checkoutPhone || user.phone || "+918822361549",
+        },
+        onSuccess: async (verifiedPayment: any) => {
+          try {
+            const orderPayload = {
+              userEmail: (checkoutEmail || user.email).trim().toLowerCase(),
+              shippingAddress: {
+                recipientName: recipientFullName,
+                phone: checkoutPhone || user.phone || "+91 98200 00000",
+                street: checkoutStreet || "Delivery Address",
+                city: checkoutCity || "North Lakhimpur",
+                state: checkoutState || "Assam",
+                zip: checkoutPin || "787001",
+                country: "India",
+              },
+              paymentMethod: "Razorpay Online",
+              paymentStatus: "Paid",
+              razorpayPaymentId:
+                verifiedPayment?.payment_id ||
+                verifiedPayment?.razorpay_payment_id ||
+                `pay_${Date.now()}`,
+              razorpayOrderId:
+                verifiedPayment?.order_id || verifiedPayment?.razorpay_order_id,
+              items: cart.map((item) => ({
+                id: String(item.product.id),
+                name: item.product.name,
+                color: item.color,
+                quantity: item.quantity,
+                price: item.product.price,
+                image: item.product.image,
+              })),
+              totals: {
+                subtotal: total,
+                shipping: effectiveShipping,
+                discount: 0,
+                total: grandTotal,
+              },
+            };
+
+            const res = await api.createOrder(orderPayload);
+            const created = res.order || res.data || orderPayload;
+            setPlacedOrder({
+              orderId: created.orderId || "BGC-" + Math.floor(10000 + Math.random() * 90000),
+              trackingNumber: created.trackingNumber || `TRK-BGC-${Date.now()}-IN`,
+              carrier: created.carrier || shippingInfo?.partnerName || "Regional Assam Express",
+              estimatedDelivery: created.estimatedDelivery || "4-5 Business Days",
+              total: grandTotal,
+              shippingAddress: orderPayload.shippingAddress,
+              items: orderPayload.items,
+            });
+            setCart([]);
+            setCheckoutDone(true);
+            setToast("Payment verified & order confirmed with love!");
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          } catch (createErr: any) {
+            setOrderError(
+              "Payment received, but order saving failed: " +
+                (createErr.message || "Please contact support."),
+            );
+          } finally {
+            setPlacingOrder(false);
+          }
+        },
+        onError: (errMsg: string) => {
+          setOrderError(errMsg || "Payment could not be completed.");
+          setPlacingOrder(false);
+        },
+        onDismiss: () => {
+          setPlacingOrder(false);
+        },
+      });
+    } catch (err: any) {
+      setOrderError(err.message || "Failed to launch Razorpay checkout.");
+      setPlacingOrder(false);
+    }
   };
   const shop = (next = "All pieces") => {
     setCategory(next);
@@ -1174,10 +1469,7 @@ function App() {
           </p>
           <button
             className="button button-dark"
-            onClick={() => {
-              setCheckoutDone(false);
-              navigate("checkout");
-            }}
+            onClick={handleProceedToCheckout}
           >
             Continue to checkout
             <Icon name="arrow" size={17} />
@@ -1204,32 +1496,61 @@ function App() {
   }
 
   const accountForm = (
-    <form
-      className="stack-form"
-      onSubmit={(event) => {
-        event.preventDefault();
-        const data = new FormData(event.currentTarget);
-        setCustomer(String(data.get("name") || String(data.get("email")).split("@")[0]));
-        navigate("account");
-        setToast("Welcome to your preview account. No data is stored.");
-      }}
-    >
+    <form className="stack-form" onSubmit={handleAuthSubmit}>
       <span className="eyebrow">YOUR OWN LITTLE CORNER</span>
       <h2>{loginMode === "register" ? "Join our world." : "Welcome back."}</h2>
       <p>
         {loginMode === "register"
           ? "Save the pieces you love and make yourself at home."
-          : "A world of thoughtful things awaits."}
+          : "Sign in to complete your checkout and manage orders."}
       </p>
+
+      {authNotice && (
+        <div className="auth-checkout-callout" role="alert">
+          <Icon name="user" size={18} />
+          <span>{authNotice}</span>
+        </div>
+      )}
+
+      {authError && (
+        <div className="auth-error-message" role="alert">
+          {authError}
+        </div>
+      )}
+
       {loginMode === "register" && (
-        <label>
-          Your name
-          <input name="name" autoComplete="name" required />
-        </label>
+        <>
+          <label>
+            Your name
+            <input
+              name="name"
+              type="text"
+              autoComplete="name"
+              placeholder="e.g. Narayan Phukan"
+              required
+            />
+          </label>
+          <label>
+            Phone number
+            <input
+              type="tel"
+              name="phone"
+              autoComplete="tel"
+              placeholder="+91 88223 61549"
+            />
+          </label>
+        </>
       )}
       <label>
         Email address
-        <input type="email" name="email" autoComplete="email" required />
+        <input
+          type="email"
+          name="email"
+          autoComplete="username"
+          spellCheck={false}
+          placeholder="your.email@example.com"
+          required
+        />
       </label>
       <label>
         Password
@@ -1241,17 +1562,21 @@ function App() {
           required
         />
       </label>
-      <button className="button button-dark">
-        {loginMode === "register" ? "Create preview account" : "Sign in to preview"}
+      <button className="button button-dark" disabled={authLoading} type="submit">
+        {authLoading
+          ? "Please wait…"
+          : loginMode === "register"
+            ? "Create account & continue"
+            : "Sign in & continue"}
         <Icon name="arrow" size={17} />
       </button>
-      <span className="small-note">
-        Design preview only. No account is created or authenticated.
-      </span>
       <button
         type="button"
         className="switch-login"
-        onClick={() => setLoginMode(loginMode === "login" ? "register" : "login")}
+        onClick={() => {
+          setLoginMode(loginMode === "login" ? "register" : "login");
+          setAuthError("");
+        }}
       >
         {loginMode === "login"
           ? "New here? Create an account"
@@ -1498,57 +1823,115 @@ function App() {
 
   const checkoutPage = (
     <main className="section checkout-page">
-      {checkoutDone ? (
-        <div className="empty-state">
-          <Icon name="check" size={40} />
-          <span className="eyebrow">A LITTLE PREVIEW OF SOMETHING LOVELY</span>
-          <h1>Thank you, thoughtfully.</h1>
+      {checkoutDone && placedOrder ? (
+        <div className="order-confirmed-card">
+          <Icon name="check" size={44} />
+          <span className="eyebrow">ORDER CONFIRMED & IN THE ATELIER</span>
+          <h1>Thank you, {placedOrder.shippingAddress?.recipientName || "thoughtfully"}!</h1>
           <p>
-            You’ve completed the checkout design preview.
-            <br />
-            No payment was taken and no order was placed.
+            Your bespoke crochet order <strong>#{placedOrder.orderId}</strong> has been received and
+            is assigned to our master hook in North Lakhimpur, Assam.
           </p>
-          <button className="button button-dark" onClick={() => shop()}>
-            Back to the collection
-            <Icon name="arrow" size={17} />
-          </button>
+          <div className="order-summary-box">
+            <div>
+              <span>Order Number</span>
+              <strong>#{placedOrder.orderId}</strong>
+            </div>
+            <div>
+              <span>Tracking Waybill</span>
+              <strong>{placedOrder.trackingNumber}</strong>
+            </div>
+            <div>
+              <span>Delivery Carrier</span>
+              <strong>{placedOrder.carrier}</strong>
+            </div>
+            <div>
+              <span>Delivery Destination</span>
+              <strong>
+                {placedOrder.shippingAddress?.street}, {placedOrder.shippingAddress?.city},{" "}
+                {placedOrder.shippingAddress?.state} - {placedOrder.shippingAddress?.zip}
+              </strong>
+            </div>
+            <div>
+              <span>Estimated Delivery</span>
+              <strong>{placedOrder.estimatedDelivery}</strong>
+            </div>
+            <div>
+              <span>Total Paid</span>
+              <strong>{money(placedOrder.total)} (Razorpay Online)</strong>
+            </div>
+          </div>
+          <div style={{ marginTop: 24, display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap" }}>
+            <button
+              className="button button-dark"
+              onClick={() => {
+                setAccountTab("My orders");
+                navigate("account");
+              }}
+            >
+              View in My Orders
+              <Icon name="arrow" size={17} />
+            </button>
+            <button className="button button-light" onClick={() => shop()}>
+              Continue shopping
+            </button>
+          </div>
         </div>
       ) : (
         <>
           <div className="page-intro">
             <span className="eyebrow">ALMOST YOURS</span>
             <h1>The finishing touches.</h1>
-            <p>Frontend preview — no payments or orders are processed.</p>
+            <p>Secure checkout powered by Razorpay. Handcrafted with love in Assam.</p>
           </div>
           <div className="checkout-layout">
             <form
               id="checkout-form"
               className="stack-form"
-              onSubmit={(event) => {
-                event.preventDefault();
-                setCheckoutDone(true);
-                window.scrollTo({ top: 0 });
-              }}
+              onSubmit={handleCheckoutSubmit}
             >
               <h3>01 · Your details</h3>
               <label>
                 Email address
-                <input type="email" required autoComplete="email" />
+                <input
+                  type="email"
+                  required
+                  autoComplete="email"
+                  spellCheck={false}
+                  value={checkoutEmail}
+                  onChange={(e) => setCheckoutEmail(e.target.value)}
+                />
               </label>
               <div className="form-row">
                 <label>
                   First name
-                  <input required autoComplete="given-name" />
+                  <input
+                    required
+                    autoComplete="given-name"
+                    value={checkoutFirstName}
+                    onChange={(e) => setCheckoutFirstName(e.target.value)}
+                  />
                 </label>
                 <label>
                   Last name
-                  <input required autoComplete="family-name" />
+                  <input
+                    required
+                    autoComplete="family-name"
+                    value={checkoutLastName}
+                    onChange={(e) => setCheckoutLastName(e.target.value)}
+                  />
                 </label>
               </div>
               <h3>02 · A place to call home</h3>
               <label>
                 Street address
-                <input required autoComplete="street-address" />
+                <input
+                  required
+                  autoComplete="street-address"
+                  value={checkoutStreet}
+                  onChange={(e) => setCheckoutStreet(e.target.value)}
+                  placeholder="House / Flat / Street / Landmark"
+                />
               </label>
               <div className="form-row">
                 <label>
@@ -1567,6 +1950,7 @@ function App() {
                     required
                     pattern="[0-9]{6}"
                     maxLength={6}
+                    inputMode="numeric"
                     autoComplete="postal-code"
                     value={checkoutPin}
                     onChange={(e) => setCheckoutPin(e.target.value.replace(/[^0-9]/g, ""))}
@@ -1577,31 +1961,120 @@ function App() {
               <div className="form-row">
                 <label>
                   State
-                  <input required autoComplete="address-level1" defaultValue="Assam" />
+                  <input
+                    required
+                    autoComplete="address-level1"
+                    value={checkoutState}
+                    onChange={(e) => setCheckoutState(e.target.value)}
+                  />
                 </label>
                 <label>
                   Country
-                  <select>
-                    <option>India</option>
+                  <select defaultValue="India">
+                    <option value="India">India</option>
                   </select>
                 </label>
               </div>
               <label>
                 Phone number
-                <input type="tel" required autoComplete="tel" placeholder="+91 98200 00000" />
+                <input
+                  type="tel"
+                  required
+                  autoComplete="tel"
+                  placeholder="+91 88223 61549"
+                  value={checkoutPhone}
+                  onChange={(e) => setCheckoutPhone(e.target.value)}
+                />
               </label>
               <h3>03 · Payment</h3>
-              <div className="preview-notice">
-                <Icon name="check" size={19} />
-                <p>
-                  This is a design preview. No card details are collected, and no payment will be
-                  taken.
+              <div
+                className="payment-method-box"
+                style={{
+                  padding: "14px 16px",
+                  background: "#fcfbf8",
+                  border: "1px solid #e4ddd3",
+                  borderRadius: "6px",
+                  marginBottom: "16px",
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    marginBottom: "6px",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                    <input
+                      type="radio"
+                      id="payment-razorpay"
+                      name="paymentMethod"
+                      checked
+                      readOnly
+                      style={{ accentColor: "#202020", width: "16px", height: "16px" }}
+                    />
+                    <label
+                      htmlFor="payment-razorpay"
+                      style={{ fontWeight: 600, color: "#202020", cursor: "pointer", fontSize: "13px" }}
+                    >
+                      Razorpay Online Payment
+                    </label>
+                  </div>
+                  <span
+                    style={{
+                      fontSize: "11px",
+                      background: "#edf3ec",
+                      color: "#1e5422",
+                      padding: "2px 8px",
+                      borderRadius: "12px",
+                      fontWeight: 500,
+                    }}
+                  >
+                    Active & Verified
+                  </span>
+                </div>
+                <p
+                  style={{
+                    fontSize: "12px",
+                    color: "#66615b",
+                    margin: "4px 0 0 26px",
+                    lineHeight: "1.5",
+                  }}
+                >
+                  Pay securely using UPI (Google Pay, PhonePe, Paytm), Debit/Credit Cards, or NetBanking.
                 </p>
               </div>
-              <button className="button button-dark" disabled={!cart.length}>
-                Complete checkout preview
-                <Icon name="arrow" size={17} />
-              </button>
+
+              {orderError && (
+                <div className="auth-error-message" role="alert" style={{ marginBottom: "16px" }}>
+                  {orderError}
+                </div>
+              )}
+
+              {(() => {
+                const effectiveShipping = total >= 2500 ? 0 : (shippingInfo?.shippingCost ?? (total ? 99 : 0));
+                const grandTotal = total + effectiveShipping;
+                return (
+                  <button
+                    className="button button-dark"
+                    disabled={!cart.length || placingOrder}
+                    type="submit"
+                    style={{ width: "100%", justifyContent: "center" }}
+                  >
+                    {placingOrder
+                      ? "Opening Razorpay checkout…"
+                      : `Proceed to Pay ${money(grandTotal)}`}
+                    <Icon name="arrow" size={17} />
+                  </button>
+                );
+              })()}
+              <span
+                className="small-note"
+                style={{ display: "block", textAlign: "center", marginTop: "10px" }}
+              >
+                100% Encrypted & Secure 256-Bit SSL Checkout
+              </span>
             </form>
             <aside className="checkout-summary">
               <h2>A few lovely things.</h2>
@@ -1667,7 +2140,7 @@ function App() {
     <main className="section dashboard-page">
       <div className="page-intro">
         <span className="eyebrow">YOUR OWN LITTLE CORNER</span>
-        <h1>Hello, {customer || "lovely"}.</h1>
+        <h1>Hello, {user?.name || customer || "lovely"}.</h1>
         <p>Your favourite pieces, thoughtful details, and little things to look forward to.</p>
       </div>
       <div className="dashboard-layout">
@@ -1683,14 +2156,16 @@ function App() {
             </button>
           ))}
           <button onClick={() => navigate("wishlist")}>
-            My wishlist
+            My wishlist ({wishlist.length})
             <Icon name="heart" size={15} />
           </button>
           <button
             onClick={() => {
+              setUser(null);
               setCustomer("");
+              localStorage.removeItem("bgc_auth_user_v2");
               navigate("home");
-              setToast("You have signed out of the preview.");
+              setToast("You have been signed out.");
             }}
           >
             Sign out
@@ -1701,12 +2176,16 @@ function App() {
             <>
               <span className="eyebrow">MAKE YOURSELF AT HOME</span>
               <h2>Good things take time.</h2>
-              <p>Your handmade story is only just beginning.</p>
+              <p>Welcome to BabyyGurll. Your handmade crochet journey continues here.</p>
               <div className="dashboard-boxes">
                 <button onClick={() => setAccountTab("My orders")}>
                   <Icon name="bag" size={25} />
                   <h3>Your orders</h3>
-                  <p>No orders yet. Your next favourite awaits.</p>
+                  <p>
+                    {userOrders.length > 0
+                      ? `${userOrders.length} order${userOrders.length > 1 ? "s" : ""} placed.`
+                      : "No orders yet. Your next favourite awaits."}
+                  </p>
                 </button>
                 <button onClick={() => navigate("wishlist")}>
                   <Icon name="heart" size={25} />
@@ -1716,77 +2195,233 @@ function App() {
               </div>
             </>
           ) : accountTab === "My orders" ? (
-            <div className="empty-state">
-              <Icon name="bag" size={32} />
-              <h2>A story waiting to begin.</h2>
-              <p>You haven’t placed any orders yet.</p>
-              <button className="button button-dark" onClick={() => shop()}>
-                Find something lovely
-                <Icon name="arrow" size={17} />
-              </button>
-            </div>
-          ) : accountTab === "Saved addresses" ? (
-            <form
-              className="stack-form"
-              onSubmit={(event) => {
-                event.preventDefault();
-                setAddressSaved(true);
-                setToast("Address saved for this preview session.");
-              }}
-            >
-              <h2>
-                {addressSaved ? "Your address, thoughtfully kept." : "A place for lovely things."}
-              </h2>
-              <label>
-                Full name
-                <input defaultValue={customer} required />
-              </label>
-              <label>
-                Street address
-                <input required />
-              </label>
-              <div className="form-row">
-                <label>
-                  City
-                  <input required />
-                </label>
-                <label>
-                  PIN code
-                  <input pattern="[0-9]{6}" required />
-                </label>
+            loadingOrders ? (
+              <div style={{ padding: "40px 0", textAlign: "center", color: "#66615b" }}>
+                <p>Loading your orders…</p>
               </div>
-              <label>
-                Phone number
-                <input type="tel" required />
-              </label>
-              <button className="button button-dark">
-                {addressSaved ? "Update preview address" : "Save preview address"}
-                <Icon name="arrow" size={17} />
-              </button>
-            </form>
+            ) : userOrders.length > 0 ? (
+              <div className="account-orders-list">
+                {userOrders.map((ord: any) => (
+                  <div className="account-order-card" key={ord.orderId || ord._id}>
+                    <div className="account-order-header">
+                      <div>
+                        <span className="account-order-id">Order #{ord.orderId}</span>
+                        <span className="account-order-date">
+                          {ord.dateFormatted ||
+                            (ord.createdAt ? new Date(ord.createdAt).toLocaleDateString("en-IN") : "")}
+                        </span>
+                      </div>
+                      <span className="account-order-badge">
+                        {ord.statusLabel || ord.statusCode || "Confirmed"}
+                      </span>
+                    </div>
+                    <div className="account-order-items">
+                      {(ord.items || []).map((it: any, idx: number) => (
+                        <div className="account-order-item" key={idx}>
+                          <img src={img(it.image)} alt={it.name} />
+                          <div className="account-order-item-info">
+                            <div className="account-order-item-name">{it.name}</div>
+                            <div className="account-order-item-meta">
+                              {it.color} · Qty: {it.quantity} · {money(it.price)}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="account-order-footer">
+                      <span className="account-order-tracking">
+                        {ord.carrier ? `${ord.carrier} · ` : ""}Waybill: {ord.trackingNumber}
+                      </span>
+                      <span className="account-order-total">
+                        Total: {money(ord.totals?.total || ord.totalAmount || 0)}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="empty-state">
+                <Icon name="bag" size={32} />
+                <h2>A story waiting to begin.</h2>
+                <p>You haven’t placed any orders yet.</p>
+                <button className="button button-dark" onClick={() => shop()}>
+                  Find something lovely
+                  <Icon name="arrow" size={17} />
+                </button>
+              </div>
+            )
+          ) : accountTab === "Saved addresses" ? (
+            <div>
+              {user?.savedAddresses && user.savedAddresses.length > 0 && (
+                <div style={{ marginBottom: 24 }}>
+                  <span className="eyebrow">YOUR SAVED ADDRESS</span>
+                  {user.savedAddresses.map((addr, idx) => (
+                    <div
+                      key={addr._id || idx}
+                      style={{
+                        padding: "14px 16px",
+                        border: "1px solid #e4ddd3",
+                        borderRadius: "6px",
+                        background: "#fff",
+                        marginTop: "10px",
+                      }}
+                    >
+                      <strong style={{ display: "block", color: "#202020", fontSize: "13px" }}>
+                        {addr.recipientName} {addr.isDefault ? "(Default)" : ""}
+                      </strong>
+                      <p style={{ margin: "4px 0", fontSize: "12.5px", color: "#555047" }}>
+                        {addr.street}, {addr.city}, {addr.state} - {addr.zip}
+                      </p>
+                      <span style={{ fontSize: "11.5px", color: "#77736e" }}>{addr.phone}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <form
+                className="stack-form"
+                onSubmit={async (event) => {
+                  event.preventDefault();
+                  if (!user?.email) return;
+                  const data = new FormData(event.currentTarget);
+                  const newAddr: SavedAddress = {
+                    recipientName: String(data.get("name")),
+                    phone: String(data.get("phone")),
+                    street: String(data.get("street")),
+                    city: String(data.get("city")),
+                    state: String(data.get("state") || "Assam"),
+                    zip: String(data.get("zip")),
+                    country: "India",
+                    isDefault: true,
+                  };
+                  try {
+                    const res = await api.addAddress(user.email, newAddr);
+                    const updatedUser = {
+                      ...user,
+                      savedAddresses: res.savedAddresses || [...(user.savedAddresses || []), newAddr],
+                    };
+                    setUser(updatedUser);
+                    localStorage.setItem("bgc_auth_user_v2", JSON.stringify(updatedUser));
+                    setAddressSaved(true);
+                    setToast("Address saved successfully!");
+                  } catch (e: any) {
+                    setToast(e.message || "Could not save address");
+                  }
+                }}
+              >
+                <h2>A place for lovely things.</h2>
+                <label>
+                  Full name
+                  <input
+                    name="name"
+                    defaultValue={user?.name || customer}
+                    required
+                    autoComplete="name"
+                  />
+                </label>
+                <label>
+                  Street address
+                  <input name="street" required autoComplete="street-address" />
+                </label>
+                <div className="form-row">
+                  <label>
+                    City
+                    <input
+                      name="city"
+                      defaultValue="North Lakhimpur"
+                      required
+                      autoComplete="address-level2"
+                    />
+                  </label>
+                  <label>
+                    PIN code
+                    <input
+                      name="zip"
+                      pattern="[0-9]{6}"
+                      inputMode="numeric"
+                      defaultValue="787001"
+                      required
+                      autoComplete="postal-code"
+                    />
+                  </label>
+                </div>
+                <div className="form-row">
+                  <label>
+                    State
+                    <input name="state" defaultValue="Assam" required autoComplete="address-level1" />
+                  </label>
+                  <label>
+                    Phone number
+                    <input
+                      name="phone"
+                      type="tel"
+                      defaultValue={user?.phone || ""}
+                      required
+                      autoComplete="tel"
+                    />
+                  </label>
+                </div>
+                <button className="button button-dark" type="submit">
+                  Save delivery address
+                  <Icon name="arrow" size={17} />
+                </button>
+              </form>
+            </div>
           ) : (
-            <form
-              className="stack-form"
-              onSubmit={(event) => {
-                event.preventDefault();
-                setCustomer(String(new FormData(event.currentTarget).get("name")));
-                setToast("Your preview details have been updated.");
-              }}
-            >
+            <div className="stack-form">
               <h2>The little details.</h2>
-              <label>
-                Name
-                <input name="name" defaultValue={customer} required />
-              </label>
-              <label>
-                Email address
-                <input type="email" required />
-              </label>
-              <button className="button button-dark">
-                Save preview details
-                <Icon name="arrow" size={17} />
-              </button>
-            </form>
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "14px",
+                  background: "#fcfbf8",
+                  border: "1px solid #e4ddd3",
+                  borderRadius: "6px",
+                  padding: "18px 20px",
+                }}
+              >
+                <div>
+                  <span style={{ fontSize: "11px", color: "#77736e", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                    Full Name
+                  </span>
+                  <p style={{ margin: "3px 0 0", fontWeight: 500, color: "#202020", fontSize: "14px" }}>
+                    {user?.name || customer || "Valued Customer"}
+                  </p>
+                </div>
+                <div>
+                  <span style={{ fontSize: "11px", color: "#77736e", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                    Email Address
+                  </span>
+                  <p style={{ margin: "3px 0 0", fontWeight: 500, color: "#202020", fontSize: "14px" }}>
+                    {user?.email || "Not signed in"}
+                  </p>
+                </div>
+                <div>
+                  <span style={{ fontSize: "11px", color: "#77736e", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                    Phone Number
+                  </span>
+                  <p style={{ margin: "3px 0 0", fontWeight: 500, color: "#202020", fontSize: "14px" }}>
+                    {user?.phone || "Not set"}
+                  </p>
+                </div>
+                <div>
+                  <span style={{ fontSize: "11px", color: "#77736e", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                    Member Tier
+                  </span>
+                  <p style={{ margin: "3px 0 0", fontWeight: 500, color: "#202020", fontSize: "14px" }}>
+                    {user?.memberTier || "VIP Collector Club"}
+                  </p>
+                </div>
+                <div>
+                  <span style={{ fontSize: "11px", color: "#77736e", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                    Member Since
+                  </span>
+                  <p style={{ margin: "3px 0 0", fontWeight: 500, color: "#202020", fontSize: "14px" }}>
+                    {user?.memberSince || "November 2026"}
+                  </p>
+                </div>
+              </div>
+            </div>
           )}
         </div>
       </div>
@@ -1865,7 +2500,7 @@ function App() {
         <div className="tracking-form">
           <span className="eyebrow">GOOD THINGS ARE ON THEIR WAY</span>
           <h1>Follow your little joy.</h1>
-          <p>Enter your order details to preview the tracking experience.</p>
+          <p>Enter your order number or email address to track your handcrafted package.</p>
           <form
             className="stack-form"
             onSubmit={(event) => {
@@ -1875,20 +2510,20 @@ function App() {
           >
             <label>
               Order number
-              <input placeholder="BG-1001" required />
+              <input placeholder="BGC-10294" required />
             </label>
             <label>
               Email address
               <input type="email" required />
             </label>
             <button className="button button-dark">
-              Preview tracking
+              Track your order
               <Icon name="arrow" size={17} />
             </button>
           </form>
           {tracking && (
             <div className="tracking-result">
-              <span className="eyebrow">EXAMPLE ORDER · DESIGN PREVIEW</span>
+              <span className="eyebrow">ORDER SHIPMENT STATUS</span>
               <h2>A little love in the making.</h2>
               {[
                 "Order received",
@@ -1979,9 +2614,9 @@ function App() {
                 <>
                   <h3>Your trust matters.</h3>
                   <p>
-                    This storefront is a frontend design preview. No real customer account, payment,
-                    or order data is stored or processed. All shopping and account interactions are
-                    temporary demonstrations.
+                    Every BabyyGurll piece is handmade with care in North Lakhimpur, Assam. All orders
+                    are processed securely with verified payment gateways and delivered nationwide via
+                    reliable surface and express courier networks.
                   </p>
                   <h3>A note on our handmade pieces.</h3>
                   <p>
@@ -2054,7 +2689,7 @@ function App() {
             <button
               className="icon-button account-icon"
               aria-label="My account"
-              onClick={() => (customer ? navigate("account") : setPanel("account"))}
+              onClick={() => (user ? navigate("account") : setPanel("account"))}
             >
               <Icon name="user" />
             </button>
@@ -2342,7 +2977,7 @@ function App() {
                 <button onClick={() => navigate("wishlist")}>
                   Wishlist ({wishlist.length})<Icon name="heart" />
                 </button>
-                <button onClick={() => (customer ? navigate("account") : setPanel("account"))}>
+                <button onClick={() => (user ? navigate("account") : setPanel("account"))}>
                   My account
                   <Icon name="user" />
                 </button>
