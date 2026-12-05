@@ -711,7 +711,11 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
       return;
     }
     try {
-      await api.createCoupon(couponForm);
+      const payload = {
+        ...couponForm,
+        discountValue: couponForm.discountType === 'free_shipping' ? 0 : Number(couponForm.discountValue) || 0
+      };
+      await api.createCoupon(payload);
       onShowToast(`Coupon "${couponForm.code.toUpperCase()}" created`, '✓');
       setIsCreatingCoupon(false);
       setCouponForm({
@@ -3506,12 +3510,19 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                             />
                           </div>
 
-                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                          <div style={{ display: 'grid', gridTemplateColumns: couponForm.discountType === 'free_shipping' ? '1fr' : '1fr 1fr', gap: '0.75rem' }}>
                             <div>
                               <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: '0.35rem' }}>Discount Type</label>
                               <select
                                 value={couponForm.discountType}
-                                onChange={e => setCouponForm({ ...couponForm, discountType: e.target.value })}
+                                onChange={e => {
+                                  const nextType = e.target.value;
+                                  setCouponForm({
+                                    ...couponForm,
+                                    discountType: nextType,
+                                    discountValue: nextType === 'free_shipping' ? 0 : (couponForm.discountValue || 15)
+                                  });
+                                }}
                                 style={{ width: '100%', padding: '0.65rem', borderRadius: '6px', border: `1px solid ${C.border}` }}
                               >
                                 <option value="percentage">Percentage (%)</option>
@@ -3519,17 +3530,21 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                                 <option value="free_shipping">Free Shipping</option>
                               </select>
                             </div>
-                            <div>
-                              <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: '0.35rem' }}>Discount Value</label>
-                              <input
-                                type="number"
-                                min="0"
-                                placeholder="e.g. 15"
-                                value={couponForm.discountValue}
-                                onChange={e => setCouponForm({ ...couponForm, discountValue: Number(e.target.value) })}
-                                style={{ width: '100%', padding: '0.65rem', borderRadius: '6px', border: `1px solid ${C.border}` }}
-                              />
-                            </div>
+                            {couponForm.discountType !== 'free_shipping' && (
+                              <div>
+                                <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: '0.35rem' }}>
+                                  {couponForm.discountType === 'percentage' ? 'Discount Value (%)' : 'Discount Value (₹)'}
+                                </label>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  placeholder={couponForm.discountType === 'percentage' ? 'e.g. 15' : 'e.g. 100'}
+                                  value={couponForm.discountValue}
+                                  onChange={e => setCouponForm({ ...couponForm, discountValue: Number(e.target.value) })}
+                                  style={{ width: '100%', padding: '0.65rem', borderRadius: '6px', border: `1px solid ${C.border}` }}
+                                />
+                              </div>
+                            )}
                           </div>
 
                           <div>
