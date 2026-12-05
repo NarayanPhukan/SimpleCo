@@ -532,6 +532,142 @@ function App() {
           year: "numeric",
         });
 
+      const resolveExpectedDate = (etd?: string, days?: string | number, fallbackDays = 5) => {
+        if (etd && typeof etd === "string") {
+          const lower = etd.toLowerCase();
+          if (!lower.includes("day") && !lower.includes("dispatch")) {
+            const parsed = new Date(etd);
+            if (!Number.isNaN(parsed.getTime()) && parsed.getTime() > Date.now() - 86400000) {
+              return parsed.toLocaleDateString("en-IN", {
+                timeZone: "Asia/Kolkata",
+                weekday: "short",
+                day: "numeric",
+                month: "short",
+                year: "numeric",
+              });
+            }
+          }
+        }
+        const m = String(days || etd || "").match(/\d+/g);
+        if (m && m.length > 0) {
+          const nums = m.map(Number).filter((n) => n > 0 && n <= 30);
+          if (nums.length > 0) return formatFallbackDate(Math.max(...nums));
+        }
+        return formatFallbackDate(fallbackDays);
+      };
+
+      const fetchXpressbeesFromServiceability = async (baseUrl: string, calcFallback: any) => {
+        try {
+          const [resPrepaid, resCod] = await Promise.all([
+            fetch(`${baseUrl}/shipping/serviceability`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                pickupPostcode: "784164",
+                deliveryPostcode: cleanPin,
+                weightKg: Number(totalWeightKg.toFixed(2)),
+                cod: 0,
+              }),
+            }),
+            fetch(`${baseUrl}/shipping/serviceability`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                pickupPostcode: "784164",
+                deliveryPostcode: cleanPin,
+                weightKg: Number(totalWeightKg.toFixed(2)),
+                cod: 1,
+              }),
+            }),
+          ]);
+          if (!resPrepaid.ok) return null;
+          const srv = await resPrepaid.json();
+          const srvCod = resCod.ok ? await resCod.json() : null;
+          const list: any[] = Array.isArray(srv?.couriers) ? srv.couriers : [];
+          const codList: any[] = Array.isArray(srvCod?.couriers) ? srvCod.couriers : [];
+
+          const xbSurface =
+            list.find((c) => {
+              const n = String(c.name || "").toLowerCase();
+              return n.includes("xpressbees") && n.includes("surface");
+            }) ||
+            list.find((c) => {
+              const n = String(c.name || "").toLowerCase();
+              return n.includes("xpressbees") && !n.includes("air");
+            });
+          const xbAir = list.find((c) => {
+            const n = String(c.name || "").toLowerCase();
+            return n.includes("xpressbees") && n.includes("air");
+          });
+
+          const xbSurfaceCod = codList.find((c) =>
+            String(c.name || "").toLowerCase().includes("xpressbees") &&
+            (String(c.name || "").toLowerCase().includes("surface") || !String(c.name || "").toLowerCase().includes("air")),
+          );
+          const xbAirCod = codList.find((c) =>
+            String(c.name || "").toLowerCase().includes("xpressbees") &&
+            String(c.name || "").toLowerCase().includes("air"),
+          );
+
+          const stdFallbackRate = Math.ceil(cleanPin.startsWith("78") ? 63 : 107);
+          const expFallbackRate = Math.ceil(cleanPin.startsWith("78") ? 119 : 159);
+
+          const stdRate = Math.ceil(Number(xbSurface?.rawRate ?? xbSurface?.rate) || stdFallbackRate);
+          const expRate = Math.ceil(Number(xbAir?.rawRate ?? xbAir?.rate) || expFallbackRate);
+          const stdCodFee = xbSurfaceCod?.rate && xbSurface?.rate
+            ? Math.max(0, Math.ceil(Number(xbSurfaceCod.rate) - Number(xbSurface.rate)))
+            : 48;
+          const expCodFee = xbAirCod?.rate && xbAir?.rate
+            ? Math.max(0, Math.ceil(Number(xbAirCod.rate) - Number(xbAir.rate)))
+            : 48;
+
+          const stdDate = resolveExpectedDate(xbSurface?.etd, xbSurface?.days, 5);
+          const expDate = resolveExpectedDate(xbAir?.etd, xbAir?.days, 2);
+          const isExpress = checkoutShippingMethod === "express";
+
+          return {
+            shippingCost: isExpress ? expRate : stdRate,
+            codCharges: isExpress ? expCodFee : stdCodFee,
+            additionalCharges: Number((isExpress ? xbAir?.additionalCharges : xbSurface?.additionalCharges) ?? 0),
+            partnerName: isExpress ? (xbAir?.name || "Xpressbees Air") : (xbSurface?.name || "Xpressbees Surface"),
+            distanceKm: Number(calcFallback?.distanceKm) || 0,
+            originCity: calcFallback?.originCity || "Narayanpur / Lakhimpur",
+            destinationCity: srv?.city || calcFallback?.destinationCity || "Delivery Destination",
+            exampleCalculation: "",
+            expectedDate: isExpress ? expDate : stdDate,
+            estimatedDays: isExpress
+              ? (xbAir?.days ? `${xbAir.days} Days` : "2-3 Days")
+              : (xbSurface?.days ? `${xbSurface.days} Days` : "4-5 Days"),
+            options: {
+              standard: {
+                name: xbSurface?.name || "Xpressbees Surface",
+                rate: stdRate,
+                codCharges: stdCodFee,
+                freightCharge: Number(xbSurface?.freightCharge ?? stdRate),
+                additionalCharges: Number(xbSurface?.additionalCharges ?? 0),
+                chargesBreakdown: xbSurface?.chargesBreakdown,
+                etd: xbSurface?.days ? `${xbSurface.days} Days` : "4-5 Days",
+                expectedDate: stdDate,
+                mode: "Surface Ground",
+              },
+              express: {
+                name: xbAir?.name || "Xpressbees Air",
+                rate: expRate,
+                codCharges: expCodFee,
+                freightCharge: Number(xbAir?.freightCharge ?? expRate),
+                additionalCharges: Number(xbAir?.additionalCharges ?? 0),
+                chargesBreakdown: xbAir?.chargesBreakdown,
+                etd: xbAir?.days ? `${xbAir.days} Days` : "2-3 Days",
+                expectedDate: expDate,
+                mode: "Priority Air Express",
+              },
+            },
+          };
+        } catch (_) {
+          return null;
+        }
+      };
+
       const normalizeShippingPayload = (data: any) => {
         const stdOpt = data.options?.standard;
         const expOpt = data.options?.express;
@@ -540,6 +676,8 @@ function App() {
         const roundedCost = Math.ceil(Number(activeOpt?.rate ?? data.shippingCost) || 0);
         const stdRate = Math.ceil(Number(stdOpt?.rate ?? data.shippingCost) || 79);
         const expRate = Math.ceil(Number(expOpt?.rate) || Math.max(stdRate + 50, 149));
+        const stdDate = stdOpt?.expectedDate || resolveExpectedDate(data.partner?.etd, stdOpt?.etd, 5);
+        const expDate = expOpt?.expectedDate || resolveExpectedDate(data.partner?.etd, expOpt?.etd, 2);
         return {
           shippingCost: roundedCost,
           codCharges: Math.ceil(Number(activeOpt?.codCharges ?? data.codCharges ?? 48) || 0),
@@ -550,7 +688,7 @@ function App() {
           originCity: data.originCity || "Narayanpur Studio",
           destinationCity: data.destinationCity || "Delivery Destination",
           exampleCalculation: data.exampleCalculation || "",
-          expectedDate: activeOpt?.expectedDate || data.expectedDate || data.partner?.expectedDate || formatFallbackDate(isExpress ? 2 : 5),
+          expectedDate: isExpress ? expDate : stdDate,
           estimatedDays: activeOpt?.etd || data.partner?.estimatedDays || (isExpress ? "2-3 Days" : "4-5 Days"),
           options: {
             standard: {
@@ -561,7 +699,7 @@ function App() {
               additionalCharges: Number(stdOpt?.additionalCharges ?? 0),
               chargesBreakdown: stdOpt?.chargesBreakdown,
               etd: stdOpt?.etd || "4-5 Days",
-              expectedDate: stdOpt?.expectedDate || formatFallbackDate(5),
+              expectedDate: stdDate,
               mode: stdOpt?.mode || "Surface Ground",
             },
             express: {
@@ -572,40 +710,44 @@ function App() {
               additionalCharges: Number(expOpt?.additionalCharges ?? 0),
               chargesBreakdown: expOpt?.chargesBreakdown,
               etd: expOpt?.etd || "2-3 Days",
-              expectedDate: expOpt?.expectedDate || formatFallbackDate(2),
+              expectedDate: expDate,
               mode: expOpt?.mode || "Priority Air Express",
             },
           },
         };
       };
 
+      const isXpressbeesPayload = (payload: any) =>
+        String(payload?.options?.standard?.name || "").toLowerCase().includes("xpressbees") &&
+        String(payload?.options?.express?.name || "").toLowerCase().includes("xpressbees");
+
       const tryFetch = async () => {
         const isCodFlag = checkoutPaymentMethod === "cod" ? 1 : 0;
-        const qs = `deliveryPostcode=${cleanPin}&subtotal=${total}&shippingMethod=${checkoutShippingMethod}&weightKg=${totalWeightKg.toFixed(2)}&cod=${isCodFlag}`;
-        try {
-          const res = await fetch(`${API_BASE}/shipping/calculate?${qs}`);
-          if (res.ok) {
-            const data = await res.json();
-            if (isCurrent && data?.success) {
-              setShippingInfo(normalizeShippingPayload(data));
-              return;
+        const qs = `pickupPostcode=784164&deliveryPostcode=${cleanPin}&subtotal=${total}&shippingMethod=${checkoutShippingMethod}&weightKg=${totalWeightKg.toFixed(2)}&cod=${isCodFlag}`;
+        for (const base of [API_BASE, CLOUD_API_BASE]) {
+          try {
+            const res = await fetch(`${base}/shipping/calculate?${qs}`);
+            if (res.ok) {
+              const data = await res.json();
+              if (isCurrent && data?.success) {
+                const normalized = normalizeShippingPayload(data);
+                if (isXpressbeesPayload(normalized)) {
+                  setShippingInfo(normalized);
+                  return;
+                }
+                // Backend returned non-Xpressbees (e.g., pending deploy): resolve directly via Shiprocket serviceability
+                const xbOnly = await fetchXpressbeesFromServiceability(base, data);
+                if (isCurrent && xbOnly) {
+                  setShippingInfo(xbOnly);
+                  return;
+                }
+              }
             }
-          }
-        } catch (_) {}
-
-        try {
-          const res2 = await fetch(`${CLOUD_API_BASE}/shipping/calculate?${qs}`);
-          if (res2.ok) {
-            const data2 = await res2.json();
-            if (isCurrent && data2?.success) {
-              setShippingInfo(normalizeShippingPayload(data2));
-              return;
-            }
-          }
-        } catch (_) {}
+          } catch (_) {}
+        }
 
         if (isCurrent) {
-          const surfaceFallback = Math.ceil(cleanPin.startsWith("78") ? 63 : 102);
+          const surfaceFallback = Math.ceil(cleanPin.startsWith("78") ? 63 : 107);
           const airFallback = Math.ceil(cleanPin.startsWith("78") ? 119 : 159);
           const isExpress = checkoutShippingMethod === "express";
           const activeRate = isExpress ? airFallback : surfaceFallback;
