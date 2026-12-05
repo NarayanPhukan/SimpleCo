@@ -135,10 +135,13 @@ class ShiprocketService {
   }
 
   // Check courier serviceability for Indian PIN codes
-  async checkServiceability(pickupPostcode = '784164', deliveryPostcode = '784164', weightKg = 0.5, cod = 0) {
+  async checkServiceability(pickupPostcode = '784164', deliveryPostcode = '784164', weightKg = 0.5, cod = 0, declaredValue = 0) {
     const targetPin = deliveryPostcode || '784164';
+    const isCodReq = Number(cod) === 1 ? 1 : 0;
     const token = await this.getToken();
     if (!token) {
+      const codFee = isCodReq ? 48 : 0;
+      const waFee = 5;
       return {
         success: true,
         isAvailable: true,
@@ -151,16 +154,51 @@ class ShiprocketService {
         codAvailable: true,
         prepaidAvailable: true,
         courier: 'Xpressbees Surface & Air Network',
-        rate: 79,
+        rate: Math.ceil(79 + waFee + codFee),
         couriers: [
-          { name: 'Xpressbees Air', mode: 'Air Express', isSurface: false, rate: 149, rawRate: 149, etd: '2-3 Days', days: '2-3', cod: true, rating: 4.9 },
-          { name: 'Xpressbees Surface', mode: 'Surface Ground', isSurface: true, rate: 79, rawRate: 79, etd: '4-6 Days', days: '4-6', cod: true, rating: 4.7 }
+          {
+            name: 'Xpressbees Air',
+            mode: 'Air Express',
+            isSurface: false,
+            rate: Math.ceil(149 + waFee + codFee),
+            rawRate: 149 + waFee,
+            freightCharge: 149,
+            whatsappCharges: waFee,
+            coverageCharges: 0,
+            otherCharges: 0,
+            entryTax: 0,
+            codCharges: codFee,
+            additionalCharges: waFee,
+            etd: '2-3 Days',
+            days: '2-3',
+            cod: true,
+            rating: 4.9
+          },
+          {
+            name: 'Xpressbees Surface',
+            mode: 'Surface Ground',
+            isSurface: true,
+            rate: Math.ceil(79 + waFee + codFee),
+            rawRate: 79 + waFee,
+            freightCharge: 79,
+            whatsappCharges: waFee,
+            coverageCharges: 0,
+            otherCharges: 0,
+            entryTax: 0,
+            codCharges: codFee,
+            additionalCharges: waFee,
+            etd: '4-6 Days',
+            days: '4-6',
+            cod: true,
+            rating: 4.7
+          }
         ]
       };
     }
 
     try {
-      const res = await requestShiprocket(`/courier/serviceability?pickup_postcode=${pickupPostcode}&delivery_postcode=${targetPin}&weight=${weightKg}&cod=${cod}`, {
+      const dvParam = Number(declaredValue) > 0 ? `&declared_value=${Math.round(Number(declaredValue))}` : '';
+      const res = await requestShiprocket(`/courier/serviceability?pickup_postcode=${pickupPostcode}&delivery_postcode=${targetPin}&weight=${weightKg}&cod=${isCodReq}${dvParam}`, {
         headers: {
           'Authorization': `Bearer ${token}`,
           'Content-Type': 'application/json'
@@ -173,6 +211,46 @@ class ShiprocketService {
       if (res.status === 200 && courierList.length > 0) {
         const topCourier = courierList[0];
         const hasCod = courierList.some(c => c.cod === 1);
+
+        const mappedCouriers = courierList.map(c => {
+          const freightCharge = Number(c.freight_charge ?? c.rate) || 0;
+          const codCharges = isCodReq ? (Number(c.cod_charges) || 0) : 0;
+          const coverageCharges = Number(c.coverage_charges) || 0;
+          const otherCharges = Number(c.other_charges) || 0;
+          const entryTax = Number(c.entry_tax) || 0;
+          const whatsappCharges = Number(c.whatsapp_charges) || 0;
+
+          const rateVal = Number(c.rate) || 0;
+          const rateWithoutCod = Math.max(0, rateVal - codCharges);
+          const extraInRate = Math.max(0, rateWithoutCod - freightCharge);
+          const addonSum = coverageCharges + otherCharges + entryTax;
+          const uncountedAddons = Math.max(0, addonSum - extraInRate);
+          const additionalCharges = Number((extraInRate + uncountedAddons + whatsappCharges).toFixed(2));
+          const totalWithoutCodRaw = Number((freightCharge + additionalCharges).toFixed(2));
+          const totalWithCodRaw = Number((totalWithoutCodRaw + codCharges).toFixed(2));
+
+          return {
+            id: c.courier_company_id,
+            name: c.courier_name,
+            mode: (c.courier_name.toLowerCase().includes('air') || c.is_surface === false) ? 'Air Express' : 'Surface Ground',
+            isSurface: c.is_surface !== undefined ? Boolean(c.is_surface) : !c.courier_name.toLowerCase().includes('air'),
+            rate: Math.ceil(totalWithCodRaw),
+            rawRate: totalWithoutCodRaw,
+            rawRateWithCod: totalWithCodRaw,
+            freightCharge: Number(freightCharge.toFixed(2)),
+            whatsappCharges: Number(whatsappCharges.toFixed(2)),
+            coverageCharges: Number(coverageCharges.toFixed(2)),
+            otherCharges: Number(otherCharges.toFixed(2)),
+            entryTax: Number(entryTax.toFixed(2)),
+            codCharges: Number(codCharges.toFixed(2)),
+            additionalCharges,
+            etd: c.etd,
+            days: c.estimated_delivery_days,
+            etdHours: c.etd_hours,
+            cod: c.cod === 1,
+            rating: c.rating || 4.5
+          };
+        });
         
         return {
           success: true,
@@ -186,21 +264,9 @@ class ShiprocketService {
           codAvailable: hasCod,
           prepaidAvailable: true,
           courier: topCourier.courier_name,
-          rate: Math.ceil(Number(topCourier.rate) || 0),
+          rate: mappedCouriers[0]?.rate || Math.ceil(Number(topCourier.rate) || 0),
           totalCouriersCount: courierList.length,
-          couriers: courierList.map(c => ({
-            id: c.courier_company_id,
-            name: c.courier_name,
-            mode: (c.courier_name.toLowerCase().includes('air') || c.is_surface === false) ? 'Air Express' : 'Surface Ground',
-            isSurface: c.is_surface !== undefined ? Boolean(c.is_surface) : !c.courier_name.toLowerCase().includes('air'),
-            rate: Math.ceil(Number(c.rate) || 0),
-            rawRate: Number(c.rate) || 0,
-            etd: c.etd,
-            days: c.estimated_delivery_days,
-            etdHours: c.etd_hours,
-            cod: c.cod === 1,
-            rating: c.rating || 4.5
-          }))
+          couriers: mappedCouriers
         };
       }
 

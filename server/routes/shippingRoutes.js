@@ -26,7 +26,8 @@ router.post('/calculate', async (req, res) => {
       pickupPostcode,
       shippingMethod = 'standard',
       weightKg = 0.5,
-      subtotal = 0
+      subtotal = 0,
+      cod = 0
     } = req.body;
 
     const targetPin = deliveryPostcode || pincode || zip;
@@ -42,7 +43,8 @@ router.post('/calculate', async (req, res) => {
       pickupPostcode,
       shippingMethod,
       weightKg,
-      subtotal
+      subtotal,
+      cod
     });
 
     res.json(calculation);
@@ -67,7 +69,8 @@ router.get('/calculate', async (req, res) => {
       pickupPostcode,
       shippingMethod = 'standard',
       weightKg = 0.5,
-      subtotal = 0
+      subtotal = 0,
+      cod = 0
     } = req.query;
 
     const targetPin = deliveryPostcode || pincode || zip;
@@ -83,7 +86,8 @@ router.get('/calculate', async (req, res) => {
       pickupPostcode,
       shippingMethod,
       weightKg: Number(weightKg) || 0.5,
-      subtotal: Number(subtotal) || 0
+      subtotal: Number(subtotal) || 0,
+      cod: Number(cod) || 0
     });
 
     res.json(calculation);

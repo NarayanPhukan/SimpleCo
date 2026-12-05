@@ -44,7 +44,10 @@ exports.createOrder = async (req, res) => {
       (paymentMethod && (paymentMethod.toLowerCase().includes('cod') || paymentMethod.toLowerCase().includes('cash on delivery'))) ||
       req.body.isCOD
     );
-    const codHandlingFee = isCOD ? 20 : 0;
+    const explicitHandling = totals && totals.handling !== undefined && totals.handling !== null
+      ? Math.ceil(Number(totals.handling) || 0)
+      : null;
+    let codHandlingFee = explicitHandling !== null ? explicitHandling : (isCOD ? 48 : 0);
 
     // Guaranteed unique order number distinct from product/item codes
     const newOrderId = req.body.orderId && String(req.body.orderId).startsWith('BGC-ORD-')
@@ -160,12 +163,16 @@ exports.createOrder = async (req, res) => {
         deliveryPostcode: normalizedAddress.zip,
         shippingMethod: normalizedShippingMethod,
         weightKg: Math.max(0.4, normalizedItems.length * 0.25),
-        subtotal: subtotalVal
+        subtotal: subtotalVal,
+        cod: isCOD ? 1 : 0
       });
 
       if (shipCalc) {
         if (!hasExplicitShipping && shipCalc.shippingCost) {
           shippingVal = Math.ceil(Number(shipCalc.shippingCost));
+        }
+        if (explicitHandling === null && isCOD && shipCalc.codCharges !== undefined) {
+          codHandlingFee = Math.ceil(Number(shipCalc.codCharges) || 0);
         }
         if (shipCalc.partner?.name) {
           assignedCarrier = `${shipCalc.partner.name} (${shipCalc.distanceKm || 0} km)`;

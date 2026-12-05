@@ -435,11 +435,13 @@ async function calculateShipping({
   pickupPostcode = null,
   shippingMethod = 'standard',
   weightKg = 0.5,
-  subtotal = 0
+  subtotal = 0,
+  cod = 0
 }) {
   const rawMethod = String(shippingMethod || 'standard').toLowerCase();
   const isExpressSelected = rawMethod === 'express' || rawMethod === 'fastest';
   const normalizedMethod = isExpressSelected ? 'express' : 'standard';
+  const isCodRequested = Number(cod) === 1 || cod === true || String(cod).toLowerCase() === 'true';
 
   const targetPin = String(deliveryPostcode || '').replace(/[^0-9]/g, '').slice(0, 6);
 
@@ -468,67 +470,99 @@ async function calculateShipping({
   const distanceInfo = calculateDistanceBetweenPins(originPin, targetPin);
   const distanceKm = distanceInfo.distanceKm;
 
-  // 2. Query delivery partner (Shiprocket live serviceability)
+  // 2. Query delivery partner (Shiprocket live serviceability for both prepaid & COD fees)
   let isLivePartnerRate = false;
   let allCouriers = [];
+  let codCouriers = [];
+  const numericSubtotal = Math.max(0, Number(subtotal || 0));
 
   try {
-    const srResult = await shiprocketService.checkServiceability(originPin, targetPin, weightKg, 0);
+    const [srPrepaid, srCod] = await Promise.all([
+      shiprocketService.checkServiceability(originPin, targetPin, weightKg, 0, numericSubtotal),
+      shiprocketService.checkServiceability(originPin, targetPin, weightKg, 1, numericSubtotal)
+    ]);
 
-    if (srResult && srResult.success && srResult.couriers && srResult.couriers.length > 0) {
-      isLivePartnerRate = !srResult.isSimulated;
-      allCouriers = srResult.couriers;
+    if (srPrepaid && srPrepaid.success && srPrepaid.couriers && srPrepaid.couriers.length > 0) {
+      isLivePartnerRate = !srPrepaid.isSimulated;
+      allCouriers = srPrepaid.couriers;
+    }
+    if (srCod && srCod.success && srCod.couriers && srCod.couriers.length > 0) {
+      codCouriers = srCod.couriers;
     }
   } catch (srErr) {
     // Shiprocket live query failed, use robust distance matrix fallback
   }
 
-  // 3. Resolve both Normal (Xpressbees Surface) and Fastest (Xpressbees Air) options
+  // 3. Resolve both Normal (Xpressbees Surface) and Fastest (Xpressbees Air) options with full Shiprocket charges
   const stdFallback = getFallbackPartnerRate(distanceKm, 'standard');
   const expFallback = getFallbackPartnerRate(distanceKm, 'express');
 
   const liveSurface = pickCourierFromList(allCouriers, false);
   const liveAir = pickCourierFromList(allCouriers, true);
+  const liveSurfaceCod = pickCourierFromList(codCouriers, false);
+  const liveAirCod = pickCourierFromList(codCouriers, true);
 
-  const standardRate = ceilRate(liveSurface ? (liveSurface.rawRate ?? liveSurface.rate) : stdFallback.rate) || stdFallback.rate;
-  const standardPartner = liveSurface?.name || stdFallback.partner;
-  const standardEtd = liveSurface?.days ? `${liveSurface.days} Days` : (liveSurface?.etd || stdFallback.estimatedDays);
-  const standardExpectedDate = computeExpectedDeliveryDate(liveSurface?.etd, liveSurface?.days, stdFallback.daysNumeric);
+  const buildOptionDetails = (livePrepaid, liveCod, fallback, methodKey, label, modeLabel) => {
+    const freightRaw = livePrepaid ? (livePrepaid.freightCharge ?? livePrepaid.rawRate) : fallback.rate;
+    const whatsappRaw = livePrepaid ? (livePrepaid.whatsappCharges || 0) : 0;
+    const coverageRaw = livePrepaid ? (livePrepaid.coverageCharges || 0) : 0;
+    const otherRaw = livePrepaid ? (livePrepaid.otherCharges || 0) : 0;
+    const entryTaxRaw = livePrepaid ? (livePrepaid.entryTax || 0) : 0;
+    const additionalRaw = livePrepaid ? (livePrepaid.additionalCharges || 0) : 0;
 
-  const expressRate = ceilRate(liveAir ? (liveAir.rawRate ?? liveAir.rate) : expFallback.rate) || expFallback.rate;
-  const expressPartner = liveAir?.name || expFallback.partner;
-  const expressEtd = liveAir?.days ? `${liveAir.days} Days` : (liveAir?.etd || expFallback.estimatedDays);
-  const expressExpectedDate = computeExpectedDeliveryDate(liveAir?.etd, liveAir?.days, expFallback.daysNumeric);
+    const totalWithoutCodRaw = livePrepaid ? (livePrepaid.rawRate ?? (freightRaw + additionalRaw)) : fallback.rate;
+    const rate = Math.max(1, ceilRate(totalWithoutCodRaw));
 
-  const chosenOption = isExpressSelected
-    ? {
-        name: expressPartner,
-        mode: 'Air Express',
-        rate: expressRate,
-        estimatedDays: expressEtd,
-        expectedDate: expressExpectedDate,
-        etd: liveAir?.etd || expressEtd,
-        rating: liveAir?.rating || expFallback.rating
-      }
-    : {
-        name: standardPartner,
-        mode: 'Surface Ground',
-        rate: standardRate,
-        estimatedDays: standardEtd,
-        expectedDate: standardExpectedDate,
-        etd: liveSurface?.etd || standardEtd,
-        rating: liveSurface?.rating || stdFallback.rating
-      };
+    // Exact Shiprocket COD charges rounded up cleanly
+    const codRaw = liveCod ? (liveCod.codCharges || 0) : 48;
+    const totalWithCodRaw = liveCod ? (liveCod.rawRateWithCod ?? (totalWithoutCodRaw + codRaw)) : (totalWithoutCodRaw + codRaw);
+    const rateWithCod = Math.max(rate, ceilRate(totalWithCodRaw));
+    const codCharges = Math.max(0, rateWithCod - rate);
 
-  const shippingCost = Math.max(1, ceilRate(chosenOption.rate || 79));
-  const numericSubtotal = Math.max(0, Number(subtotal || 0));
-  const grandTotal = numericSubtotal + shippingCost;
+    return {
+      method: methodKey,
+      label,
+      name: livePrepaid?.name || fallback.partner,
+      mode: modeLabel,
+      rate,
+      rateWithCod,
+      codCharges,
+      freightCharge: Number(Number(freightRaw).toFixed(2)),
+      freightCeil: ceilRate(freightRaw),
+      additionalCharges: Number(Number(additionalRaw).toFixed(2)),
+      additionalChargesCeil: ceilRate(additionalRaw),
+      chargesBreakdown: {
+        freightCharge: Number(Number(freightRaw).toFixed(2)),
+        whatsappCharges: Number(Number(whatsappRaw).toFixed(2)),
+        coverageCharges: Number(Number(coverageRaw).toFixed(2)),
+        otherCharges: Number(Number(otherRaw).toFixed(2)),
+        entryTax: Number(Number(entryTaxRaw).toFixed(2)),
+        codCharges: Number(Number(codRaw).toFixed(2)),
+        totalRawWithoutCod: Number(Number(totalWithoutCodRaw).toFixed(2)),
+        totalRawWithCod: Number(Number(totalWithCodRaw).toFixed(2))
+      },
+      etd: livePrepaid?.days ? `${livePrepaid.days} Days` : (livePrepaid?.etd || fallback.estimatedDays),
+      expectedDate: computeExpectedDeliveryDate(livePrepaid?.etd, livePrepaid?.days, fallback.daysNumeric),
+      rawEtd: livePrepaid?.etd,
+      rating: livePrepaid?.rating || fallback.rating
+    };
+  };
+
+  const standardOpt = buildOptionDetails(liveSurface, liveSurfaceCod, stdFallback, 'standard', 'Normal Delivery', 'Surface Ground');
+  const expressOpt = buildOptionDetails(liveAir, liveAirCod, expFallback, 'express', 'Fastest Delivery', 'Priority Air Express');
+
+  const chosenOption = isExpressSelected ? expressOpt : standardOpt;
+
+  const shippingCost = chosenOption.rate;
+  const codCharges = chosenOption.codCharges;
+  const activeCodFee = isCodRequested ? codCharges : 0;
+  const grandTotal = numericSubtotal + shippingCost + activeCodFee;
 
   const result = {
     success: true,
     originPostcode: originPin,
     deliveryPostcode: targetPin,
-    originCity: distanceInfo.origin?.name || 'North Lakhimpur Studio',
+    originCity: distanceInfo.origin?.name || 'Narayanpur Studio',
     destinationCity: distanceInfo.destination?.name || 'Customer Destination',
     destinationState: distanceInfo.destination?.state || 'India',
     distanceKm,
@@ -538,36 +572,23 @@ async function calculateShipping({
     partner: {
       name: chosenOption.name,
       mode: chosenOption.mode,
-      estimatedDays: chosenOption.estimatedDays,
+      estimatedDays: chosenOption.etd,
       expectedDate: chosenOption.expectedDate,
-      etd: chosenOption.etd,
+      etd: chosenOption.rawEtd || chosenOption.etd,
       rating: chosenOption.rating || 4.7
     },
     expectedDate: chosenOption.expectedDate,
     shippingCost,
+    codCharges,
+    additionalCharges: chosenOption.additionalCharges,
+    chargesBreakdown: chosenOption.chargesBreakdown,
     subtotal: numericSubtotal,
     total: grandTotal,
-    exampleCalculation: `₹${numericSubtotal} (Product price) + ₹${shippingCost} (Shipping charge via ${chosenOption.name}) = ₹${grandTotal} (Total amount)`,
+    exampleCalculation: `₹${numericSubtotal} (Product price) + ₹${shippingCost} (Shipping charge via ${chosenOption.name}${chosenOption.additionalCharges > 0 ? ` incl. ₹${chosenOption.additionalCharges} Shiprocket fee` : ''})${activeCodFee > 0 ? ` + ₹${activeCodFee} (COD fee)` : ''} = ₹${grandTotal} (Total amount)`,
     isLivePartnerRate,
     options: {
-      standard: {
-        method: 'standard',
-        label: 'Normal Delivery',
-        name: standardPartner,
-        rate: standardRate,
-        etd: standardEtd,
-        expectedDate: standardExpectedDate,
-        mode: 'Surface Ground'
-      },
-      express: {
-        method: 'express',
-        label: 'Fastest Delivery',
-        name: expressPartner,
-        rate: expressRate,
-        etd: expressEtd,
-        expectedDate: expressExpectedDate,
-        mode: 'Priority Air Express'
-      }
+      standard: standardOpt,
+      express: expressOpt
     }
   };
 
