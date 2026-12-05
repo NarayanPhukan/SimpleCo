@@ -95,6 +95,8 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
   // Order Tracking Modal State
   const [trackingModalOrder, setTrackingModalOrder] = useState(null);
   const [trackingForm, setTrackingForm] = useState({ carrier: '', trackingNumber: '', estimatedDelivery: '' });
+  const [pendingOrderStatuses, setPendingOrderStatuses] = useState({});
+  const [updatingStatusOrderId, setUpdatingStatusOrderId] = useState(null);
 
   // Invoice & Shipping Label Modal State
   const [invoiceOrder, setInvoiceOrder] = useState(null);
@@ -646,29 +648,24 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
   // ---------------------------------------------------------------------------
   // Order Operations
   // ---------------------------------------------------------------------------
-  const handleAdvanceStage = async (orderId) => {
-    try {
-      const res = await api.advanceOrderStage(orderId);
-      if (res?.data) {
-        setOrders(prev => prev.map(o => (o.orderId === orderId ? res.data : o)));
-      }
-      onShowToast(`Order #${orderId} moved to next stage`, '✓');
-      fetchOrders();
-    } catch (err) {
-      onShowToast(`Failed to advance order: ${err.message}`, '!');
-    }
-  };
-
   const handleUpdateOrderStatus = async (orderId, newStatus) => {
     try {
+      setUpdatingStatusOrderId(orderId);
       const res = await api.updateOrderStatus(orderId, { statusCode: newStatus });
       if (res?.data) {
         setOrders(prev => prev.map(o => (o.orderId === orderId ? res.data : o)));
       }
-      onShowToast(`Order #${orderId} status updated`, '✓');
+      setPendingOrderStatuses(prev => {
+        const next = { ...prev };
+        delete next[orderId];
+        return next;
+      });
+      onShowToast(`Order #${orderId} status updated to "${newStatus}"`, '✓');
       fetchOrders();
     } catch (err) {
       onShowToast(`Failed to update status: ${err.message}`, '!');
+    } finally {
+      setUpdatingStatusOrderId(null);
     }
   };
 
@@ -2804,60 +2801,79 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
 
                             {/* Fulfillment Controls & Actions */}
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', borderTop: `1px solid ${C.border}`, paddingTop: '0.85rem' }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                                <span style={{ fontSize: '0.8rem', color: C.textSecondary }}>Fulfillment Stage:</span>
-                                <select
-                                  value={order.statusCode || 'received'}
-                                  onChange={(e) => handleUpdateOrderStatus(order.orderId, e.target.value)}
-                                  style={{ padding: '0.35rem 0.65rem', borderRadius: '6px', border: `1px solid ${C.border}`, fontSize: '0.8rem', fontWeight: 600 }}
-                                >
-                                  <option value="received">1. Order Confirmed</option>
-                                  <option value="crafted">2. Handcrafting in Progress</option>
-                                  <option value="packed">3. Ribbon Packaging Complete</option>
-                                  <option value="shipped">4. Dispatched with Courier</option>
-                                  <option value="delivered">5. Delivered to Doorstep</option>
-                                  <option value="returned">6. Return Scheduled</option>
-                                  <option value="cancelled">7. Order Cancelled</option>
-                                </select>
+                              {(() => {
+                                const currentStage = order.statusCode || 'received';
+                                const selectedStage = pendingOrderStatuses[order.orderId] ?? currentStage;
+                                const hasPendingChange = selectedStage !== currentStage;
+                                const isUpdating = updatingStatusOrderId === order.orderId;
+                                return (
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                                    <span style={{ fontSize: '0.8rem', color: C.textSecondary }}>Fulfillment Stage:</span>
+                                    <select
+                                      value={selectedStage}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        setPendingOrderStatuses(prev => ({ ...prev, [order.orderId]: val }));
+                                      }}
+                                      style={{
+                                        padding: '0.35rem 0.65rem',
+                                        borderRadius: '6px',
+                                        border: hasPendingChange ? `1.5px solid ${C.navy}` : `1px solid ${C.border}`,
+                                        background: hasPendingChange ? '#F8FAFC' : '#FFFFFF',
+                                        fontSize: '0.8rem',
+                                        fontWeight: 600
+                                      }}
+                                    >
+                                      <option value="received">1. Order Confirmed</option>
+                                      <option value="crafted">2. Handcrafting in Progress</option>
+                                      <option value="packed">3. Ribbon Packaging Complete</option>
+                                      <option value="shipped">4. Dispatched with Courier</option>
+                                      <option value="delivered">5. Delivered to Doorstep</option>
+                                      <option value="returned">6. Return Scheduled</option>
+                                      <option value="cancelled">7. Order Cancelled</option>
+                                    </select>
 
-                                {order.statusCode !== 'delivered' && order.statusCode !== 'cancelled' && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleAdvanceStage(order.orderId)}
-                                    style={{
-                                      background: C.navy,
-                                      color: '#FFFFFF',
-                                      border: 'none',
-                                      padding: '0.38rem 0.75rem',
-                                      borderRadius: '6px',
-                                      fontSize: '0.78rem',
-                                      fontWeight: 700,
-                                      cursor: 'pointer',
-                                      display: 'inline-flex',
-                                      alignItems: 'center',
-                                      gap: '0.35rem'
-                                    }}
-                                  >
-                                    <span>Advance Stage</span>
-                                    <IconArrowRight size={13} />
-                                  </button>
-                                )}
+                                    <button
+                                      type="button"
+                                      disabled={!hasPendingChange || isUpdating}
+                                      onClick={() => handleUpdateOrderStatus(order.orderId, selectedStage)}
+                                      style={{
+                                        background: hasPendingChange ? C.navy : '#E2E8F0',
+                                        color: hasPendingChange ? '#FFFFFF' : '#64748B',
+                                        border: 'none',
+                                        padding: '0.38rem 0.8rem',
+                                        borderRadius: '6px',
+                                        fontSize: '0.78rem',
+                                        fontWeight: 700,
+                                        cursor: hasPendingChange && !isUpdating ? 'pointer' : 'not-allowed',
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '0.35rem',
+                                        transition: 'all 0.15s ease'
+                                      }}
+                                      title={hasPendingChange ? `Confirm updating #${order.orderId} status` : 'Select a stage from the dropdown to update'}
+                                    >
+                                      <IconCheck size={13} />
+                                      <span>{isUpdating ? 'Updating...' : 'Update Status'}</span>
+                                    </button>
 
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setTrackingModalOrder(order);
-                                    setTrackingForm({
-                                      carrier: order.carrier || 'Delhivery Express',
-                                      trackingNumber: order.trackingNumber || `AWB-${order.orderId}`,
-                                      estimatedDelivery: order.estimatedDelivery || '3-4 Days'
-                                    });
-                                  }}
-                                  style={{ background: C.bg, border: `1px solid ${C.border}`, padding: '0.38rem 0.75rem', borderRadius: '6px', fontSize: '0.78rem', cursor: 'pointer', fontWeight: 600 }}
-                                >
-                                  Assign Courier / AWB
-                                </button>
-                              </div>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setTrackingModalOrder(order);
+                                        setTrackingForm({
+                                          carrier: order.carrier || 'Xpressbees Surface',
+                                          trackingNumber: order.trackingNumber || `AWB-${order.orderId}`,
+                                          estimatedDelivery: order.estimatedDelivery || '3-4 Days'
+                                        });
+                                      }}
+                                      style={{ background: C.bg, border: `1px solid ${C.border}`, padding: '0.38rem 0.75rem', borderRadius: '6px', fontSize: '0.78rem', cursor: 'pointer', fontWeight: 600 }}
+                                    >
+                                      Assign Courier / AWB
+                                    </button>
+                                  </div>
+                                );
+                              })()}
 
                               <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                                 {waLink && (
