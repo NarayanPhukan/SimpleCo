@@ -148,29 +148,41 @@ exports.createOrder = async (req, res) => {
     const totalCostVal = normalizedItems.reduce((sum, it) => sum + ((it.costPrice || 0) * it.quantity), 0);
     const totalProfitVal = Math.max(0, subtotalVal - totalCostVal);
     const discountVal = Number(totals?.discount || 0);
-    let shippingVal = Number(totals?.shipping || 0);
-    let assignedCarrier = 'Express Delivery';
+    const rawShippingMethod = String(req.body.shippingMethod || 'standard').toLowerCase();
+    const normalizedShippingMethod = (rawShippingMethod === 'express' || rawShippingMethod === 'fastest') ? 'express' : 'standard';
+    const hasExplicitShipping = totals && totals.shipping !== undefined && totals.shipping !== null;
+    let shippingVal = hasExplicitShipping ? Math.ceil(Number(totals.shipping) || 0) : 0;
+    let assignedCarrier = normalizedShippingMethod === 'express' ? 'Xpressbees Air' : 'Xpressbees Surface';
+    let resolvedEstDate = req.body.estimatedDelivery || estDate;
 
     try {
       const shipCalc = await calculateShipping({
         deliveryPostcode: normalizedAddress.zip,
-        shippingMethod: req.body.shippingMethod || 'standard',
+        shippingMethod: normalizedShippingMethod,
         weightKg: Math.max(0.4, normalizedItems.length * 0.25),
         subtotal: subtotalVal
       });
 
-      if (shipCalc && shipCalc.shippingCost) {
-        if (!shippingVal) {
-          shippingVal = shipCalc.shippingCost;
+      if (shipCalc) {
+        if (!hasExplicitShipping && shipCalc.shippingCost) {
+          shippingVal = Math.ceil(Number(shipCalc.shippingCost));
         }
-        assignedCarrier = `${shipCalc.partner?.name || 'Express Courier'} (${shipCalc.distanceKm || 0} km)`;
+        if (shipCalc.partner?.name) {
+          assignedCarrier = `${shipCalc.partner.name} (${shipCalc.distanceKm || 0} km)`;
+        }
+        if (!req.body.estimatedDelivery && (shipCalc.expectedDate || shipCalc.partner?.expectedDate)) {
+          resolvedEstDate = shipCalc.expectedDate || shipCalc.partner.expectedDate;
+          if (timeline.length > 0) {
+            timeline[timeline.length - 1].time = 'Est. ' + resolvedEstDate;
+          }
+        }
       }
     } catch (shipErr) {
       console.warn('Auto shipping calculation fallback in orderController:', shipErr.message);
     }
 
     const calculatedGrandTotal = Math.max(0, subtotalVal - discountVal + shippingVal + codHandlingFee + Number(totals?.tax || 0));
-    const finalTotal = totals?.total ? Number(totals.total) : calculatedGrandTotal;
+    const finalTotal = totals?.total ? Math.ceil(Number(totals.total)) : calculatedGrandTotal;
 
     const order = await Order.create({
       orderId: newOrderId,
@@ -179,9 +191,10 @@ exports.createOrder = async (req, res) => {
       statusStage: 0,
       statusLabel: 'Order Placed & Yarn Selected',
       statusCode: 'received',
+      shippingMethod: normalizedShippingMethod,
       carrier: assignedCarrier,
       trackingNumber,
-      estimatedDelivery: estDate,
+      estimatedDelivery: resolvedEstDate,
       shippingAddress: normalizedAddress,
       paymentMethod: paymentMethod || (isCOD ? 'Cash on Delivery' : 'Online Payment'),
       paymentStatus: paymentStatus || (isCOD ? 'Pending (Cash on Delivery)' : 'Paid'),

@@ -3,6 +3,7 @@
 // runs against live Shiprocket delivery partner API (Blue Dart, Delhivery, DTDC, etc.),
 // and falls back to distance-based courier partner slabs.
 
+const mongoose = require('mongoose');
 const shiprocketService = require('./shiprocketService');
 const StoreSetting = require('../models/StoreSetting');
 
@@ -227,94 +228,217 @@ function calculateDistanceBetweenPins(originPin, destPin) {
 }
 
 /**
+ * Always round shipping rate UP to the next whole rupee (e.g. 123.98 -> 124, 123.01 -> 124)
+ */
+function ceilRate(val) {
+  const num = Number(val);
+  if (!Number.isFinite(num) || num <= 0) return 0;
+  return Math.ceil(num);
+}
+
+/**
+ * Compute a clean Expected Delivery Date string (e.g. "Thu, 10 Dec 2026")
+ */
+function computeExpectedDeliveryDate(etd, days, fallbackDays = 4) {
+  // Check if Shiprocket returned an explicit calendar date (e.g. "Dec 11, 2026" or "2026-12-11")
+  if (etd && typeof etd === 'string') {
+    const lower = etd.toLowerCase();
+    if (!lower.includes('day') && !lower.includes('dispatch')) {
+      const parsed = new Date(etd);
+      if (!Number.isNaN(parsed.getTime()) && parsed.getTime() > Date.now() - 86400000) {
+        return parsed.toLocaleDateString('en-IN', {
+          timeZone: 'Asia/Kolkata',
+          weekday: 'short',
+          day: 'numeric',
+          month: 'short',
+          year: 'numeric'
+        });
+      }
+    }
+  }
+
+  // Extract transit days (e.g. "4-5" -> 5, "3" -> 3)
+  let transitDays = fallbackDays;
+  const daysStr = String(days || etd || '');
+  const matches = daysStr.match(/\d+/g);
+  if (matches && matches.length > 0) {
+    const nums = matches.map(Number).filter(n => n > 0 && n <= 30);
+    if (nums.length > 0) {
+      transitDays = Math.max(...nums);
+    }
+  }
+
+  const targetDate = new Date(Date.now() + transitDays * 24 * 60 * 60 * 1000);
+  return targetDate.toLocaleDateString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric'
+  });
+}
+
+/**
+ * Match Xpressbees Surface (Normal) or Xpressbees Air (Fastest) from Shiprocket courier list
+ */
+function pickCourierFromList(couriers, isExpress) {
+  if (!Array.isArray(couriers) || couriers.length === 0) return null;
+
+  const byLowestRate = (a, b) => (Number(a.rawRate ?? a.rate) || 0) - (Number(b.rawRate ?? b.rate) || 0);
+
+  if (isExpress) {
+    // Priority 1: Explicit Xpressbees Air
+    const xbAir = couriers.filter(c => {
+      const n = String(c.name || '').toLowerCase();
+      return n.includes('xpressbees') && n.includes('air');
+    }).sort(byLowestRate);
+    if (xbAir.length > 0) return xbAir[0];
+
+    // Priority 2: Any Xpressbees non-surface / Air Express
+    const xbExpress = couriers.filter(c => {
+      const n = String(c.name || '').toLowerCase();
+      const m = String(c.mode || '').toLowerCase();
+      return n.includes('xpressbees') && (c.isSurface === false || m.includes('air'));
+    }).sort(byLowestRate);
+    if (xbExpress.length > 0) return xbExpress[0];
+
+    // Priority 3: Any Air courier
+    const anyAir = couriers.filter(c => {
+      const n = String(c.name || '').toLowerCase();
+      const m = String(c.mode || '').toLowerCase();
+      return n.includes('air') || m.includes('air');
+    }).sort(byLowestRate);
+    if (anyAir.length > 0) return anyAir[0];
+
+    return couriers[0];
+  }
+
+  // Normal / Standard -> Priority 1: Explicit Xpressbees Surface
+  const xbSurface = couriers.filter(c => {
+    const n = String(c.name || '').toLowerCase();
+    return n.includes('xpressbees') && n.includes('surface');
+  }).sort(byLowestRate);
+  if (xbSurface.length > 0) return xbSurface[0];
+
+  // Priority 2: Xpressbees Ground / Surface (non-air)
+  const xbGround = couriers.filter(c => {
+    const n = String(c.name || '').toLowerCase();
+    return n.includes('xpressbees') && !n.includes('air');
+  }).sort(byLowestRate);
+  if (xbGround.length > 0) return xbGround[0];
+
+  // Priority 3: Any Surface courier
+  const anySurface = couriers.filter(c => {
+    const n = String(c.name || '').toLowerCase();
+    const m = String(c.mode || '').toLowerCase();
+    return n.includes('surface') || m.includes('surface');
+  }).sort(byLowestRate);
+  if (anySurface.length > 0) return anySurface[0];
+
+  return [...couriers].sort(byLowestRate)[0];
+}
+
+/**
  * Fallback courier partner distance pricing matrix
+ * Normal -> Xpressbees Surface | Fastest -> Xpressbees Air
  */
 function getFallbackPartnerRate(distanceKm, method = 'standard') {
-  const isExpress = String(method).toLowerCase() === 'express';
+  const m = String(method || 'standard').toLowerCase();
+  const isExpress = m === 'express' || m === 'fastest';
 
   if (isExpress) {
     if (distanceKm <= 50) {
       return {
-        partner: 'Blue Dart Air Express',
+        partner: 'Xpressbees Air',
         mode: 'Air Express',
         rate: 89,
-        estimatedDays: '1 Day',
+        estimatedDays: '1-2 Days',
+        daysNumeric: 2,
         rating: 4.9
       };
     } else if (distanceKm <= 300) {
       return {
-        partner: 'Blue Dart Air Express',
+        partner: 'Xpressbees Air',
         mode: 'Air Express',
         rate: 119,
         estimatedDays: '1-2 Days',
+        daysNumeric: 2,
         rating: 4.8
       };
     } else if (distanceKm <= 1000) {
       return {
-        partner: 'Blue Dart Air Express',
+        partner: 'Xpressbees Air',
         mode: 'Air Express',
         rate: 139,
-        estimatedDays: '1-2 Days',
+        estimatedDays: '2 Days',
+        daysNumeric: 2,
         rating: 4.8
       };
     } else if (distanceKm <= 2000) {
       return {
-        partner: 'Blue Dart Air Express',
+        partner: 'Xpressbees Air',
         mode: 'Air Express',
         rate: 159,
-        estimatedDays: '2 Days',
+        estimatedDays: '2-3 Days',
+        daysNumeric: 3,
         rating: 4.7
       };
     } else {
       return {
-        partner: 'Blue Dart Air Express',
+        partner: 'Xpressbees Air',
         mode: 'Air Express',
         rate: 189,
         estimatedDays: '2-3 Days',
+        daysNumeric: 3,
         rating: 4.7
       };
     }
   }
 
-  // Standard Surface Delivery
+  // Normal / Standard Delivery -> Xpressbees Surface
   if (distanceKm <= 50) {
     return {
-      partner: 'Delhivery Local Surface',
+      partner: 'Xpressbees Surface',
       mode: 'Surface Ground',
       rate: 49,
-      estimatedDays: '1-2 Days',
+      estimatedDays: '2 Days',
+      daysNumeric: 2,
       rating: 4.8
     };
   } else if (distanceKm <= 300) {
     return {
-      partner: 'Delhivery Regional Surface',
+      partner: 'Xpressbees Surface',
       mode: 'Surface Ground',
       rate: 69,
-      estimatedDays: '2-3 Days',
+      estimatedDays: '3 Days',
+      daysNumeric: 3,
       rating: 4.7
     };
   } else if (distanceKm <= 1000) {
     return {
-      partner: 'Blue Dart Surface',
+      partner: 'Xpressbees Surface',
       mode: 'Surface Ground',
       rate: 89,
       estimatedDays: '3-4 Days',
+      daysNumeric: 4,
       rating: 4.7
     };
   } else if (distanceKm <= 2000) {
     return {
-      partner: 'DTDC Surface Express',
+      partner: 'Xpressbees Surface',
       mode: 'Surface Ground',
       rate: 109,
       estimatedDays: '4-5 Days',
+      daysNumeric: 5,
       rating: 4.6
     };
   } else {
     return {
-      partner: 'India Post Speed Post / Surface',
+      partner: 'Xpressbees Surface',
       mode: 'Surface Ground',
       rate: 139,
       estimatedDays: '5-6 Days',
+      daysNumeric: 6,
       rating: 4.5
     };
   }
@@ -323,6 +447,7 @@ function getFallbackPartnerRate(distanceKm, method = 'standard') {
 /**
  * Main Shipping Calculation Function:
  * Automatically detects shipping charge by calculating distance and running it against delivery partner
+ * Supports Normal (Xpressbees Surface) and Fastest (Xpressbees Air) with ceiling-rounded rates.
  */
 async function calculateShipping({
   deliveryPostcode,
@@ -331,11 +456,15 @@ async function calculateShipping({
   weightKg = 0.5,
   subtotal = 0
 }) {
+  const rawMethod = String(shippingMethod || 'standard').toLowerCase();
+  const isExpressSelected = rawMethod === 'express' || rawMethod === 'fastest';
+  const normalizedMethod = isExpressSelected ? 'express' : 'standard';
+
   const targetPin = String(deliveryPostcode || '').replace(/[^0-9]/g, '').slice(0, 6);
 
   // Retrieve store origin from StoreSetting or default to North Lakhimpur (787001)
   let originPin = pickupPostcode;
-  if (!originPin) {
+  if (!originPin && mongoose.connection.readyState === 1) {
     try {
       const config = await StoreSetting.findOne({ key: 'main_store_config' });
       if (config && config.studioAddress) {
@@ -354,76 +483,59 @@ async function calculateShipping({
 
   // 2. Query delivery partner (Shiprocket live serviceability)
   let isLivePartnerRate = false;
-  let chosenCourier = null;
   let allCouriers = [];
 
   try {
     const srResult = await shiprocketService.checkServiceability(originPin, targetPin, weightKg, 0);
 
     if (srResult && srResult.success && srResult.couriers && srResult.couriers.length > 0) {
-      isLivePartnerRate = true;
+      isLivePartnerRate = !srResult.isSimulated;
       allCouriers = srResult.couriers;
-
-      const isExpress = String(shippingMethod).toLowerCase() === 'express';
-
-      if (isExpress) {
-        // Find top air courier
-        const airCourier = allCouriers.find(c => c.mode?.toLowerCase().includes('air') || c.name?.toLowerCase().includes('air'));
-        chosenCourier = airCourier || allCouriers[0];
-      } else {
-        // Find top surface courier (cost-effective)
-        const surfaceCourier = allCouriers.find(c => c.mode?.toLowerCase().includes('surface') || c.name?.toLowerCase().includes('surface'));
-        chosenCourier = surfaceCourier || allCouriers[allCouriers.length - 1] || allCouriers[0];
-      }
     }
   } catch (srErr) {
     // Shiprocket live query failed, use robust distance matrix fallback
   }
 
-  // 3. Fallback if live partner not available
-  if (!chosenCourier) {
-    const fallback = getFallbackPartnerRate(distanceKm, shippingMethod);
-    chosenCourier = {
-      name: fallback.partner,
-      mode: fallback.mode,
-      rate: fallback.rate,
-      days: fallback.estimatedDays,
-      etd: `${fallback.estimatedDays} from dispatch`,
-      rating: fallback.rating
-    };
-  }
+  // 3. Resolve both Normal (Xpressbees Surface) and Fastest (Xpressbees Air) options
+  const stdFallback = getFallbackPartnerRate(distanceKm, 'standard');
+  const expFallback = getFallbackPartnerRate(distanceKm, 'express');
 
-  const shippingCost = Math.max(1, Math.round(chosenCourier.rate || 79));
+  const liveSurface = pickCourierFromList(allCouriers, false);
+  const liveAir = pickCourierFromList(allCouriers, true);
+
+  const standardRate = ceilRate(liveSurface ? (liveSurface.rawRate ?? liveSurface.rate) : stdFallback.rate) || stdFallback.rate;
+  const standardPartner = liveSurface?.name || stdFallback.partner;
+  const standardEtd = liveSurface?.days ? `${liveSurface.days} Days` : (liveSurface?.etd || stdFallback.estimatedDays);
+  const standardExpectedDate = computeExpectedDeliveryDate(liveSurface?.etd, liveSurface?.days, stdFallback.daysNumeric);
+
+  const expressRate = ceilRate(liveAir ? (liveAir.rawRate ?? liveAir.rate) : expFallback.rate) || expFallback.rate;
+  const expressPartner = liveAir?.name || expFallback.partner;
+  const expressEtd = liveAir?.days ? `${liveAir.days} Days` : (liveAir?.etd || expFallback.estimatedDays);
+  const expressExpectedDate = computeExpectedDeliveryDate(liveAir?.etd, liveAir?.days, expFallback.daysNumeric);
+
+  const chosenOption = isExpressSelected
+    ? {
+        name: expressPartner,
+        mode: 'Air Express',
+        rate: expressRate,
+        estimatedDays: expressEtd,
+        expectedDate: expressExpectedDate,
+        etd: liveAir?.etd || expressEtd,
+        rating: liveAir?.rating || expFallback.rating
+      }
+    : {
+        name: standardPartner,
+        mode: 'Surface Ground',
+        rate: standardRate,
+        estimatedDays: standardEtd,
+        expectedDate: standardExpectedDate,
+        etd: liveSurface?.etd || standardEtd,
+        rating: liveSurface?.rating || stdFallback.rating
+      };
+
+  const shippingCost = Math.max(1, ceilRate(chosenOption.rate || 79));
   const numericSubtotal = Math.max(0, Number(subtotal || 0));
   const grandTotal = numericSubtotal + shippingCost;
-
-  // Build standard vs express comparison for the customer
-  let standardRate = 0;
-  let standardPartner = '';
-  let standardEtd = '';
-  let expressRate = 0;
-  let expressPartner = '';
-  let expressEtd = '';
-
-  if (allCouriers.length > 0) {
-    const surf = allCouriers.find(c => c.mode?.toLowerCase().includes('surface')) || allCouriers[0];
-    const air = allCouriers.find(c => c.mode?.toLowerCase().includes('air')) || allCouriers[allCouriers.length - 1];
-    standardRate = Math.round(surf.rate);
-    standardPartner = surf.name;
-    standardEtd = surf.days ? `${surf.days} Days` : (surf.etd || '3-4 Days');
-    expressRate = Math.round(air.rate);
-    expressPartner = air.name;
-    expressEtd = air.days ? `${air.days} Days` : (air.etd || '1-2 Days');
-  } else {
-    const stdFallback = getFallbackPartnerRate(distanceKm, 'standard');
-    const expFallback = getFallbackPartnerRate(distanceKm, 'express');
-    standardRate = stdFallback.rate;
-    standardPartner = stdFallback.partner;
-    standardEtd = stdFallback.estimatedDays;
-    expressRate = expFallback.rate;
-    expressPartner = expFallback.partner;
-    expressEtd = expFallback.estimatedDays;
-  }
 
   const result = {
     success: true,
@@ -435,32 +547,38 @@ async function calculateShipping({
     distanceKm,
     distanceLabel: `${distanceKm} km from ${distanceInfo.origin?.name || 'Studio'}`,
     zone: distanceInfo.zone,
-    shippingMethod: String(shippingMethod).toLowerCase(),
+    shippingMethod: normalizedMethod,
     partner: {
-      name: chosenCourier.name,
-      mode: chosenCourier.mode,
-      estimatedDays: chosenCourier.days ? `${chosenCourier.days} Days` : (chosenCourier.etd || '2-4 Days'),
-      etd: chosenCourier.etd,
-      rating: chosenCourier.rating || 4.7
+      name: chosenOption.name,
+      mode: chosenOption.mode,
+      estimatedDays: chosenOption.estimatedDays,
+      expectedDate: chosenOption.expectedDate,
+      etd: chosenOption.etd,
+      rating: chosenOption.rating || 4.7
     },
+    expectedDate: chosenOption.expectedDate,
     shippingCost,
     subtotal: numericSubtotal,
     total: grandTotal,
-    exampleCalculation: `₹${numericSubtotal} (Product price) + ₹${shippingCost} (Shipping charge via ${chosenCourier.name}) = ₹${grandTotal} (Total amount)`,
+    exampleCalculation: `₹${numericSubtotal} (Product price) + ₹${shippingCost} (Shipping charge via ${chosenOption.name}) = ₹${grandTotal} (Total amount)`,
     isLivePartnerRate,
     options: {
       standard: {
         method: 'standard',
+        label: 'Normal Delivery',
         name: standardPartner,
         rate: standardRate,
         etd: standardEtd,
+        expectedDate: standardExpectedDate,
         mode: 'Surface Ground'
       },
       express: {
         method: 'express',
+        label: 'Fastest Delivery',
         name: expressPartner,
         rate: expressRate,
         etd: expressEtd,
+        expectedDate: expressExpectedDate,
         mode: 'Priority Air Express'
       }
     }

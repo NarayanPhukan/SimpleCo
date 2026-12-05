@@ -148,11 +148,11 @@ class ShiprocketService {
         etd: '3-4 Days',
         codAvailable: true,
         prepaidAvailable: true,
-        courier: 'Express Surface & Air Network',
+        courier: 'Xpressbees Surface & Air Network',
         rate: 79,
         couriers: [
-          { name: 'Priority Air Express', rate: 149, etd: '2-3 Days', days: '2-3', cod: true, rating: 4.9 },
-          { name: 'Standard Surface Delivery', rate: 79, etd: '3-5 Days', days: '3-5', cod: true, rating: 4.7 }
+          { name: 'Xpressbees Air', mode: 'Air Express', isSurface: false, rate: 149, rawRate: 149, etd: '2-3 Days', days: '2-3', cod: true, rating: 4.9 },
+          { name: 'Xpressbees Surface', mode: 'Surface Ground', isSurface: true, rate: 79, rawRate: 79, etd: '4-6 Days', days: '4-6', cod: true, rating: 4.7 }
         ]
       };
     }
@@ -184,14 +184,18 @@ class ShiprocketService {
           codAvailable: hasCod,
           prepaidAvailable: true,
           courier: topCourier.courier_name,
-          rate: topCourier.rate,
+          rate: Math.ceil(Number(topCourier.rate) || 0),
           totalCouriersCount: courierList.length,
-          couriers: courierList.slice(0, 8).map(c => ({
+          couriers: courierList.map(c => ({
+            id: c.courier_company_id,
             name: c.courier_name,
-            mode: c.courier_name.toLowerCase().includes('air') ? 'Air Express' : 'Surface Ground',
-            rate: Math.round(c.rate),
+            mode: (c.courier_name.toLowerCase().includes('air') || c.is_surface === false) ? 'Air Express' : 'Surface Ground',
+            isSurface: c.is_surface !== undefined ? Boolean(c.is_surface) : !c.courier_name.toLowerCase().includes('air'),
+            rate: Math.ceil(Number(c.rate) || 0),
+            rawRate: Number(c.rate) || 0,
             etd: c.etd,
             days: c.estimated_delivery_days,
+            etdHours: c.etd_hours,
             cod: c.cod === 1,
             rating: c.rating || 4.5
           }))

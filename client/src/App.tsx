@@ -130,6 +130,7 @@ export type Product = {
   sizes?: string[];
   inStock?: boolean;
   sku?: string;
+  weight?: number;
 };
 
 const CATEGORY_METADATA: Record<string, { note: string; defaultImage?: string }> = {
@@ -380,6 +381,7 @@ function App() {
     items: any[];
   } | null>(null);
   const [checkoutPaymentMethod, setCheckoutPaymentMethod] = useState<"online" | "cod">("online");
+  const [checkoutShippingMethod, setCheckoutShippingMethod] = useState<"standard" | "express">("standard");
   const [userOrders, setUserOrders] = useState<any[]>([]);
   const [loadingOrders, setLoadingOrders] = useState(false);
 
@@ -414,6 +416,12 @@ function App() {
     originCity: string;
     destinationCity: string;
     exampleCalculation: string;
+    expectedDate?: string;
+    estimatedDays?: string;
+    options?: {
+      standard: { name: string; rate: number; etd: string; expectedDate: string; mode: string };
+      express: { name: string; rate: number; etd: string; expectedDate: string; mode: string };
+    };
   } | null>(null);
   const [calculatingShipping, setCalculatingShipping] = useState(false);
   const [showAdminPanel, setShowAdminPanel] = useState(false);
@@ -478,52 +486,112 @@ function App() {
       let isCurrent = true;
       setCalculatingShipping(true);
 
+      const totalWeightKg = Math.max(
+        0.5,
+        cart.reduce((sum, it) => sum + ((Number((it.product as any)?.weight) || 250) / 1000) * it.quantity, 0),
+      );
+
+      const formatFallbackDate = (daysAhead: number) =>
+        new Date(Date.now() + daysAhead * 24 * 60 * 60 * 1000).toLocaleDateString("en-IN", {
+          timeZone: "Asia/Kolkata",
+          weekday: "short",
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+        });
+
+      const normalizeShippingPayload = (data: any) => {
+        const stdOpt = data.options?.standard;
+        const expOpt = data.options?.express;
+        const isExpress = checkoutShippingMethod === "express";
+        const activeOpt = isExpress ? expOpt : stdOpt;
+        const roundedCost = Math.ceil(Number(activeOpt?.rate ?? data.shippingCost) || 0);
+        const stdRate = Math.ceil(Number(stdOpt?.rate ?? data.shippingCost) || 79);
+        const expRate = Math.ceil(Number(expOpt?.rate) || Math.max(stdRate + 50, 149));
+        return {
+          shippingCost: roundedCost,
+          partnerName: activeOpt?.name || data.partner?.name || (isExpress ? "Xpressbees Air" : "Xpressbees Surface"),
+          distanceKm: Number(data.distanceKm) || 0,
+          originCity: data.originCity || "North Lakhimpur Studio",
+          destinationCity: data.destinationCity || "Delivery Destination",
+          exampleCalculation: data.exampleCalculation || "",
+          expectedDate: activeOpt?.expectedDate || data.expectedDate || data.partner?.expectedDate || formatFallbackDate(isExpress ? 2 : 5),
+          estimatedDays: activeOpt?.etd || data.partner?.estimatedDays || (isExpress ? "2-3 Days" : "4-5 Days"),
+          options: {
+            standard: {
+              name: stdOpt?.name || "Xpressbees Surface",
+              rate: stdRate,
+              etd: stdOpt?.etd || "4-5 Days",
+              expectedDate: stdOpt?.expectedDate || formatFallbackDate(5),
+              mode: stdOpt?.mode || "Surface Ground",
+            },
+            express: {
+              name: expOpt?.name || "Xpressbees Air",
+              rate: expRate,
+              etd: expOpt?.etd || "2-3 Days",
+              expectedDate: expOpt?.expectedDate || formatFallbackDate(2),
+              mode: expOpt?.mode || "Priority Air Express",
+            },
+          },
+        };
+      };
+
       const tryFetch = async () => {
+        const qs = `deliveryPostcode=${cleanPin}&subtotal=${total}&shippingMethod=${checkoutShippingMethod}&weightKg=${totalWeightKg.toFixed(2)}`;
         try {
-          const res = await fetch(`${API_BASE}/shipping/calculate?deliveryPostcode=${cleanPin}&subtotal=${total}`);
+          const res = await fetch(`${API_BASE}/shipping/calculate?${qs}`);
           if (res.ok) {
             const data = await res.json();
             if (isCurrent && data?.success) {
-              setShippingInfo({
-                shippingCost: Number(data.shippingCost) || 0,
-                partnerName: data.partner?.name || "Standard Surface",
-                distanceKm: Number(data.distanceKm) || 0,
-                originCity: data.originCity || "North Lakhimpur Studio",
-                destinationCity: data.destinationCity || "Delivery Destination",
-                exampleCalculation: data.exampleCalculation || "",
-              });
+              setShippingInfo(normalizeShippingPayload(data));
               return;
             }
           }
         } catch (_) {}
 
         try {
-          const res2 = await fetch(`${CLOUD_API_BASE}/shipping/calculate?deliveryPostcode=${cleanPin}&subtotal=${total}`);
+          const res2 = await fetch(`${CLOUD_API_BASE}/shipping/calculate?${qs}`);
           if (res2.ok) {
             const data2 = await res2.json();
             if (isCurrent && data2?.success) {
-              setShippingInfo({
-                shippingCost: Number(data2.shippingCost) || 0,
-                partnerName: data2.partner?.name || "Standard Surface",
-                distanceKm: Number(data2.distanceKm) || 0,
-                originCity: data2.originCity || "North Lakhimpur Studio",
-                destinationCity: data2.destinationCity || "Delivery Destination",
-                exampleCalculation: data2.exampleCalculation || "",
-              });
+              setShippingInfo(normalizeShippingPayload(data2));
               return;
             }
           }
         } catch (_) {}
 
         if (isCurrent) {
-          const fallbackCost = cleanPin.startsWith("78") ? 62 : 99;
+          const surfaceFallback = Math.ceil(cleanPin.startsWith("78") ? 62 : 99);
+          const airFallback = Math.ceil(cleanPin.startsWith("78") ? 119 : 159);
+          const isExpress = checkoutShippingMethod === "express";
+          const activeRate = isExpress ? airFallback : surfaceFallback;
+          const activePartner = isExpress ? "Xpressbees Air" : "Xpressbees Surface";
+          const activeDate = formatFallbackDate(isExpress ? 2 : 5);
           setShippingInfo({
-            shippingCost: fallbackCost,
-            partnerName: cleanPin.startsWith("78") ? "Regional Assam Express" : "National Surface Express",
+            shippingCost: activeRate,
+            partnerName: activePartner,
             distanceKm: cleanPin.startsWith("78") ? 45 : 1200,
             originCity: "North Lakhimpur Studio",
             destinationCity: "Delivery Address",
-            exampleCalculation: `₹${total} (Product price) + ₹${fallbackCost} (Shipping charge) = ₹${total + fallbackCost} (Total amount)`,
+            expectedDate: activeDate,
+            estimatedDays: isExpress ? "2-3 Days" : "4-5 Days",
+            exampleCalculation: `₹${total} (Product price) + ₹${activeRate} (Shipping charge via ${activePartner}) = ₹${total + activeRate} (Total amount)`,
+            options: {
+              standard: {
+                name: "Xpressbees Surface",
+                rate: surfaceFallback,
+                etd: "4-5 Days",
+                expectedDate: formatFallbackDate(5),
+                mode: "Surface Ground",
+              },
+              express: {
+                name: "Xpressbees Air",
+                rate: airFallback,
+                etd: "2-3 Days",
+                expectedDate: formatFallbackDate(2),
+                mode: "Priority Air Express",
+              },
+            },
           });
         }
       };
@@ -536,7 +604,7 @@ function App() {
         isCurrent = false;
       };
     }
-  }, [checkoutPin, total, page]);
+  }, [checkoutPin, total, page, checkoutShippingMethod, cart]);
 
   // Dynamically derive categories exclusively from active admin-uploaded products
   const categories = Array.from(new Set(products.map((p) => p.category))).map((catName) => {
@@ -709,6 +777,7 @@ function App() {
               sizes: Array.isArray(p.sizes) ? p.sizes : [],
               inStock: p.inStock !== false,
               sku: p.sku || "",
+              weight: Number(p.weight) || 250,
             }));
 
             setProducts(mapped);
@@ -1088,7 +1157,31 @@ function App() {
 
     const isCOD = checkoutPaymentMethod === "cod";
     const codHandlingFee = isCOD ? 20 : 0;
-    const effectiveShipping = total >= 2500 ? 0 : (shippingInfo?.shippingCost ?? (total ? 99 : 0));
+    const isExpressShipping = checkoutShippingMethod === "express";
+    const activeShippingOpt = shippingInfo?.options
+      ? isExpressShipping
+        ? shippingInfo.options.express
+        : shippingInfo.options.standard
+      : null;
+    const resolvedPartnerName =
+      activeShippingOpt?.name ||
+      shippingInfo?.partnerName ||
+      (isExpressShipping ? "Xpressbees Air" : "Xpressbees Surface");
+    const resolvedExpectedDate =
+      activeShippingOpt?.expectedDate ||
+      shippingInfo?.expectedDate ||
+      new Date(Date.now() + (isExpressShipping ? 2 : 5) * 24 * 60 * 60 * 1000).toLocaleDateString("en-IN", {
+        timeZone: "Asia/Kolkata",
+        weekday: "short",
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      });
+    const rawShippingRate = Math.ceil(
+      Number(activeShippingOpt?.rate ?? shippingInfo?.shippingCost ?? (isExpressShipping ? 149 : 79)) || 0,
+    );
+    const effectiveShipping =
+      !total ? 0 : !isExpressShipping && total >= 2500 ? 0 : rawShippingRate;
     const grandTotal = total + effectiveShipping + codHandlingFee;
 
     const recipientFullName =
@@ -1098,6 +1191,8 @@ function App() {
       try {
         const orderPayload = {
           userEmail: (checkoutEmail || user.email).trim().toLowerCase(),
+          shippingMethod: checkoutShippingMethod,
+          estimatedDelivery: resolvedExpectedDate,
           shippingAddress: {
             recipientName: recipientFullName,
             phone: checkoutPhone || user.phone || "+91 98200 00000",
@@ -1139,8 +1234,8 @@ function App() {
         setPlacedOrder({
           orderId: created.orderId || fallbackOrderId,
           trackingNumber: created.trackingNumber || `TRK-BGC-${Date.now()}-IN`,
-          carrier: created.carrier || shippingInfo?.partnerName || "Regional Assam Express",
-          estimatedDelivery: created.estimatedDelivery || "4-5 Business Days",
+          carrier: created.carrier || resolvedPartnerName,
+          estimatedDelivery: created.estimatedDelivery || resolvedExpectedDate,
           total: grandTotal,
           paymentMethod: "Cash on Delivery",
           shippingAddress: orderPayload.shippingAddress,
@@ -1173,6 +1268,8 @@ function App() {
           try {
             const orderPayload = {
               userEmail: (checkoutEmail || user.email).trim().toLowerCase(),
+              shippingMethod: checkoutShippingMethod,
+              estimatedDelivery: resolvedExpectedDate,
               shippingAddress: {
                 recipientName: recipientFullName,
                 phone: checkoutPhone || user.phone || "+91 98200 00000",
@@ -1219,8 +1316,8 @@ function App() {
             setPlacedOrder({
               orderId: created.orderId || fallbackOrderId,
               trackingNumber: created.trackingNumber || `TRK-BGC-${Date.now()}-IN`,
-              carrier: created.carrier || shippingInfo?.partnerName || "Regional Assam Express",
-              estimatedDelivery: created.estimatedDelivery || "4-5 Business Days",
+              carrier: created.carrier || resolvedPartnerName,
+              estimatedDelivery: created.estimatedDelivery || resolvedExpectedDate,
               total: grandTotal,
               paymentMethod: "Online Payment",
               shippingAddress: orderPayload.shippingAddress,
@@ -2434,7 +2531,115 @@ function App() {
                   onChange={(e) => setCheckoutPhone(e.target.value)}
                 />
               </label>
-              <h3>03 · Payment</h3>
+              <h3>03 · Delivery Method</h3>
+              {(() => {
+                const stdOpt = shippingInfo?.options?.standard;
+                const expOpt = shippingInfo?.options?.express;
+                const stdRate = Math.ceil(Number(stdOpt?.rate ?? (checkoutShippingMethod === "standard" ? shippingInfo?.shippingCost : undefined) ?? 79) || 79);
+                const expRate = Math.ceil(Number(expOpt?.rate ?? (checkoutShippingMethod === "express" ? shippingInfo?.shippingCost : undefined) ?? 149) || 149);
+                const isStdFree = total >= 2500;
+                const fallbackDate = (days: number) =>
+                  new Date(Date.now() + days * 24 * 60 * 60 * 1000).toLocaleDateString("en-IN", {
+                    timeZone: "Asia/Kolkata",
+                    weekday: "short",
+                    day: "numeric",
+                    month: "short",
+                    year: "numeric",
+                  });
+                const stdDate = stdOpt?.expectedDate || fallbackDate(5);
+                const expDate = expOpt?.expectedDate || fallbackDate(2);
+                return (
+                  <div style={{ display: "flex", flexDirection: "column", gap: "12px", marginBottom: "8px" }}>
+                    {/* Option 1: Normal Delivery (Xpressbees Surface) */}
+                    <div
+                      className={`payment-option-card ${checkoutShippingMethod === "standard" ? "selected" : ""}`}
+                      onClick={() => setCheckoutShippingMethod("standard")}
+                      style={{
+                        padding: "16px 18px",
+                        background: checkoutShippingMethod === "standard" ? "#fbf9f5" : "#ffffff",
+                        border: checkoutShippingMethod === "standard" ? "1.5px solid #202020" : "1px solid #e4ddd3",
+                        borderRadius: "6px",
+                        cursor: "pointer",
+                        transition: "all 0.15s ease",
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "6px", gap: "8px" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                          <input
+                            type="radio"
+                            id="delivery-normal"
+                            name="deliveryMethod"
+                            value="standard"
+                            checked={checkoutShippingMethod === "standard"}
+                            onChange={() => setCheckoutShippingMethod("standard")}
+                            style={{ accentColor: "#202020", width: "17px", height: "17px", cursor: "pointer" }}
+                          />
+                          <label
+                            htmlFor="delivery-normal"
+                            style={{ fontWeight: 600, color: "#202020", cursor: "pointer", fontSize: "13.5px" }}
+                          >
+                            1. Normal Delivery ({stdOpt?.name || "Xpressbees Surface"})
+                          </label>
+                        </div>
+                        <span style={{ fontWeight: 700, fontSize: "13.5px", color: isStdFree ? "#1e5422" : "#202020", whiteSpace: "nowrap" }}>
+                          {calculatingShipping ? "Calculating…" : isStdFree ? "Complimentary" : money(stdRate)}
+                        </span>
+                      </div>
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "6px", margin: "4px 0 0 27px", fontSize: "12px", color: "#66615b" }}>
+                        <span>{stdOpt?.name || "Xpressbees Surface"} · {stdOpt?.etd || "4-5 Days"}</span>
+                        <span style={{ color: "#263B59", fontWeight: 600 }}>
+                          Expected by {stdDate}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Option 2: Fastest Delivery (Xpressbees Air) */}
+                    <div
+                      className={`payment-option-card ${checkoutShippingMethod === "express" ? "selected" : ""}`}
+                      onClick={() => setCheckoutShippingMethod("express")}
+                      style={{
+                        padding: "16px 18px",
+                        background: checkoutShippingMethod === "express" ? "#fbf9f5" : "#ffffff",
+                        border: checkoutShippingMethod === "express" ? "1.5px solid #202020" : "1px solid #e4ddd3",
+                        borderRadius: "6px",
+                        cursor: "pointer",
+                        transition: "all 0.15s ease",
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "6px", gap: "8px" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                          <input
+                            type="radio"
+                            id="delivery-fastest"
+                            name="deliveryMethod"
+                            value="express"
+                            checked={checkoutShippingMethod === "express"}
+                            onChange={() => setCheckoutShippingMethod("express")}
+                            style={{ accentColor: "#202020", width: "17px", height: "17px", cursor: "pointer" }}
+                          />
+                          <label
+                            htmlFor="delivery-fastest"
+                            style={{ fontWeight: 600, color: "#202020", cursor: "pointer", fontSize: "13.5px" }}
+                          >
+                            2. Fastest Delivery ({expOpt?.name || "Xpressbees Air"})
+                          </label>
+                        </div>
+                        <span style={{ fontWeight: 700, fontSize: "13.5px", color: "#202020", whiteSpace: "nowrap" }}>
+                          {calculatingShipping ? "Calculating…" : money(expRate)}
+                        </span>
+                      </div>
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "6px", margin: "4px 0 0 27px", fontSize: "12px", color: "#66615b" }}>
+                        <span>{expOpt?.name || "Xpressbees Air"} · {expOpt?.etd || "2-3 Days"}</span>
+                        <span style={{ color: "#1e5422", fontWeight: 600 }}>
+                          Expected by {expDate}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              <h3>04 · Payment</h3>
 
               {/* Option 1: Online Payment */}
               <div
@@ -2571,7 +2776,17 @@ function App() {
               )}
 
               {(() => {
-                const effectiveShipping = total >= 2500 ? 0 : (shippingInfo?.shippingCost ?? (total ? 99 : 0));
+                const isExpressShipping = checkoutShippingMethod === "express";
+                const activeOpt = shippingInfo?.options
+                  ? isExpressShipping
+                    ? shippingInfo.options.express
+                    : shippingInfo.options.standard
+                  : null;
+                const rawRate = Math.ceil(
+                  Number(activeOpt?.rate ?? shippingInfo?.shippingCost ?? (isExpressShipping ? 149 : 79)) || 0,
+                );
+                const effectiveShipping =
+                  !total ? 0 : !isExpressShipping && total >= 2500 ? 0 : rawRate;
                 const codHandling = checkoutPaymentMethod === "cod" ? 20 : 0;
                 const grandTotal = total + effectiveShipping + codHandling;
                 return (
@@ -2614,7 +2829,31 @@ function App() {
                 </div>
               ))}
               {(() => {
-                const effectiveShipping = total >= 2500 ? 0 : (shippingInfo?.shippingCost ?? (total ? 99 : 0));
+                const isExpressShipping = checkoutShippingMethod === "express";
+                const activeOpt = shippingInfo?.options
+                  ? isExpressShipping
+                    ? shippingInfo.options.express
+                    : shippingInfo.options.standard
+                  : null;
+                const activePartner =
+                  activeOpt?.name ||
+                  shippingInfo?.partnerName ||
+                  (isExpressShipping ? "Xpressbees Air" : "Xpressbees Surface");
+                const activeExpectedDate =
+                  activeOpt?.expectedDate ||
+                  shippingInfo?.expectedDate ||
+                  new Date(Date.now() + (isExpressShipping ? 2 : 5) * 24 * 60 * 60 * 1000).toLocaleDateString("en-IN", {
+                    timeZone: "Asia/Kolkata",
+                    weekday: "short",
+                    day: "numeric",
+                    month: "short",
+                    year: "numeric",
+                  });
+                const rawRate = Math.ceil(
+                  Number(activeOpt?.rate ?? shippingInfo?.shippingCost ?? (isExpressShipping ? 149 : 79)) || 0,
+                );
+                const effectiveShipping =
+                  !total ? 0 : !isExpressShipping && total >= 2500 ? 0 : rawRate;
                 const codHandling = checkoutPaymentMethod === "cod" ? 20 : 0;
                 const grandTotal = total + effectiveShipping + codHandling;
                 return (
@@ -2625,15 +2864,20 @@ function App() {
                     </div>
                     <div className="summary-line">
                       <span>
-                        Delivery
-                        {shippingInfo ? ` (${shippingInfo.partnerName})` : ""}
+                        Delivery ({activePartner})
                       </span>
                       <span>
-                        {total >= 2500 || !total
+                        {!total || (!isExpressShipping && total >= 2500)
                           ? "Complimentary"
                           : calculatingShipping
                             ? "Calculating…"
                             : money(effectiveShipping)}
+                      </span>
+                    </div>
+                    <div className="summary-line">
+                      <span>Expected delivery</span>
+                      <span style={{ fontWeight: 600, color: "#263B59" }}>
+                        {calculatingShipping ? "Checking…" : activeExpectedDate}
                       </span>
                     </div>
                     {checkoutPaymentMethod === "cod" && (
@@ -2662,18 +2906,18 @@ function App() {
                         Includes ₹20 handling charge for Cash on Delivery courier processing.
                       </div>
                     )}
-                    {shippingInfo && total < 2500 && (
+                    {(isExpressShipping || total < 2500) && total > 0 && (
                       <div className="shipping-calculation-callout">
                         <Icon name="truck" size={16} />
                         <span>
                           {checkoutPaymentMethod === "cod"
-                            ? `₹${total} (Product price) + ₹${effectiveShipping} (Shipping) + ₹20 (COD handling) = ₹${grandTotal} (Total amount)`
-                            : shippingInfo.exampleCalculation}
+                            ? `₹${total} (Product price) + ₹${effectiveShipping} (Shipping charge via ${activePartner}) + ₹20 (COD handling) = ₹${grandTotal} (Total amount)`
+                            : `₹${total} (Product price) + ₹${effectiveShipping} (Shipping charge via ${activePartner}) = ₹${grandTotal} (Total amount)`}
                         </span>
                       </div>
                     )}
-                    {total >= 2500 && (
-                      <span className="small-note">Complimentary delivery unlocked on orders above ₹2,500.</span>
+                    {!isExpressShipping && total >= 2500 && (
+                      <span className="small-note">Complimentary Normal delivery unlocked on orders above ₹2,500.</span>
                     )}
                   </>
                 );
