@@ -381,6 +381,17 @@ function App() {
     items: any[];
   } | null>(null);
   const [checkoutShippingMethod, setCheckoutShippingMethod] = useState<"standard" | "express">("standard");
+  const [couponInput, setCouponInput] = useState("");
+  const [appliedCoupon, setAppliedCoupon] = useState<{
+    code: string;
+    discountType: string;
+    discountValue: number;
+    calculatedDiscount: number;
+    freeShipping: boolean;
+    isOneTimeUse?: boolean;
+  } | null>(null);
+  const [couponError, setCouponError] = useState("");
+  const [applyingCoupon, setApplyingCoupon] = useState(false);
   const [userOrders, setUserOrders] = useState<any[]>([]);
   const [loadingOrders, setLoadingOrders] = useState(false);
 
@@ -1353,11 +1364,21 @@ function App() {
     const baseShippingRate = Math.ceil(
       Number(activeOpt?.rate ?? shippingInfo?.shippingCost ?? (isExpressShipping ? 149 : 79)) || 0,
     );
-    const effectiveShipping = !total ? 0 : !isExpressShipping && total >= 2500 ? 0 : baseShippingRate;
+    const hasFreeShippingCoupon = Boolean(appliedCoupon?.freeShipping);
+    const effectiveShipping =
+      !total || hasFreeShippingCoupon || (!isExpressShipping && total >= 2500) ? 0 : baseShippingRate;
+    const rawCouponDiscount = appliedCoupon
+      ? appliedCoupon.discountType === "percentage"
+        ? Math.round(total * (Number(appliedCoupon.discountValue || 0) / 100))
+        : appliedCoupon.discountType === "flat"
+          ? Math.min(total, Number(appliedCoupon.discountValue || 0))
+          : Number(appliedCoupon.calculatedDiscount || 0)
+      : 0;
+    const couponDiscount = Math.min(total, Math.max(0, Math.round(rawCouponDiscount)));
     const freightCharge = Number(activeOpt?.freightCharge ?? shippingInfo?.chargesBreakdown?.freightCharge ?? baseShippingRate);
     const additionalCharges = Number(activeOpt?.additionalCharges ?? shippingInfo?.additionalCharges ?? 0);
     const breakdown = activeOpt?.chargesBreakdown ?? shippingInfo?.chargesBreakdown;
-    const grandTotal = total + effectiveShipping;
+    const grandTotal = Math.max(0, total - couponDiscount) + effectiveShipping;
     return {
       isExpressShipping,
       activeOpt,
@@ -1365,11 +1386,43 @@ function App() {
       expectedDate,
       baseShippingRate,
       effectiveShipping,
+      couponDiscount,
+      hasFreeShippingCoupon,
       freightCharge,
       additionalCharges,
       breakdown,
       grandTotal,
     };
+  };
+
+  const handleApplyCoupon = async () => {
+    const code = couponInput.trim().toUpperCase();
+    if (!code) {
+      setCouponError("Please enter a promo code.");
+      return;
+    }
+    setApplyingCoupon(true);
+    setCouponError("");
+    try {
+      const res = await api.validateCoupon(code, total);
+      const d = res?.data;
+      if (d) {
+        setAppliedCoupon({
+          code: d.code,
+          discountType: d.discountType,
+          discountValue: Number(d.discountValue) || 0,
+          calculatedDiscount: Number(d.calculatedDiscount) || 0,
+          freeShipping: Boolean(d.freeShipping),
+          isOneTimeUse: Boolean(d.isOneTimeUse),
+        });
+        setToast(`Promo code ${d.code} applied!`);
+      }
+    } catch (err: any) {
+      setAppliedCoupon(null);
+      setCouponError(err.message || "Invalid or expired promo code.");
+    } finally {
+      setApplyingCoupon(false);
+    }
   };
 
   const handleCheckoutSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -1390,6 +1443,7 @@ function App() {
       partnerName: resolvedPartnerName,
       expectedDate: resolvedExpectedDate,
       effectiveShipping,
+      couponDiscount,
       grandTotal,
     } = getCheckoutShippingSummary();
 
@@ -1441,9 +1495,10 @@ function App() {
                 subtotal: total,
                 shipping: effectiveShipping,
                 handling: 0,
-                discount: 0,
+                discount: couponDiscount,
                 total: grandTotal,
               },
+              couponCode: appliedCoupon?.code || "",
             };
 
             const res = await api.createOrder(orderPayload);
@@ -1464,6 +1519,9 @@ function App() {
               items: orderPayload.items,
             });
             setCart([]);
+            setAppliedCoupon(null);
+            setCouponInput("");
+            setCouponError("");
             setCheckoutDone(true);
             setToast("Payment verified & order confirmed with love!");
             window.scrollTo({ top: 0, behavior: "smooth" });
@@ -2892,21 +2950,127 @@ function App() {
                   partnerName: activePartner,
                   expectedDate: activeExpectedDate,
                   effectiveShipping,
+                  couponDiscount,
+                  hasFreeShippingCoupon,
                   grandTotal,
                 } = getCheckoutShippingSummary();
 
                 return (
                   <>
+                    {/* Promo / Coupon Code Input */}
+                    <div style={{ marginTop: "14px", paddingBottom: "12px", borderBottom: "1px solid #ded8ce" }}>
+                      {appliedCoupon ? (
+                        <div
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            background: "#edf3ec",
+                            border: "1px solid #c7dec5",
+                            borderRadius: "4px",
+                            padding: "8px 10px",
+                            fontSize: "12px",
+                            color: "#1e5422",
+                          }}
+                        >
+                          <span>
+                            <strong>{appliedCoupon.code}</strong> applied
+                            {appliedCoupon.freeShipping
+                              ? " (Free Shipping)"
+                              : couponDiscount > 0
+                                ? ` (-${money(couponDiscount)})`
+                                : ""}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAppliedCoupon(null);
+                              setCouponInput("");
+                              setCouponError("");
+                            }}
+                            style={{
+                              background: "none",
+                              border: "none",
+                              color: "#8a2b2b",
+                              fontSize: "11px",
+                              fontWeight: 600,
+                              cursor: "pointer",
+                              textDecoration: "underline",
+                            }}
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      ) : (
+                        <div>
+                          <div style={{ display: "flex", gap: "8px" }}>
+                            <input
+                              type="text"
+                              placeholder="Promo or coupon code"
+                              value={couponInput}
+                              onChange={(e) => {
+                                setCouponInput(e.target.value.toUpperCase());
+                                if (couponError) setCouponError("");
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") {
+                                  e.preventDefault();
+                                  handleApplyCoupon();
+                                }
+                              }}
+                              style={{
+                                flex: 1,
+                                padding: "8px 10px",
+                                border: "1px solid #d5cec5",
+                                background: "#ffffff",
+                                fontSize: "12px",
+                                borderRadius: "4px",
+                                textTransform: "uppercase",
+                              }}
+                            />
+                            <button
+                              type="button"
+                              disabled={applyingCoupon}
+                              onClick={handleApplyCoupon}
+                              style={{
+                                padding: "8px 14px",
+                                background: "#202020",
+                                color: "#ffffff",
+                                border: "none",
+                                borderRadius: "4px",
+                                fontSize: "11.5px",
+                                fontWeight: 600,
+                                cursor: applyingCoupon ? "not-allowed" : "pointer",
+                              }}
+                            >
+                              {applyingCoupon ? "…" : "Apply"}
+                            </button>
+                          </div>
+                          {couponError && (
+                            <p style={{ color: "#b91c1c", fontSize: "11px", marginTop: "6px" }}>
+                              {couponError}
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
                     <div className="summary-line">
                       <span>Subtotal (Product price)</span>
                       <span>{money(total)}</span>
                     </div>
+                    {couponDiscount > 0 && (
+                      <div className="summary-line" style={{ color: "#1e5422" }}>
+                        <span>Promo discount ({appliedCoupon?.code})</span>
+                        <span>-{money(couponDiscount)}</span>
+                      </div>
+                    )}
                     <div className="summary-line">
                       <span>
                         Delivery ({activePartner})
                       </span>
                       <span>
-                        {!total || (!isExpressShipping && total >= 2500)
+                        {!total || hasFreeShippingCoupon || (!isExpressShipping && total >= 2500)
                           ? "Complimentary"
                           : calculatingShipping
                             ? "Calculating…"
@@ -2923,11 +3087,11 @@ function App() {
                       <span>Total amount</span>
                       <span>{money(grandTotal)}</span>
                     </div>
-                    {(isExpressShipping || total < 2500) && total > 0 && (
+                    {(effectiveShipping > 0 || couponDiscount > 0) && total > 0 && (
                       <div className="shipping-calculation-callout">
                         <Icon name="truck" size={16} />
                         <span>
-                          {`₹${total} (Product price) + ₹${effectiveShipping} (Shipping charge via ${activePartner}) = ₹${grandTotal} (Total amount)`}
+                          {`₹${total} (Product price)${couponDiscount > 0 ? ` - ₹${couponDiscount} (${appliedCoupon?.code})` : ""} + ₹${effectiveShipping} (Shipping via ${activePartner}) = ₹${grandTotal} (Total amount)`}
                         </span>
                       </div>
                     )}

@@ -298,13 +298,13 @@ export const api = {
 
   // Dynamic Coupons Management
   async getCoupons() {
-    const res = await fetch(`${API_BASE}/coupons`);
+    const res = await requestWithFallback('/coupons');
     if (!res.ok) throw new Error('Failed to fetch coupons');
     return res.json();
   },
 
   async validateCoupon(code, cartSubtotal = 0) {
-    const res = await fetch(`${API_BASE}/coupons/validate`, {
+    const res = await requestWithFallback('/coupons/validate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ code, cartSubtotal })
@@ -317,7 +317,7 @@ export const api = {
   },
 
   async createCoupon(couponData) {
-    const res = await fetch(`${API_BASE}/coupons`, {
+    const res = await requestWithFallback('/coupons', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(couponData)
@@ -330,7 +330,7 @@ export const api = {
   },
 
   async updateCoupon(id, couponData) {
-    const res = await fetch(`${API_BASE}/coupons/${encodeURIComponent(id)}`, {
+    const res = await requestWithFallback(`/coupons/${encodeURIComponent(id)}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(couponData)
@@ -343,7 +343,7 @@ export const api = {
   },
 
   async deleteCoupon(id) {
-    const res = await fetch(`${API_BASE}/coupons/${encodeURIComponent(id)}`, {
+    const res = await requestWithFallback(`/coupons/${encodeURIComponent(id)}`, {
       method: 'DELETE'
     });
     if (!res.ok) {

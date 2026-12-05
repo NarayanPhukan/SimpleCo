@@ -94,10 +94,21 @@ exports.validateCoupon = async (req, res) => {
 
     await ensureDefaultCoupons();
     const cleanCode = code.trim().toUpperCase();
-    const coupon = await Coupon.findOne({ code: cleanCode, isActive: true });
+    const coupon = await Coupon.findOne({ code: cleanCode });
 
     if (!coupon) {
-      return res.status(404).json({ success: false, message: `Coupon "${cleanCode}" is invalid or inactive.` });
+      return res.status(404).json({ success: false, message: `Coupon "${cleanCode}" is invalid.` });
+    }
+
+    if (coupon.isOneTimeUse && (coupon.usageCount || 0) >= 1) {
+      return res.status(400).json({
+        success: false,
+        message: `Promo code "${cleanCode}" was a one-time use code and has already expired after use.`
+      });
+    }
+
+    if (!coupon.isActive) {
+      return res.status(400).json({ success: false, message: `Coupon "${cleanCode}" is inactive or expired.` });
     }
 
     // 1. Expiry Date Check
@@ -140,7 +151,8 @@ exports.validateCoupon = async (req, res) => {
         calculatedDiscount,
         freeShipping: coupon.discountType === 'free_shipping',
         minOrderValue: coupon.minOrderValue,
-        expiryDate: coupon.expiryDate
+        expiryDate: coupon.expiryDate,
+        isOneTimeUse: Boolean(coupon.isOneTimeUse)
       }
     });
   } catch (error) {
@@ -152,7 +164,17 @@ exports.validateCoupon = async (req, res) => {
 // @route   POST /api/coupons
 exports.createCoupon = async (req, res) => {
   try {
-    const { code, description, discountType, discountValue, minOrderValue, expiryDate, isPublic, isActive } = req.body;
+    const {
+      code,
+      description,
+      discountType,
+      discountValue,
+      minOrderValue,
+      expiryDate,
+      isPublic,
+      isActive,
+      isOneTimeUse
+    } = req.body;
     if (!code) {
       return res.status(400).json({ success: false, message: 'Coupon code is required' });
     }
@@ -172,12 +194,52 @@ exports.createCoupon = async (req, res) => {
       expiryDate: expiryDate ? new Date(expiryDate) : null,
       isPublic: isPublic !== false,
       isActive: isActive !== false,
+      isOneTimeUse: Boolean(isOneTimeUse),
       usageCount: 0
     });
 
     res.status(201).json({ success: true, data: coupon });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// Internal helper: redeem a coupon when an order is placed and auto-expire one-time-use codes
+exports.redeemCouponInternal = async (rawCode, orderId = '', userEmail = '') => {
+  if (!rawCode || !String(rawCode).trim()) return { redeemed: false };
+  const cleanCode = String(rawCode).trim().toUpperCase();
+  try {
+    const coupon = await Coupon.findOne({ code: cleanCode });
+    if (!coupon) return { redeemed: false, reason: 'not_found' };
+    if (!coupon.isActive || (coupon.isOneTimeUse && (coupon.usageCount || 0) >= 1)) {
+      return { redeemed: false, reason: 'already_used_or_inactive' };
+    }
+
+    const nextUsageCount = (coupon.usageCount || 0) + 1;
+    const now = new Date();
+    const updateFields = {
+      usageCount: nextUsageCount,
+      usedAt: now,
+      usedOrderId: orderId || coupon.usedOrderId || '',
+      usedByEmail: userEmail || coupon.usedByEmail || ''
+    };
+    if (coupon.isOneTimeUse) {
+      updateFields.isActive = false;
+      if (!coupon.expiryDate || new Date(coupon.expiryDate) > now) {
+        updateFields.expiryDate = now;
+      }
+    }
+
+    if (typeof coupon.save === 'function') {
+      Object.assign(coupon, updateFields);
+      await coupon.save();
+    } else {
+      await Coupon.findOneAndUpdate({ code: cleanCode }, { $set: updateFields }, { new: true });
+    }
+    return { redeemed: true, expired: Boolean(coupon.isOneTimeUse), code: cleanCode };
+  } catch (err) {
+    console.warn('Coupon redemption warning:', err.message);
+    return { redeemed: false, reason: err.message };
   }
 };
 

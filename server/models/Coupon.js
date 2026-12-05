@@ -38,9 +38,25 @@ const couponSchema = new mongoose.Schema({
     type: Boolean,
     default: true
   },
+  isOneTimeUse: {
+    type: Boolean,
+    default: false
+  },
   usageCount: {
     type: Number,
     default: 0
+  },
+  usedAt: {
+    type: Date,
+    default: null
+  },
+  usedOrderId: {
+    type: String,
+    default: ''
+  },
+  usedByEmail: {
+    type: String,
+    default: ''
   }
 }, {
   timestamps: true

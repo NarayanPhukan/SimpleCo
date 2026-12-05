@@ -51,6 +51,7 @@ const orderSchema = new mongoose.Schema({
   costTotal: { type: Number, default: 0 },
   profitTotal: { type: Number, default: 0 },
   discount: { type: Number, default: 0 },
+  couponCode: { type: String, default: '' },
   shippingCost: { type: Number, default: 0 },
   handlingFee: { type: Number, default: 0 },
   tax: { type: Number, default: 0 },

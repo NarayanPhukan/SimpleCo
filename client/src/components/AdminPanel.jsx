@@ -118,7 +118,8 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
     minOrderValue: 0,
     expiryDate: '',
     isPublic: true,
-    isActive: true
+    isActive: true,
+    isOneTimeUse: false
   });
 
   // Settings & Shipping State
@@ -721,7 +722,8 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
         minOrderValue: 0,
         expiryDate: '',
         isPublic: true,
-        isActive: true
+        isActive: true,
+        isOneTimeUse: false
       });
       fetchCoupons();
     } catch (err) {
@@ -3393,62 +3395,94 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
 
                   {/* Coupons Grid */}
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1.25rem' }}>
-                    {coupons.map(c => (
-                      <div
-                        key={c._id || c.code}
-                        style={{
-                          background: C.surface,
-                          borderRadius: '14px',
-                          border: `1.5px dashed ${c.isActive ? C.navy : C.border}`,
-                          padding: '1.5rem',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          justifyContent: 'space-between',
-                          opacity: c.isActive ? 1 : 0.65
-                        }}
-                      >
-                        <div>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                            <strong style={{ fontSize: '1.25rem', color: C.navy, letterSpacing: '0.04em' }}>{c.code}</strong>
+                    {coupons.map(c => {
+                      const isRedeemedOnce = Boolean(c.isOneTimeUse && (c.usageCount || 0) >= 1);
+                      return (
+                        <div
+                          key={c._id || c.code}
+                          style={{
+                            background: C.surface,
+                            borderRadius: '14px',
+                            border: `1.5px dashed ${c.isActive && !isRedeemedOnce ? C.navy : C.border}`,
+                            padding: '1.5rem',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            justifyContent: 'space-between',
+                            opacity: c.isActive && !isRedeemedOnce ? 1 : 0.68
+                          }}
+                        >
+                          <div>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' }}>
+                              <div>
+                                <strong style={{ fontSize: '1.25rem', color: C.navy, letterSpacing: '0.04em', display: 'block' }}>{c.code}</strong>
+                                {c.isOneTimeUse && (
+                                  <span
+                                    style={{
+                                      display: 'inline-block',
+                                      marginTop: '4px',
+                                      padding: '2px 7px',
+                                      borderRadius: '4px',
+                                      fontSize: '0.68rem',
+                                      fontWeight: 700,
+                                      background: isRedeemedOnce ? '#FEE2E2' : '#FEF3C7',
+                                      color: isRedeemedOnce ? C.danger : '#92400E'
+                                    }}
+                                  >
+                                    {isRedeemedOnce ? 'Redeemed & Expired (1-Time)' : '1-Time Use Only'}
+                                  </span>
+                                )}
+                              </div>
+                              <button
+                                type="button"
+                                disabled={isRedeemedOnce}
+                                onClick={() => handleToggleCoupon(c)}
+                                style={{
+                                  border: 'none',
+                                  padding: '2px 8px',
+                                  borderRadius: '999px',
+                                  fontSize: '0.72rem',
+                                  fontWeight: 700,
+                                  cursor: isRedeemedOnce ? 'not-allowed' : 'pointer',
+                                  background: isRedeemedOnce ? '#FEE2E2' : (c.isActive ? C.successBg : '#F1F5F9'),
+                                  color: isRedeemedOnce ? C.danger : (c.isActive ? C.success : C.textSecondary)
+                                }}
+                              >
+                                {isRedeemedOnce ? 'Expired' : (c.isActive ? 'Active' : 'Paused')}
+                              </button>
+                            </div>
+                            <p style={{ fontSize: '0.84rem', color: C.textSecondary, margin: '0.5rem 0 1rem 0' }}>
+                              {c.description || (c.discountType === 'percentage' ? `${c.discountValue}% OFF order` : (c.discountType === 'flat' ? `₹${c.discountValue} Flat Discount` : 'Free Shipping'))}
+                            </p>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', color: C.textSecondary }}>
+                              <span>Min Order: <strong>{formatPrice(c.minOrderValue || 0)}</strong></span>
+                              <span>Uses: <strong>{c.usageCount || 0}{c.isOneTimeUse ? ' / 1' : ''}</strong></span>
+                            </div>
+                            {isRedeemedOnce && c.usedOrderId && (
+                              <div style={{ fontSize: '0.72rem', color: C.danger, marginTop: '4px' }}>
+                                Used on Order #{c.usedOrderId}
+                              </div>
+                            )}
+                          </div>
+
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: `1px solid ${C.border}`, paddingTop: '0.85rem', marginTop: '1rem' }}>
+                            <span style={{ fontSize: '0.74rem', color: C.textSecondary }}>
+                              {isRedeemedOnce
+                                ? `Expired on use${c.usedAt ? ` (${new Date(c.usedAt).toLocaleDateString()})` : ''}`
+                                : c.expiryDate
+                                  ? `Expires: ${new Date(c.expiryDate).toLocaleDateString()}`
+                                  : 'No Expiry'}
+                            </span>
                             <button
                               type="button"
-                              onClick={() => handleToggleCoupon(c)}
-                              style={{
-                                border: 'none',
-                                padding: '2px 8px',
-                                borderRadius: '999px',
-                                fontSize: '0.72rem',
-                                fontWeight: 700,
-                                cursor: 'pointer',
-                                background: c.isActive ? C.successBg : '#F1F5F9',
-                                color: c.isActive ? C.success : C.textSecondary
-                              }}
+                              onClick={() => handleDeleteCoupon(c._id || c.id, c.code)}
+                              style={{ background: 'none', border: 'none', color: C.danger, fontSize: '0.76rem', fontWeight: 600, cursor: 'pointer' }}
                             >
-                              {c.isActive ? 'Active' : 'Paused'}
+                              Delete
                             </button>
                           </div>
-                          <p style={{ fontSize: '0.84rem', color: C.textSecondary, margin: '0.5rem 0 1rem 0' }}>
-                            {c.description || (c.discountType === 'percentage' ? `${c.discountValue}% OFF order` : (c.discountType === 'flat' ? `₹${c.discountValue} Flat Discount` : 'Free Shipping'))}
-                          </p>
-                          <div style={{ fontSize: '0.78rem', color: C.textSecondary }}>
-                            Min Order: <strong>{formatPrice(c.minOrderValue || 0)}</strong>
-                          </div>
                         </div>
-
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: `1px solid ${C.border}`, paddingTop: '0.85rem', marginTop: '1rem' }}>
-                          <span style={{ fontSize: '0.74rem', color: C.textSecondary }}>
-                            {c.expiryDate ? `Expires: ${new Date(c.expiryDate).toLocaleDateString()}` : 'No Expiry'}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteCoupon(c._id || c.id, c.code)}
-                            style={{ background: 'none', border: 'none', color: C.danger, fontSize: '0.76rem', fontWeight: 600, cursor: 'pointer' }}
-                          >
-                            Delete
-                          </button>
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
 
                   {/* Create Coupon Modal */}
@@ -3511,7 +3545,7 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                           </div>
 
                           <div>
-                            <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: '0.35rem' }}>Expiration Date</label>
+                            <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: '0.35rem' }}>Expiration Date (Optional)</label>
                             <input
                               type="date"
                               value={couponForm.expiryDate}
@@ -3519,6 +3553,34 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                               style={{ width: '100%', padding: '0.65rem', borderRadius: '6px', border: `1px solid ${C.border}` }}
                             />
                           </div>
+
+                          <label
+                            style={{
+                              display: 'flex',
+                              alignItems: 'flex-start',
+                              gap: '0.6rem',
+                              padding: '0.75rem',
+                              borderRadius: '8px',
+                              border: `1px solid ${couponForm.isOneTimeUse ? C.navy : C.border}`,
+                              background: couponForm.isOneTimeUse ? '#F8FAFC' : 'transparent',
+                              cursor: 'pointer'
+                            }}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={Boolean(couponForm.isOneTimeUse)}
+                              onChange={e => setCouponForm({ ...couponForm, isOneTimeUse: e.target.checked })}
+                              style={{ width: '16px', height: '16px', marginTop: '2px', accentColor: C.navy, cursor: 'pointer' }}
+                            />
+                            <div>
+                              <span style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, color: C.navy }}>
+                                One-Time Use Code
+                              </span>
+                              <span style={{ display: 'block', fontSize: '0.75rem', color: C.textSecondary, marginTop: '2px' }}>
+                                Automatically expires permanently immediately after being redeemed on 1 order.
+                              </span>
+                            </div>
+                          </label>
 
                           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.5rem' }}>
                             <button type="button" onClick={() => setIsCreatingCoupon(false)} style={{ padding: '0.6rem 1rem', borderRadius: '6px', border: `1px solid ${C.border}`, background: C.surface }}>Cancel</button>

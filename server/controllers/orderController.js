@@ -4,6 +4,7 @@ const shiprocketService = require('../services/shiprocketService');
 const { calculateShipping } = require('../services/shippingService');
 const paymentController = require('./paymentController');
 const { createNotificationInternal } = require('./notificationController');
+const { redeemCouponInternal } = require('./couponController');
 
 /**
  * Generate guaranteed unique order number distinct from item SKU codes
@@ -191,6 +192,8 @@ exports.createOrder = async (req, res) => {
     const calculatedGrandTotal = Math.max(0, subtotalVal - discountVal + shippingVal + codHandlingFee + Number(totals?.tax || 0));
     const finalTotal = totals?.total ? Math.ceil(Number(totals.total)) : calculatedGrandTotal;
 
+    const couponCode = String(req.body.couponCode || totals?.couponCode || '').trim().toUpperCase();
+
     const order = await Order.create({
       orderId: newOrderId,
       userEmail: (userEmail || shippingAddress?.email || 'guest@babyygurll.in').trim().toLowerCase(),
@@ -211,6 +214,7 @@ exports.createOrder = async (req, res) => {
       costTotal: totalCostVal,
       profitTotal: totalProfitVal,
       discount: discountVal,
+      couponCode,
       shippingCost: shippingVal,
       handlingFee: codHandlingFee,
       tax: totals?.tax || 0,
@@ -218,6 +222,11 @@ exports.createOrder = async (req, res) => {
       items: normalizedItems,
       timeline
     });
+
+    // Mark coupon used & auto-expire if it is a one-time-use promo code
+    if (couponCode) {
+      await redeemCouponInternal(couponCode, order.orderId, order.userEmail);
+    }
 
     // Send automatic notifications to Admin & Customer
     createNotificationInternal({
