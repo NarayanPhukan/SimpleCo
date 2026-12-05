@@ -2803,12 +2803,7 @@ function App() {
                         </span>
                       </div>
                       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "6px", margin: "4px 0 0 27px", fontSize: "12px", color: "#66615b" }}>
-                        <span>
-                          {stdOpt?.name || "Xpressbees Surface"} · {stdOpt?.etd || "4-5 Days"}
-                          {Number(stdOpt?.additionalCharges || 0) > 0 && !isStdFree
-                            ? ` (₹${stdOpt?.freightCharge} freight + ₹${stdOpt?.additionalCharges} Shiprocket fee)`
-                            : ""}
-                        </span>
+                        <span>{stdOpt?.name || "Xpressbees Surface"} · {stdOpt?.etd || "4-5 Days"}</span>
                         <span style={{ color: "#263B59", fontWeight: 600 }}>
                           Expected by {stdDate}
                         </span>
@@ -2851,12 +2846,7 @@ function App() {
                         </span>
                       </div>
                       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "6px", margin: "4px 0 0 27px", fontSize: "12px", color: "#66615b" }}>
-                        <span>
-                          {expOpt?.name || "Xpressbees Air"} · {expOpt?.etd || "2-3 Days"}
-                          {Number(expOpt?.additionalCharges || 0) > 0
-                            ? ` (₹${expOpt?.freightCharge} freight + ₹${expOpt?.additionalCharges} Shiprocket fee)`
-                            : ""}
-                        </span>
+                        <span>{expOpt?.name || "Xpressbees Air"} · {expOpt?.etd || "2-3 Days"}</span>
                         <span style={{ color: "#1e5422", fontWeight: 600 }}>
                           Expected by {expDate}
                         </span>
@@ -2981,7 +2971,7 @@ function App() {
                       fontWeight: 500,
                     }}
                   >
-                    +₹{getCheckoutShippingSummary().liveCodFee} Shiprocket COD Fee
+                    +₹{getCheckoutShippingSummary().liveCodFee} COD Charge
                   </span>
                 </div>
                 <p
@@ -2992,7 +2982,7 @@ function App() {
                     lineHeight: "1.5",
                   }}
                 >
-                  Pay with cash or UPI at your doorstep upon parcel delivery. Includes ₹{getCheckoutShippingSummary().liveCodFee} Shiprocket COD courier collection fee.
+                  Pay with cash or UPI at your doorstep upon parcel delivery. An additional ₹{getCheckoutShippingSummary().liveCodFee} courier COD fee applies.
                 </p>
               </div>
 
@@ -3049,17 +3039,9 @@ function App() {
                   partnerName: activePartner,
                   expectedDate: activeExpectedDate,
                   effectiveShipping,
-                  freightCharge,
-                  additionalCharges,
-                  breakdown,
                   codHandlingFee,
                   grandTotal,
                 } = getCheckoutShippingSummary();
-                const addonLabels: string[] = [];
-                if (breakdown?.whatsappCharges) addonLabels.push(`WhatsApp ₹${breakdown.whatsappCharges}`);
-                if (breakdown?.coverageCharges) addonLabels.push(`Coverage ₹${breakdown.coverageCharges}`);
-                if (breakdown?.otherCharges) addonLabels.push(`Other ₹${breakdown.otherCharges}`);
-                if (breakdown?.entryTax) addonLabels.push(`Entry Tax ₹${breakdown.entryTax}`);
 
                 return (
                   <>
@@ -3079,25 +3061,6 @@ function App() {
                             : money(effectiveShipping)}
                       </span>
                     </div>
-                    {effectiveShipping > 0 && additionalCharges > 0 && (
-                      <div
-                        style={{
-                          fontSize: "10.5px",
-                          color: "#6b6359",
-                          paddingTop: "4px",
-                          display: "flex",
-                          justifyContent: "space-between",
-                          gap: "8px",
-                          flexWrap: "wrap",
-                        }}
-                      >
-                        <span>
-                          Freight ₹{freightCharge} + Shiprocket fee ₹{additionalCharges}
-                          {addonLabels.length > 0 ? ` (${addonLabels.join(", ")})` : ""}
-                        </span>
-                        <span>Rounded up: {money(effectiveShipping)}</span>
-                      </div>
-                    )}
                     <div className="summary-line">
                       <span>Expected delivery</span>
                       <span style={{ fontWeight: 600, color: "#263B59" }}>
@@ -3106,7 +3069,7 @@ function App() {
                     </div>
                     {checkoutPaymentMethod === "cod" && codHandlingFee > 0 && (
                       <div className="summary-line">
-                        <span>Shiprocket COD charge ({activePartner})</span>
+                        <span>COD Handling charge</span>
                         <span>{money(codHandlingFee)}</span>
                       </div>
                     )}
@@ -3127,7 +3090,7 @@ function App() {
                           lineHeight: "1.4",
                         }}
                       >
-                        Includes {money(codHandlingFee)} Shiprocket COD courier collection charge.
+                        Includes {money(codHandlingFee)} handling charge for Cash on Delivery courier processing.
                       </div>
                     )}
                     {(isExpressShipping || total < 2500 || codHandlingFee > 0) && total > 0 && (
@@ -3135,8 +3098,8 @@ function App() {
                         <Icon name="truck" size={16} />
                         <span>
                           {checkoutPaymentMethod === "cod"
-                            ? `₹${total} (Product price) + ₹${effectiveShipping} (Shipping via ${activePartner}${additionalCharges > 0 ? ` incl. ₹${additionalCharges} Shiprocket fee` : ""}) + ₹${codHandlingFee} (COD fee) = ₹${grandTotal} (Total amount)`
-                            : `₹${total} (Product price) + ₹${effectiveShipping} (Shipping via ${activePartner}${additionalCharges > 0 ? ` incl. ₹${additionalCharges} Shiprocket fee` : ""}) = ₹${grandTotal} (Total amount)`}
+                            ? `₹${total} (Product price) + ₹${effectiveShipping} (Shipping via ${activePartner}) + ₹${codHandlingFee} (COD handling) = ₹${grandTotal} (Total amount)`
+                            : `₹${total} (Product price) + ₹${effectiveShipping} (Shipping charge via ${activePartner}) = ₹${grandTotal} (Total amount)`}
                         </span>
                       </div>
                     )}
