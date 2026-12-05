@@ -1425,6 +1425,105 @@ function App() {
     }
   };
 
+  /** Shared promo code input/badge used in both the checkout form and order summary. */
+  const renderPromoCodeBox = (couponDiscount: number) =>
+    appliedCoupon ? (
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          background: "#edf3ec",
+          border: "1px solid #c7dec5",
+          borderRadius: "4px",
+          padding: "9px 12px",
+          fontSize: "12.5px",
+          color: "#1e5422",
+        }}
+      >
+        <span>
+          <strong>{appliedCoupon.code}</strong> applied
+          {appliedCoupon.freeShipping
+            ? " (Free Shipping)"
+            : couponDiscount > 0
+              ? ` (-${money(couponDiscount)})`
+              : ""}
+        </span>
+        <button
+          type="button"
+          onClick={() => {
+            setAppliedCoupon(null);
+            setCouponInput("");
+            setCouponError("");
+          }}
+          style={{
+            background: "none",
+            border: "none",
+            color: "#8a2b2b",
+            fontSize: "11.5px",
+            fontWeight: 600,
+            cursor: "pointer",
+            textDecoration: "underline",
+          }}
+        >
+          Remove
+        </button>
+      </div>
+    ) : (
+      <div>
+        <div style={{ display: "flex", gap: "8px" }}>
+          <input
+            type="text"
+            placeholder="Enter promo or coupon code"
+            aria-label="Promo or coupon code"
+            value={couponInput}
+            onChange={(e) => {
+              setCouponInput(e.target.value.toUpperCase());
+              if (couponError) setCouponError("");
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                handleApplyCoupon();
+              }
+            }}
+            style={{
+              flex: 1,
+              padding: "9px 12px",
+              border: "1px solid #d5cec5",
+              background: "#ffffff",
+              fontSize: "12.5px",
+              borderRadius: "4px",
+              textTransform: "uppercase",
+            }}
+          />
+          <button
+            type="button"
+            disabled={applyingCoupon}
+            onClick={handleApplyCoupon}
+            style={{
+              padding: "9px 16px",
+              background: "#202020",
+              color: "#ffffff",
+              border: "none",
+              borderRadius: "4px",
+              fontSize: "12px",
+              fontWeight: 600,
+              cursor: applyingCoupon ? "not-allowed" : "pointer",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {applyingCoupon ? "…" : "Apply"}
+          </button>
+        </div>
+        {couponError && (
+          <p style={{ color: "#b91c1c", fontSize: "11.5px", marginTop: "6px", marginBottom: 0 }}>
+            {couponError}
+          </p>
+        )}
+      </div>
+    );
+
   const handleCheckoutSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!cart.length) return;
@@ -2908,19 +3007,43 @@ function App() {
               )}
 
               {(() => {
-                const { grandTotal } = getCheckoutShippingSummary();
+                const { couponDiscount, grandTotal } = getCheckoutShippingSummary();
                 return (
-                  <button
-                    className="button button-dark"
-                    disabled={!cart.length || placingOrder}
-                    type="submit"
-                    style={{ width: "100%", justifyContent: "center" }}
-                  >
-                    {placingOrder
-                      ? "Connecting to secure payment…"
-                      : `Proceed to Pay Online — ${money(grandTotal)}`}
-                    <Icon name="arrow" size={17} />
-                  </button>
+                  <>
+                    <div
+                      style={{
+                        padding: "14px 16px",
+                        background: "#fbf9f5",
+                        border: "1px solid #d5cec5",
+                        borderRadius: "6px",
+                        marginBottom: "16px",
+                      }}
+                    >
+                      <label
+                        style={{
+                          display: "block",
+                          fontSize: "12.5px",
+                          fontWeight: 600,
+                          color: "#202020",
+                          marginBottom: "8px",
+                        }}
+                      >
+                        Promo Code
+                      </label>
+                      {renderPromoCodeBox(couponDiscount)}
+                    </div>
+                    <button
+                      className="button button-dark"
+                      disabled={!cart.length || placingOrder}
+                      type="submit"
+                      style={{ width: "100%", justifyContent: "center" }}
+                    >
+                      {placingOrder
+                        ? "Connecting to secure payment…"
+                        : `Proceed to Pay Online — ${money(grandTotal)}`}
+                      <Icon name="arrow" size={17} />
+                    </button>
+                  </>
                 );
               })()}
               <span
@@ -2959,100 +3082,7 @@ function App() {
                   <>
                     {/* Promo / Coupon Code Input */}
                     <div style={{ marginTop: "14px", paddingBottom: "12px", borderBottom: "1px solid #ded8ce" }}>
-                      {appliedCoupon ? (
-                        <div
-                          style={{
-                            display: "flex",
-                            justifyContent: "space-between",
-                            alignItems: "center",
-                            background: "#edf3ec",
-                            border: "1px solid #c7dec5",
-                            borderRadius: "4px",
-                            padding: "8px 10px",
-                            fontSize: "12px",
-                            color: "#1e5422",
-                          }}
-                        >
-                          <span>
-                            <strong>{appliedCoupon.code}</strong> applied
-                            {appliedCoupon.freeShipping
-                              ? " (Free Shipping)"
-                              : couponDiscount > 0
-                                ? ` (-${money(couponDiscount)})`
-                                : ""}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setAppliedCoupon(null);
-                              setCouponInput("");
-                              setCouponError("");
-                            }}
-                            style={{
-                              background: "none",
-                              border: "none",
-                              color: "#8a2b2b",
-                              fontSize: "11px",
-                              fontWeight: 600,
-                              cursor: "pointer",
-                              textDecoration: "underline",
-                            }}
-                          >
-                            Remove
-                          </button>
-                        </div>
-                      ) : (
-                        <div>
-                          <div style={{ display: "flex", gap: "8px" }}>
-                            <input
-                              type="text"
-                              placeholder="Promo or coupon code"
-                              value={couponInput}
-                              onChange={(e) => {
-                                setCouponInput(e.target.value.toUpperCase());
-                                if (couponError) setCouponError("");
-                              }}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter") {
-                                  e.preventDefault();
-                                  handleApplyCoupon();
-                                }
-                              }}
-                              style={{
-                                flex: 1,
-                                padding: "8px 10px",
-                                border: "1px solid #d5cec5",
-                                background: "#ffffff",
-                                fontSize: "12px",
-                                borderRadius: "4px",
-                                textTransform: "uppercase",
-                              }}
-                            />
-                            <button
-                              type="button"
-                              disabled={applyingCoupon}
-                              onClick={handleApplyCoupon}
-                              style={{
-                                padding: "8px 14px",
-                                background: "#202020",
-                                color: "#ffffff",
-                                border: "none",
-                                borderRadius: "4px",
-                                fontSize: "11.5px",
-                                fontWeight: 600,
-                                cursor: applyingCoupon ? "not-allowed" : "pointer",
-                              }}
-                            >
-                              {applyingCoupon ? "…" : "Apply"}
-                            </button>
-                          </div>
-                          {couponError && (
-                            <p style={{ color: "#b91c1c", fontSize: "11px", marginTop: "6px" }}>
-                              {couponError}
-                            </p>
-                          )}
-                        </div>
-                      )}
+                      {renderPromoCodeBox(couponDiscount)}
                     </div>
 
                     <div className="summary-line">
