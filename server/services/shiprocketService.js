@@ -9,6 +9,8 @@ const SHIPROCKET_BASE_URL = 'https://apiv2.shiprocket.in/v1/external';
 let cachedToken = null;
 let tokenExpiresAt = null;
 let resolvedShiprocketIPs = null;
+let cachedPickupInfo = null;
+let pickupCachedAt = null;
 
 async function getShiprocketIPs() {
   if (resolvedShiprocketIPs && resolvedShiprocketIPs.length > 0) return resolvedShiprocketIPs;
@@ -133,8 +135,8 @@ class ShiprocketService {
   }
 
   // Check courier serviceability for Indian PIN codes
-  async checkServiceability(pickupPostcode = '787001', deliveryPostcode = '787001', weightKg = 0.5, cod = 0) {
-    const targetPin = deliveryPostcode || '787001';
+  async checkServiceability(pickupPostcode = '784164', deliveryPostcode = '784164', weightKg = 0.5, cod = 0) {
+    const targetPin = deliveryPostcode || '784164';
     const token = await this.getToken();
     if (!token) {
       return {
@@ -261,20 +263,45 @@ class ShiprocketService {
     }
   }
 
-  // Get active pickup location nickname from Shiprocket account
-  async getPrimaryPickupLocation() {
+  // Get active primary pickup location info (nickname & pincode) from Shiprocket account (cached 1h)
+  async getPrimaryPickupInfo() {
+    if (cachedPickupInfo && pickupCachedAt && Date.now() < pickupCachedAt + 3600000) {
+      return cachedPickupInfo;
+    }
     const token = await this.getToken();
-    if (!token) return 'Primary';
+    if (!token) {
+      return { pickupLocation: 'Home', pinCode: '784164', city: 'Lakhimpur', state: 'Assam' };
+    }
     try {
       const res = await requestShiprocket('/settings/company/pickup', {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       const addrs = res.data?.data?.shipping_address || [];
       const primary = addrs.find(a => a.is_primary_location === 1) || addrs[0];
-      return primary ? primary.pickup_location : 'Primary';
-    } catch (e) {
-      return 'Primary';
-    }
+      if (primary) {
+        cachedPickupInfo = {
+          pickupLocation: primary.pickup_location || 'Home',
+          pinCode: String(primary.pin_code || '784164').replace(/[^0-9]/g, '').slice(0, 6) || '784164',
+          city: primary.city || 'Lakhimpur',
+          state: primary.state || 'Assam'
+        };
+        pickupCachedAt = Date.now();
+        return cachedPickupInfo;
+      }
+    } catch (e) {}
+    return { pickupLocation: 'Home', pinCode: '784164', city: 'Lakhimpur', state: 'Assam' };
+  }
+
+  // Get active pickup location nickname from Shiprocket account
+  async getPrimaryPickupLocation() {
+    const info = await this.getPrimaryPickupInfo();
+    return info.pickupLocation || 'Primary';
+  }
+
+  // Get active primary pickup PIN code from Shiprocket account
+  async getPrimaryPickupPincode() {
+    const info = await this.getPrimaryPickupInfo();
+    return info.pinCode || '784164';
   }
 
   // Create an order in Shiprocket

@@ -120,8 +120,8 @@ const INDIA_3DIGIT_CENTROIDS = {
   '500': { name: 'Hyderabad Metro', state: 'Telangana', lat: 17.3850, lon: 78.4867 }
 };
 
-// Default Store Origin Centroid: North Lakhimpur, Assam (787001)
-const DEFAULT_ORIGIN_PINCODE = '787001';
+// Default Store Origin Centroid: Narayanpur / Lakhimpur, Assam (784164)
+const DEFAULT_ORIGIN_PINCODE = '784164';
 
 /**
  * Calculates Haversine distance in kilometers between two lat/lon coordinates
@@ -144,6 +144,10 @@ function calculateHaversineKm(lat1, lon1, lat2, lon2) {
 function getPinCentroid(pincode) {
   const clean = String(pincode || '').replace(/[^0-9]/g, '').slice(0, 6);
   if (clean.length < 2) return null;
+
+  if (clean === '784164') {
+    return { name: 'Narayanpur / Lakhimpur', state: 'Assam', lat: 26.9687, lon: 93.8721 };
+  }
 
   // Check 3-digit postal district granularity first
   if (clean.length >= 3) {
@@ -279,63 +283,40 @@ function computeExpectedDeliveryDate(etd, days, fallbackDays = 4) {
 }
 
 /**
- * Match Xpressbees Surface (Normal) or Xpressbees Air (Fastest) from Shiprocket courier list
+ * Strictly match Xpressbees Surface (Normal) or Xpressbees Air (Fastest) from Shiprocket courier list.
+ * Never returns Blue Dart, Delhivery, Ekart, or other non-Xpressbees couriers.
  */
 function pickCourierFromList(couriers, isExpress) {
   if (!Array.isArray(couriers) || couriers.length === 0) return null;
 
   const byLowestRate = (a, b) => (Number(a.rawRate ?? a.rate) || 0) - (Number(b.rawRate ?? b.rate) || 0);
+  const xpressbeesOnly = couriers.filter(c => String(c.name || '').toLowerCase().includes('xpressbees'));
+  if (xpressbeesOnly.length === 0) return null;
 
   if (isExpress) {
     // Priority 1: Explicit Xpressbees Air
-    const xbAir = couriers.filter(c => {
-      const n = String(c.name || '').toLowerCase();
-      return n.includes('xpressbees') && n.includes('air');
-    }).sort(byLowestRate);
+    const xbAir = xpressbeesOnly.filter(c => String(c.name || '').toLowerCase().includes('air')).sort(byLowestRate);
     if (xbAir.length > 0) return xbAir[0];
 
-    // Priority 2: Any Xpressbees non-surface / Air Express
-    const xbExpress = couriers.filter(c => {
-      const n = String(c.name || '').toLowerCase();
+    // Priority 2: Xpressbees non-surface / Air Express
+    const xbExpress = xpressbeesOnly.filter(c => {
       const m = String(c.mode || '').toLowerCase();
-      return n.includes('xpressbees') && (c.isSurface === false || m.includes('air'));
+      return c.isSurface === false || m.includes('air');
     }).sort(byLowestRate);
     if (xbExpress.length > 0) return xbExpress[0];
 
-    // Priority 3: Any Air courier
-    const anyAir = couriers.filter(c => {
-      const n = String(c.name || '').toLowerCase();
-      const m = String(c.mode || '').toLowerCase();
-      return n.includes('air') || m.includes('air');
-    }).sort(byLowestRate);
-    if (anyAir.length > 0) return anyAir[0];
-
-    return couriers[0];
+    return null;
   }
 
   // Normal / Standard -> Priority 1: Explicit Xpressbees Surface
-  const xbSurface = couriers.filter(c => {
-    const n = String(c.name || '').toLowerCase();
-    return n.includes('xpressbees') && n.includes('surface');
-  }).sort(byLowestRate);
+  const xbSurface = xpressbeesOnly.filter(c => String(c.name || '').toLowerCase().includes('surface')).sort(byLowestRate);
   if (xbSurface.length > 0) return xbSurface[0];
 
   // Priority 2: Xpressbees Ground / Surface (non-air)
-  const xbGround = couriers.filter(c => {
-    const n = String(c.name || '').toLowerCase();
-    return n.includes('xpressbees') && !n.includes('air');
-  }).sort(byLowestRate);
+  const xbGround = xpressbeesOnly.filter(c => !String(c.name || '').toLowerCase().includes('air')).sort(byLowestRate);
   if (xbGround.length > 0) return xbGround[0];
 
-  // Priority 3: Any Surface courier
-  const anySurface = couriers.filter(c => {
-    const n = String(c.name || '').toLowerCase();
-    const m = String(c.mode || '').toLowerCase();
-    return n.includes('surface') || m.includes('surface');
-  }).sort(byLowestRate);
-  if (anySurface.length > 0) return anySurface[0];
-
-  return [...couriers].sort(byLowestRate)[0];
+  return null;
 }
 
 /**
@@ -462,8 +443,14 @@ async function calculateShipping({
 
   const targetPin = String(deliveryPostcode || '').replace(/[^0-9]/g, '').slice(0, 6);
 
-  // Retrieve store origin from StoreSetting or default to North Lakhimpur (787001)
+  // Retrieve store origin from Shiprocket's active primary pickup address (e.g. 784164),
+  // falling back to StoreSetting or DEFAULT_ORIGIN_PINCODE.
   let originPin = pickupPostcode;
+  if (!originPin && typeof shiprocketService.getPrimaryPickupPincode === 'function') {
+    try {
+      originPin = await shiprocketService.getPrimaryPickupPincode();
+    } catch (e) {}
+  }
   if (!originPin && mongoose.connection.readyState === 1) {
     try {
       const config = await StoreSetting.findOne({ key: 'main_store_config' });
