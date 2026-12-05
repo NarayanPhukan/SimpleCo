@@ -326,9 +326,12 @@ exports.updateOrderStatus = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Order not found' });
     }
 
-    const { statusCode, statusLabel, paymentStatus, carrier, trackingNumber, estimatedDelivery } = req.body;
+    const bodyPayload = typeof req.body === 'string' ? { statusCode: req.body } : (req.body || {});
+    const { statusCode, statusLabel, paymentStatus, carrier, trackingNumber, estimatedDelivery } = bodyPayload;
     if (statusCode) order.statusCode = statusCode;
     if (statusLabel) order.statusLabel = statusLabel;
+    else if (statusCode === 'returned') order.statusLabel = 'Return Scheduled';
+    else if (statusCode === 'cancelled') order.statusLabel = 'Order Cancelled';
     if (paymentStatus) order.paymentStatus = paymentStatus;
     if (carrier) order.carrier = carrier;
     if (trackingNumber) order.trackingNumber = trackingNumber;

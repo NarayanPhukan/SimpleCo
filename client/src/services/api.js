@@ -207,22 +207,43 @@ export const api = {
   },
 
   async advanceOrderStage(orderId) {
-    const res = await fetch(`${API_BASE}/orders/${encodeURIComponent(orderId)}/advance`, {
+    const res = await requestWithFallback(`/orders/${encodeURIComponent(orderId)}/advance`, {
       method: 'PATCH'
     });
-    if (!res.ok) throw new Error('Failed to advance order stage');
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.message || 'Failed to advance order stage');
+    }
     return res.json();
   },
 
+  async updateOrderStage(orderId) {
+    return this.advanceOrderStage(orderId);
+  },
+
   async updateOrderStatus(orderId, statusData) {
-    const res = await fetch(`${API_BASE}/orders/${encodeURIComponent(orderId)}/status`, {
+    const payload = typeof statusData === 'string' ? { statusCode: statusData } : (statusData || {});
+    const res = await requestWithFallback(`/orders/${encodeURIComponent(orderId)}/status`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(statusData)
+      body: JSON.stringify(payload)
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.message || 'Failed to update order status');
+    }
+    return res.json();
+  },
+
+  async updateOrderTracking(orderId, trackingData) {
+    const res = await requestWithFallback(`/orders/${encodeURIComponent(orderId)}/tracking`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(trackingData || {})
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.message || 'Failed to update order tracking');
     }
     return res.json();
   },

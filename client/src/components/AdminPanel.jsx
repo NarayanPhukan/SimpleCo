@@ -648,7 +648,10 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
   // ---------------------------------------------------------------------------
   const handleAdvanceStage = async (orderId) => {
     try {
-      await api.updateOrderStage(orderId);
+      const res = await api.advanceOrderStage(orderId);
+      if (res?.data) {
+        setOrders(prev => prev.map(o => (o.orderId === orderId ? res.data : o)));
+      }
       onShowToast(`Order #${orderId} moved to next stage`, '✓');
       fetchOrders();
     } catch (err) {
@@ -658,8 +661,11 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
 
   const handleUpdateOrderStatus = async (orderId, newStatus) => {
     try {
-      await api.updateOrderStatus(orderId, newStatus);
-      onShowToast(`Order #${orderId} status set to "${newStatus}"`, '✓');
+      const res = await api.updateOrderStatus(orderId, { statusCode: newStatus });
+      if (res?.data) {
+        setOrders(prev => prev.map(o => (o.orderId === orderId ? res.data : o)));
+      }
+      onShowToast(`Order #${orderId} status updated`, '✓');
       fetchOrders();
     } catch (err) {
       onShowToast(`Failed to update status: ${err.message}`, '!');
@@ -671,7 +677,7 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
     if (!trackingModalOrder) return;
     try {
       await api.updateOrderTracking(trackingModalOrder.orderId, {
-        carrier: trackingForm.carrier || 'Delhivery Express',
+        carrier: trackingForm.carrier || 'Xpressbees Surface',
         trackingNumber: trackingForm.trackingNumber,
         estimatedDelivery: trackingForm.estimatedDelivery,
         statusCode: 'shipped'
