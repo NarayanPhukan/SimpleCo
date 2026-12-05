@@ -1971,7 +1971,7 @@ dialog::backdrop {
   font-size: 12px;
 }
 .tracking-form {
-  max-width: 490px;
+  max-width: 720px;
   margin: 35px auto 0;
   text-align: center;
 }
@@ -1991,49 +1991,26 @@ dialog::backdrop {
   margin-top: 20px;
 }
 .tracking-form .stack-form {
+  max-width: 490px;
   text-align: left;
-  margin-top: 35px;
+  margin: 35px auto 0;
 }
 .tracking-result {
   background: #eeece5;
   padding: 28px;
   margin-top: 30px;
   text-align: left;
+  border-radius: 10px;
 }
 .tracking-result > .eyebrow {
-  font-size: 7px;
+  font-size: 9px;
+  letter-spacing: 1.5px;
   color: #9a856b;
 }
 .tracking-result h2 {
   font-size: 28px;
   margin-top: 12px;
-  margin-bottom: 25px;
-}
-.tracking-result > div {
-  display: flex;
-  align-items: center;
-  gap: 15px;
-  padding: 12px 0;
-  font-size: 11px;
-  color: #a39a8d;
-}
-.tracking-result > div > span {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 25px;
-  height: 25px;
-  border: 1px solid #c9c0b1;
-  border-radius: 50%;
-  font-size: 9px;
-}
-.tracking-result > div.complete {
-  color: #6a725b;
-}
-.tracking-result .complete > span {
-  color: #faf9f6;
-  background: #8d967c;
-  border-color: #8d967c;
+  margin-bottom: 22px;
 }
 .tracking-result > .small-note {
   margin-top: 20px;
