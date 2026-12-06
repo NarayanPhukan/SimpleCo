@@ -19,8 +19,10 @@ import {
   IconTruck,
   IconSearch,
   IconUser,
-  IconPrinter
+  IconPrinter,
+  IconGift
 } from './Icons';
+import { BirthdayCardStudio } from './BirthdayCardStudio';
 import { BOUTIQUE_CATEGORIES } from '../constants/categories';
 
 export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdated, onSettingsUpdated }) => {
@@ -105,6 +107,7 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
   // Customer Management State
   const [customerSearch, setCustomerSearch] = useState('');
   const [selectedCustomer, setSelectedCustomer] = useState(null);
+  const [birthdayCardPreset, setBirthdayCardPreset] = useState(null);
 
   // Coupons State
   const [coupons, setCoupons] = useState([]);
@@ -1101,6 +1104,7 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                 { id: 'inventory', label: 'Inventory', icon: <IconTruck size={18} />, alert: outOfStockProducts.length > 0 },
                 { id: 'customers', label: 'Customers', icon: <IconUser size={18} />, badge: customersList.length },
                 { id: 'coupons', label: 'Coupons & Promo', icon: <IconTag size={18} />, badge: coupons.filter(c => c.isActive).length },
+                { id: 'birthday_cards', label: 'Birthday Cards', icon: <IconGift size={18} /> },
                 { id: 'shipping', label: 'Shipping & Logistics', icon: <IconTruck size={18} /> },
                 { id: 'settings', label: 'Store Settings', icon: <IconSettings size={18} /> },
                 { id: 'reports', label: 'Reports & Exports', icon: <IconPrinter size={18} /> }
@@ -1110,7 +1114,10 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => setActiveNav(item.id)}
+                    onClick={() => {
+                      if (item.id !== 'birthday_cards') setBirthdayCardPreset(null);
+                      setActiveNav(item.id);
+                    }}
                     title={!sidebarOpen ? item.label : undefined}
                     style={{
                       display: 'flex',
@@ -1282,7 +1289,11 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                   <span style={{ color: C.textSecondary }}>Studio Atelier</span>
                   <span style={{ color: C.border }}>/</span>
                   <span style={{ fontWeight: 700, color: C.navy, textTransform: 'capitalize' }}>
-                    {activeNav === 'dashboard' ? 'Executive Overview' : activeNav}
+                    {activeNav === 'dashboard'
+                      ? 'Executive Overview'
+                      : activeNav === 'birthday_cards'
+                        ? 'Birthday Cards'
+                        : activeNav}
                   </span>
                 </div>
               </div>
@@ -2908,6 +2919,21 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                                 <button
                                   type="button"
                                   onClick={() => {
+                                    setBirthdayCardPreset({
+                                      toName: order.shippingAddress?.recipientName || order.userName || '',
+                                      phone: order.shippingAddress?.phone || '',
+                                      orderId: order.orderId
+                                    });
+                                    setActiveNav('birthday_cards');
+                                  }}
+                                  style={{ background: '#FFF7ED', color: '#9A3412', border: '1px solid #FED7AA', padding: '0.38rem 0.75rem', borderRadius: '6px', fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer' }}
+                                >
+                                  🎂 Birthday Card
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => {
                                     setInvoiceOrder(order);
                                     setLabelViewMode('shipping_label');
                                   }}
@@ -3296,6 +3322,28 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                                       WhatsApp
                                     </a>
                                   )}
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setBirthdayCardPreset({
+                                        toName: cust.name || '',
+                                        phone: cust.phone || ''
+                                      });
+                                      setActiveNav('birthday_cards');
+                                    }}
+                                    style={{
+                                      background: '#FFF7ED',
+                                      color: '#9A3412',
+                                      border: '1px solid #FED7AA',
+                                      padding: '0.3rem 0.65rem',
+                                      borderRadius: '6px',
+                                      fontSize: '0.76rem',
+                                      fontWeight: 700,
+                                      cursor: 'pointer'
+                                    }}
+                                  >
+                                    🎂 Birthday Card
+                                  </button>
                                   <button
                                     type="button"
                                     onClick={() => setSelectedCustomer(cust)}
@@ -4125,6 +4173,21 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                     </p>
                   </div>
                 </div>
+              )}
+
+              {/* ============================================================= */}
+              {/* VIEW 10: BIRTHDAY CARD STUDIO */}
+              {/* ============================================================= */}
+              {activeNav === 'birthday_cards' && (
+                <BirthdayCardStudio
+                  key={birthdayCardPreset ? `${birthdayCardPreset.toName}-${birthdayCardPreset.orderId || 'cust'}` : 'default'}
+                  customers={customersList}
+                  orders={orders}
+                  coupons={coupons}
+                  initialPreset={birthdayCardPreset}
+                  onShowToast={onShowToast}
+                  C={C}
+                />
               )}
 
             </div>
