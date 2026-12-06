@@ -1042,7 +1042,7 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
         /* AUTHENTICATED SaaS APPLICATION LAYOUT */
         /* ----------------------------------------------------------------- */
         <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
-          
+
           {/* LEFT SIDEBAR NAVIGATION */}
           <aside
             style={{
@@ -1255,7 +1255,7 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
 
           {/* MAIN APPLICATION WORKSPACE */}
           <main style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, overflow: 'hidden' }}>
-            
+
             {/* TOP NAVIGATION BAR */}
             <header
               style={{
@@ -1483,13 +1483,13 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
 
             {/* SCROLLABLE VIEW WORKSPACE */}
             <div style={{ flex: 1, overflowY: 'auto', padding: '1.75rem 2rem' }}>
-              
+
               {/* ============================================================= */}
               {/* VIEW 1: EXECUTIVE DASHBOARD */}
               {/* ============================================================= */}
               {activeNav === 'dashboard' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '1.75rem' }}>
-                  
+
                   {/* Low Stock Alert Banner (If Applicable) */}
                   {outOfStockProducts.length > 0 && (
                     <div
@@ -1622,7 +1622,7 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
 
                   {/* Revenue vs Profit Chart & Payment Breakdown */}
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '1.5rem' }}>
-                    
+
                     {/* Visual Chart Card */}
                     <div style={{ background: C.surface, padding: '1.75rem', borderRadius: '14px', border: `1px solid ${C.border}` }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '0.5rem' }}>
@@ -1739,7 +1739,7 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                           Payment Breakdown &amp; Channels
                         </h4>
                         <span style={{ fontSize: '0.78rem', color: C.textSecondary }}>Confirmed settlement methods across customers</span>
-                        
+
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem', marginTop: '1.25rem' }}>
                           <div>
                             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', marginBottom: '0.35rem' }}>
@@ -1867,7 +1867,7 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
               {/* ============================================================= */}
               {activeNav === 'products' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-                  
+
                   {/* Top Product Controls Bar */}
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
                     <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap', flex: 1 }}>
@@ -2204,7 +2204,7 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                   {isEditingProduct && (
                     <div style={{ position: 'fixed', inset: 0, zIndex: 100000, background: 'rgba(34,37,43,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1.5rem' }}>
                       <div style={{ width: '100%', maxWidth: '640px', maxHeight: '90vh', background: C.surface, borderRadius: '16px', border: `1px solid ${C.border}`, display: 'flex', flexDirection: 'column', overflow: 'hidden', boxShadow: '0 25px 50px rgba(0,0,0,0.2)' }}>
-                        
+
                         {/* Modal Header */}
                         <div style={{ padding: '1.25rem 1.75rem', borderBottom: `1px solid ${C.border}`, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                           <div>
@@ -2260,7 +2260,7 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
 
                         {/* Modal Form Body */}
                         <form onSubmit={handleSaveProduct} style={{ flex: 1, overflowY: 'auto', padding: '1.75rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-                          
+
                           {/* TAB 1: ESSENTIALS */}
                           {modalTab === 'essentials' && (
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
@@ -2637,7 +2637,7 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
               {/* ============================================================= */}
               {activeNav === 'orders' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-                  
+
                   {/* Top Order Filters & Export */}
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
                     <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap', flex: 1 }}>
@@ -3049,7 +3049,7 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
 
                         {/* Printable Area Container */}
                         <div style={{ border: `1.5px solid ${C.navy}`, borderRadius: '10px', padding: '1.5rem', background: '#FFFFFF', color: '#000000', fontSize: '0.85rem', marginBottom: '1.25rem' }}>
-                          
+
                           {/* WAYBILL MODE */}
                           {labelViewMode === 'shipping_label' ? (
                             <div>
