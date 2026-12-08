@@ -2,11 +2,18 @@ const mongoose = require('mongoose');
 const Product = require('../models/Product');
 const { generateAutomatedTags } = require('../utils/tagAutomation');
 
-// Helper to construct robust query matching by slug ID or MongoDB _id
+// Helper to construct robust query matching by SKU product code, slug ID, or MongoDB _id
 const buildProductQuery = (rawId) => {
   if (!rawId) return { id: '__none__' };
   const paramId = decodeURIComponent(rawId).trim();
-  const conditions = [{ id: paramId }, { id: rawId }];
+  const escaped = paramId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const conditions = [
+    { id: paramId },
+    { id: rawId },
+    { id: { $regex: `^${escaped}$`, $options: 'i' } },
+    { sku: paramId.toUpperCase() },
+    { sku: { $regex: `^${escaped}$`, $options: 'i' } }
+  ];
   try {
     const mg = mongoose || require('mongoose');
     if (mg && mg.Types && mg.Types.ObjectId.isValid(paramId)) {

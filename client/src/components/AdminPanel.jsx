@@ -493,6 +493,18 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
   });
 
   // ---------------------------------------------------------------------------
+  const copyProductLink = async (product) => {
+    const code = (product?.sku && String(product.sku).trim().toUpperCase()) || String(product?.id || '').trim();
+    if (!code) return;
+    const url = `${window.location.origin}/product/${encodeURIComponent(code)}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      onShowToast?.(`Copied product link (${code})`, '✓');
+    } catch {
+      onShowToast?.(`Link: ${url}`, 'ℹ');
+    }
+  };
+
   // Product Operations
   // ---------------------------------------------------------------------------
   const handleSaveProduct = async (e) => {
@@ -2067,6 +2079,14 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                                 <div style={{ display: 'inline-flex', gap: '0.4rem' }}>
                                   <button
                                     type="button"
+                                    onClick={() => copyProductLink(p)}
+                                    style={{ background: '#F0F4FF', color: C.navy, border: `1px solid #C7D2FE`, padding: '0.35rem 0.65rem', borderRadius: '6px', fontSize: '0.76rem', fontWeight: 700, cursor: 'pointer' }}
+                                    title={`Copy link (/product/${p.sku || p.id})`}
+                                  >
+                                    🔗 Link
+                                  </button>
+                                  <button
+                                    type="button"
                                     onClick={() => {
                                       setModalTab('essentials');
                                       setProductForm({
@@ -2169,6 +2189,15 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                             <div>
                               <strong style={{ fontSize: '0.95rem', color: C.textPrimary, display: 'block' }}>{p.name}</strong>
                               <span style={{ fontSize: '0.74rem', color: C.textSecondary }}>SKU: {p.sku || p.id}</span>
+                            </div>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.75rem' }}>
+                              <button
+                                type="button"
+                                onClick={() => copyProductLink(p)}
+                                style={{ background: '#F0F4FF', color: C.navy, border: '1px solid #C7D2FE', padding: '0.28rem 0.6rem', borderRadius: '6px', fontSize: '0.72rem', fontWeight: 700, cursor: 'pointer' }}
+                              >
+                                🔗 Copy Product Link
+                              </button>
                             </div>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '1rem' }}>
                               <div>

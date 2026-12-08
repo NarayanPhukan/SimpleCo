@@ -311,6 +311,7 @@ const seedProducts = [
     },
     "colors": [],
     "inStock": true,
+    "sku": "BGC-SUN639",
     "createdAt": "2026-11-07T15:18:29.408Z",
     "updatedAt": "2026-11-07T15:18:29.408Z",
     "__v": 0
@@ -338,6 +339,7 @@ const seedProducts = [
     },
     "colors": [],
     "inStock": true,
+    "sku": "BGC-ROS417",
     "createdAt": "2026-11-07T17:19:15.245Z",
     "updatedAt": "2026-11-07T17:19:15.245Z",
     "__v": 0
@@ -367,6 +369,7 @@ const seedProducts = [
     },
     "colors": [],
     "inStock": true,
+    "sku": "BGC-KEY128",
     "createdAt": "2026-11-23T15:36:48.564Z",
     "updatedAt": "2026-11-23T17:05:47.162Z",
     "__v": 0
@@ -394,6 +397,7 @@ const seedProducts = [
     },
     "colors": [],
     "inStock": true,
+    "sku": "BGC-SCR872",
     "createdAt": "2026-11-23T17:40:27.370Z",
     "updatedAt": "2026-11-23T17:40:27.370Z",
     "__v": 0

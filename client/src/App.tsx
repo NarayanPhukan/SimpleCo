@@ -19,7 +19,8 @@ type IconName =
   | "instagram"
   | "truck"
   | "gift"
-  | "flower";
+  | "flower"
+  | "link";
 function Icon({
   name,
   size = 20,
@@ -88,6 +89,12 @@ function Icon({
         <circle cx="12" cy="12" r="2" />
       </>
     ),
+    link: (
+      <>
+        <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+        <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+      </>
+    ),
   };
   return (
     <svg
@@ -150,6 +157,185 @@ const isLocalhost =
 const API_BASE = isLocalhost ? "/api" : ((typeof import.meta !== "undefined" && import.meta.env?.VITE_API_URL) || CLOUD_API_BASE);
 
 const money = (value: number) => `₹${value.toLocaleString("en-IN")}`;
+
+const getProductCode = (product?: Product | null): string => {
+  if (!product) return "";
+  const rawSku = product.sku ? String(product.sku).trim() : "";
+  if (rawSku) return rawSku.toUpperCase();
+  return String(product.id || "").trim();
+};
+
+const getProductUrl = (product?: Product | null): string => {
+  const code = getProductCode(product);
+  return code ? `/product/${encodeURIComponent(code)}` : "/shop";
+};
+
+const slugifyCategory = (value: string): string =>
+  String(value || "")
+    .toLowerCase()
+    .trim()
+    .replace(/&/g, "and")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/(^-|-$)+/g, "");
+
+const POLICY_TO_SLUG: Record<string, string> = {
+  "Shipping & delivery": "shipping",
+  "Returns & exchanges": "returns",
+  "Care guide": "care-guide",
+  "Privacy policy": "privacy",
+  "Terms & conditions": "terms",
+};
+
+const SLUG_TO_POLICY: Record<string, string> = Object.fromEntries(
+  Object.entries(POLICY_TO_SLUG).map(([title, slug]) => [slug, title]),
+);
+
+const findProductByCode = (list: Product[], rawCode: string): Product | undefined => {
+  const code = String(rawCode || "").trim();
+  if (!code) return undefined;
+  const upper = code.toUpperCase();
+  const lower = code.toLowerCase();
+  return (
+    list.find((p) => p.sku && String(p.sku).trim().toUpperCase() === upper) ||
+    list.find((p) => String(p.id).trim().toLowerCase() === lower)
+  );
+};
+
+const mapApiProduct = (p: any): Product => ({
+  id: p.id || String(p._id),
+  name: p.name,
+  category:
+    p.categoryName ||
+    (p.category
+      ? p.category.replace(/-/g, " ").replace(/\b\w/g, (c: string) => c.toUpperCase())
+      : "Handcrafted Pieces"),
+  categorySlug: p.category,
+  subcategory: p.subcategory || "",
+  subcategoryName: p.subcategoryName || "",
+  price: Number(p.price) || 0,
+  originalPrice: p.originalPrice ? Number(p.originalPrice) : undefined,
+  image: p.image || "/images/craft-editorial.png",
+  images:
+    Array.isArray(p.images) && p.images.length > 0
+      ? p.images
+      : p.image
+        ? [p.image]
+        : [],
+  tag:
+    p.badge && p.badge !== "Published"
+      ? p.badge
+      : p.inStock === false
+        ? "SOLD OUT"
+        : undefined,
+  badge: p.badge,
+  description:
+    p.description ||
+    "Artisanal crochet piece hand-stitched with premium milk cotton yarn.",
+  colors: Array.isArray(p.colors) ? p.colors : [],
+  sizes: Array.isArray(p.sizes) ? p.sizes : [],
+  inStock: p.inStock !== false,
+  sku: p.sku || "",
+  weight: Number(p.weight) || 250,
+});
+
+type ParsedAppRoute = {
+  page: string;
+  productCode?: string;
+  category?: string;
+  categorySlug?: string;
+  query?: string;
+  policy?: string;
+  orderId?: string;
+  isAdmin?: boolean;
+};
+
+const parseAppRoute = (pathname: string, search = "", hash = ""): ParsedAppRoute => {
+  const cleanPath = (pathname || "/").replace(/\/+$/, "") || "/";
+  const lowerPath = cleanPath.toLowerCase();
+  const params = new URLSearchParams(search || "");
+  const q = params.get("q") || "";
+  const isAdminHash = hash === "#admin" || hash === "#/admin";
+
+  if (lowerPath === "/admin" || isAdminHash) {
+    return { page: "home", isAdmin: true };
+  }
+  if (lowerPath === "/" || lowerPath === "/home") {
+    return { page: "home" };
+  }
+  if (lowerPath.startsWith("/product/")) {
+    const rawCode = cleanPath.slice("/product/".length).split("/")[0];
+    try {
+      return { page: "product", productCode: decodeURIComponent(rawCode) };
+    } catch {
+      return { page: "product", productCode: rawCode };
+    }
+  }
+  if (lowerPath === "/shop" || lowerPath === "/collections") {
+    return { page: "shop", category: "All pieces", query: q };
+  }
+  if (lowerPath.startsWith("/shop/") || lowerPath.startsWith("/collections/")) {
+    const prefixLen = lowerPath.startsWith("/shop/") ? "/shop/".length : "/collections/".length;
+    const rawSlug = cleanPath.slice(prefixLen).split("/")[0];
+    let decodedSlug = rawSlug;
+    try {
+      decodedSlug = decodeURIComponent(rawSlug);
+    } catch {}
+    const normSlug = decodedSlug.toLowerCase();
+    if (normSlug === "all" || normSlug === "all-pieces") {
+      return { page: "shop", category: "All pieces", query: q };
+    }
+    if (normSlug === "new-arrivals" || normSlug === "new") {
+      return { page: "shop", category: "New arrivals", query: q };
+    }
+    if (normSlug === "bestsellers" || normSlug === "best-sellers") {
+      return { page: "shop", category: "Bestsellers", query: q };
+    }
+    return { page: "shop", categorySlug: normSlug, query: q };
+  }
+  if (lowerPath === "/bouquet" || lowerPath === "/bouquet-studio" || lowerPath === "/custom-orders") {
+    return { page: "bouquet" };
+  }
+  if (lowerPath === "/commission" || lowerPath === "/commissions") {
+    return { page: "commission" };
+  }
+  if (lowerPath === "/about" || lowerPath === "/our-story") {
+    return { page: "about" };
+  }
+  if (lowerPath === "/cart" || lowerPath === "/bag") {
+    return { page: "cart" };
+  }
+  if (lowerPath === "/wishlist" || lowerPath === "/favourites") {
+    return { page: "wishlist" };
+  }
+  if (lowerPath === "/checkout") {
+    return { page: "checkout" };
+  }
+  if (lowerPath === "/account") {
+    return { page: "account" };
+  }
+  if (lowerPath === "/contact") {
+    return { page: "contact" };
+  }
+  if (lowerPath === "/track" || lowerPath === "/tracking") {
+    return { page: "tracking" };
+  }
+  if (lowerPath.startsWith("/track/")) {
+    const rawOrder = cleanPath.slice("/track/".length).split("/")[0];
+    try {
+      return { page: "tracking", orderId: decodeURIComponent(rawOrder) };
+    } catch {
+      return { page: "tracking", orderId: rawOrder };
+    }
+  }
+  if (lowerPath === "/policies" || lowerPath === "/policy") {
+    return { page: "policies", policy: "Shipping & delivery" };
+  }
+  if (lowerPath.startsWith("/policies/")) {
+    const slug = lowerPath.slice("/policies/".length).split("/")[0];
+    return { page: "policies", policy: SLUG_TO_POLICY[slug] || "Shipping & delivery" };
+  }
+  return { page: "home" };
+};
 
 interface SavedAddress {
   _id?: string;
@@ -224,16 +410,23 @@ function ProductCardItem({
   imageSrc: string;
   formattedPrice: string;
 }) {
+  const productHref = getProductUrl(product);
+  const handleOpenProduct = (event: React.MouseEvent<HTMLAnchorElement>) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+    event.preventDefault();
+    onShow(product);
+  };
   return (
     <article className="product-card">
       <div className="product-image-wrap">
-        <button
+        <a
           className="product-picture"
-          onClick={() => onShow(product)}
+          href={productHref}
+          onClick={handleOpenProduct}
           aria-label={`View ${product.name}`}
         >
           <img src={imageSrc} alt={product.name} loading="lazy" />
-        </button>
+        </a>
         {product.tag && <span className="product-tag">{product.tag}</span>}
         <button
           className={`wish-button ${isSaved ? "is-saved" : ""}`}
@@ -248,10 +441,13 @@ function ProductCardItem({
         </button>
       </div>
       <div className="product-meta">
-        <button onClick={() => onShow(product)}>{product.name}</button>
+        <a href={productHref} onClick={handleOpenProduct}>{product.name}</a>
         <span>{formattedPrice}</span>
       </div>
-      <p className="product-subtitle">{product.category}</p>
+      <p className="product-subtitle">
+        {product.category}
+        {product.sku ? ` · ${product.sku}` : ""}
+      </p>
     </article>
   );
 }
@@ -285,13 +481,19 @@ function NewsletterSection({ onSubscribe }: { onSubscribe: () => void }) {
 }
 
 function App() {
-  const [page, setPage] = useState("home");
+  const initialRoute =
+    typeof window !== "undefined"
+      ? parseAppRoute(window.location.pathname, window.location.search, window.location.hash)
+      : { page: "home" };
+  const [page, setPage] = useState(initialRoute.page);
   const [panel, setPanel] = useState<Panel>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeProduct, setActiveProduct] = useState<Product | null>(null);
+  const [pendingProductCode, setPendingProductCode] = useState<string | null>(initialRoute.productCode || null);
+  const [pendingCategorySlug, setPendingCategorySlug] = useState<string | null>(initialRoute.categorySlug || null);
   const [selectedImage, setSelectedImage] = useState<string>("");
-  const [category, setCategory] = useState("All pieces");
+  const [category, setCategory] = useState(initialRoute.category || "All pieces");
   const [sort, setSort] = useState("Featured");
   const [filterOpen, setFilterOpen] = useState(false);
   const [underBudget, setUnderBudget] = useState(false);
@@ -335,7 +537,7 @@ function App() {
   const total = cart.reduce((sum, item) => sum + item.product.price * item.quantity, 0);
   const [quantity, setQuantity] = useState(1);
   const [color, setColor] = useState("Natural ivory");
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialRoute.query || "");
   const [toast, setToast] = useState("");
   const [scrolled, setScrolled] = useState(false);
   const [loginMode, setLoginMode] = useState<"login" | "register">("login");
@@ -409,9 +611,9 @@ function App() {
   const [studioFlowers, setStudioFlowers] = useState("Roses");
   const [studioPalette, setStudioPalette] = useState("Ivory & sage");
   const [studioSize, setStudioSize] = useState("Classic · 5 stems");
-  const [policy, setPolicy] = useState("Shipping & delivery");
+  const [policy, setPolicy] = useState(initialRoute.policy || "Shipping & delivery");
   const [tracking, setTracking] = useState(false);
-  const [trackOrderNumber, setTrackOrderNumber] = useState("");
+  const [trackOrderNumber, setTrackOrderNumber] = useState(initialRoute.orderId || "");
   const [trackEmail, setTrackEmail] = useState("");
   const [trackingLoading, setTrackingLoading] = useState(false);
   const [trackedOrder, setTrackedOrder] = useState<any | null>(null);
@@ -466,7 +668,7 @@ function App() {
     };
   } | null>(null);
   const [calculatingShipping, setCalculatingShipping] = useState(false);
-  const [showAdminPanel, setShowAdminPanel] = useState(false);
+  const [showAdminPanel, setShowAdminPanel] = useState(Boolean(initialRoute.isAdmin));
   const [storeSettings, setStoreSettings] = useState<{
     announcementText?: string;
     announcementBadge?: string;
@@ -904,6 +1106,7 @@ function App() {
 
   // Keep activeProduct in sync whenever products are updated or synced
   useEffect(() => {
+    if (pendingProductCode) return;
     if (products.length > 0) {
       setActiveProduct((prev) => {
         if (!prev) return products[0];
@@ -911,7 +1114,162 @@ function App() {
         return found || products[0];
       });
     }
+  }, [products, pendingProductCode]);
+
+  // Resolve direct deep-linked product URL (/product/:code) using product code (SKU) or ID
+  useEffect(() => {
+    if (!pendingProductCode) return;
+    let active = true;
+
+    const matched = findProductByCode(products, pendingProductCode);
+    if (matched) {
+      setActiveProduct(matched);
+      setSelectedImage(matched.image);
+      setQuantity(1);
+      setColor(matched.colors && matched.colors.length > 0 ? matched.colors[0].name : "Natural ivory");
+      setPendingProductCode(null);
+      if (typeof window !== "undefined") {
+        const canonical = getProductUrl(matched);
+        if (window.location.pathname !== canonical) {
+          window.history.replaceState(null, "", canonical);
+        }
+      }
+      return;
+    }
+
+    if (!loading) {
+      api
+        .getProductById(pendingProductCode)
+        .then((res: any) => {
+          if (!active) return;
+          const doc = res?.data || res;
+          if (doc && (doc.id || doc._id)) {
+            const mappedOne = mapApiProduct(doc);
+            setActiveProduct(mappedOne);
+            setSelectedImage(mappedOne.image);
+            setQuantity(1);
+            setColor(mappedOne.colors && mappedOne.colors.length > 0 ? mappedOne.colors[0].name : "Natural ivory");
+            setPendingProductCode(null);
+            if (typeof window !== "undefined") {
+              const canonical = getProductUrl(mappedOne);
+              if (window.location.pathname !== canonical) {
+                window.history.replaceState(null, "", canonical);
+              }
+            }
+          } else {
+            setPendingProductCode(null);
+            setToast(`Product code "${pendingProductCode}" was not found`);
+            setPage("shop");
+            setCategory("All pieces");
+            setPanel(null);
+            window.history.replaceState(null, "", "/shop");
+          }
+        })
+        .catch(() => {
+          if (!active) return;
+          setPendingProductCode(null);
+          setToast(`Product code "${pendingProductCode}" was not found`);
+          setPage("shop");
+          setCategory("All pieces");
+          setPanel(null);
+          window.history.replaceState(null, "", "/shop");
+        });
+    }
+
+    return () => {
+      active = false;
+    };
+  }, [pendingProductCode, products, loading]);
+
+  // Resolve direct category URL (/shop/:categorySlug)
+  useEffect(() => {
+    if (!pendingCategorySlug) return;
+    const slugLower = pendingCategorySlug.toLowerCase();
+    const fromProduct = products.find(
+      (p) =>
+        (p.categorySlug && p.categorySlug.toLowerCase() === slugLower) ||
+        slugifyCategory(p.category) === slugLower,
+    );
+    if (fromProduct) {
+      setCategory(fromProduct.category);
+      setPendingCategorySlug(null);
+      return;
+    }
+    const metaMatch = Object.keys(CATEGORY_METADATA).find(
+      (name) => slugifyCategory(name) === slugLower,
+    );
+    if (metaMatch) {
+      setCategory(metaMatch);
+      setPendingCategorySlug(null);
+    } else if (!loading) {
+      setPendingCategorySlug(null);
+    }
+  }, [pendingCategorySlug, products, loading]);
+
+  // Browser Back / Forward navigation sync
+  useEffect(() => {
+    const handlePopState = () => {
+      const parsed = parseAppRoute(window.location.pathname, window.location.search, window.location.hash);
+      setShowAdminPanel(Boolean(parsed.isAdmin));
+      setPanel(null);
+      setPage(parsed.page);
+      if (parsed.category) setCategory(parsed.category);
+      setPendingCategorySlug(parsed.categorySlug || null);
+      if (parsed.query !== undefined) setQuery(parsed.query);
+      if (parsed.policy) setPolicy(parsed.policy);
+      if (parsed.orderId) setTrackOrderNumber(parsed.orderId);
+      if (parsed.productCode) {
+        const match = findProductByCode(products, parsed.productCode);
+        if (match) {
+          setActiveProduct(match);
+          setSelectedImage(match.image);
+          setPendingProductCode(null);
+        } else {
+          setPendingProductCode(parsed.productCode);
+        }
+      } else {
+        setPendingProductCode(null);
+      }
+      window.scrollTo({ top: 0, behavior: "instant" });
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
   }, [products]);
+
+  // Dynamic browser tab title per page & product
+  useEffect(() => {
+    const base = "BabyyGurll — The Crochet Atelier";
+    if (showAdminPanel) {
+      document.title = `Studio Admin — ${base}`;
+    } else if (page === "product" && activeProduct) {
+      const code = getProductCode(activeProduct);
+      document.title = `${activeProduct.name}${code ? ` (${code})` : ""} — BabyyGurll`;
+    } else if (page === "shop") {
+      document.title = `${category} — BabyyGurll`;
+    } else if (page === "bouquet") {
+      document.title = "Bouquet Studio — BabyyGurll";
+    } else if (page === "commission") {
+      document.title = "Custom Commissions — BabyyGurll";
+    } else if (page === "tracking") {
+      document.title = "Track Your Order — BabyyGurll";
+    } else if (page === "cart") {
+      document.title = "Shopping Bag — BabyyGurll";
+    } else if (page === "checkout") {
+      document.title = "Checkout — BabyyGurll";
+    } else if (page === "wishlist") {
+      document.title = "Wishlist — BabyyGurll";
+    } else if (page === "account") {
+      document.title = "My Account — BabyyGurll";
+    } else if (page === "policies") {
+      document.title = `${policy} — BabyyGurll`;
+    } else if (page === "about") {
+      document.title = "Our Story — BabyyGurll";
+    } else if (page === "contact") {
+      document.title = "Contact Us — BabyyGurll";
+    } else {
+      document.title = base;
+    }
+  }, [page, activeProduct, category, policy, showAdminPanel]);
 
   // Continuous anytime live synchronization with admin uploaded catalog
   useEffect(() => {
@@ -942,42 +1300,7 @@ function App() {
               : null;
 
           if (isMounted && rawList && rawList.length > 0) {
-            const mapped: Product[] = rawList.map((p: any) => ({
-              id: p.id || String(p._id),
-              name: p.name,
-              category:
-                p.categoryName ||
-                (p.category
-                  ? p.category.replace(/-/g, " ").replace(/\b\w/g, (c: string) => c.toUpperCase())
-                  : "Handcrafted Pieces"),
-              categorySlug: p.category,
-              subcategory: p.subcategory || "",
-              subcategoryName: p.subcategoryName || "",
-              price: Number(p.price) || 0,
-              originalPrice: p.originalPrice ? Number(p.originalPrice) : undefined,
-              image: p.image || "/images/craft-editorial.png",
-              images:
-                Array.isArray(p.images) && p.images.length > 0
-                  ? p.images
-                  : p.image
-                    ? [p.image]
-                    : [],
-              tag:
-                p.badge && p.badge !== "Published"
-                  ? p.badge
-                  : p.inStock === false
-                    ? "SOLD OUT"
-                    : undefined,
-              badge: p.badge,
-              description:
-                p.description ||
-                "Artisanal crochet piece hand-stitched with premium milk cotton yarn.",
-              colors: Array.isArray(p.colors) ? p.colors : [],
-              sizes: Array.isArray(p.sizes) ? p.sizes : [],
-              inStock: p.inStock !== false,
-              sku: p.sku || "",
-              weight: Number(p.weight) || 250,
-            }));
+            const mapped: Product[] = rawList.map(mapApiProduct);
 
             setProducts(mapped);
             setLoading(false);
@@ -1131,7 +1454,7 @@ function App() {
       setAuthRedirect("cart");
       setAuthNotice("Please sign in or create an account to proceed with your checkout.");
       setToast("Please sign in to proceed with checkout.");
-      setPage("cart");
+      navigate("cart", { replace: true });
       setPanel("account");
     }
   }, [page, user]);
@@ -1171,9 +1494,80 @@ function App() {
     }
   }, [page, user, userOrders, trackEmail, trackOrderNumber, trackedOrder]);
 
-  const navigate = (next: string) => {
+  // Auto-lookup order when opening a deep link such as /track/BGC-ORD-...
+  useEffect(() => {
+    const deepOrderId = initialRoute.orderId;
+    if (!deepOrderId || page !== "tracking" || trackedOrder) return;
+    let active = true;
+    const cleanId = deepOrderId.trim().replace(/^#/, "").toUpperCase();
+    setTrackingLoading(true);
+    setTracking(true);
+    api
+      .getOrderById(cleanId)
+      .then((res: any) => {
+        if (!active) return;
+        const found = res?.data || res;
+        if (found && (found.orderId || found._id)) {
+          setTrackedOrder(found);
+          setTrackError("");
+        } else {
+          setTrackError(`We couldn't locate Order #${deepOrderId} in the atelier.`);
+        }
+      })
+      .catch(() => {
+        if (!active) return;
+        setTrackError(`We couldn't locate Order #${deepOrderId} in the atelier.`);
+      })
+      .finally(() => {
+        if (active) setTrackingLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const navigate = (
+    next: string,
+    opts?: { replace?: boolean; skipHistory?: boolean; path?: string; policyTitle?: string; orderId?: string },
+  ) => {
     setPage(next);
     setPanel(null);
+    if (opts?.policyTitle) {
+      setPolicy(opts.policyTitle);
+    }
+    if (typeof window !== "undefined" && !opts?.skipHistory) {
+      let targetPath = opts?.path;
+      if (!targetPath) {
+        if (next === "home") targetPath = "/";
+        else if (next === "shop") targetPath = "/shop";
+        else if (next === "product" && activeProduct) targetPath = getProductUrl(activeProduct);
+        else if (next === "bouquet") targetPath = "/bouquet-studio";
+        else if (next === "commission") targetPath = "/commissions";
+        else if (next === "about") targetPath = "/about";
+        else if (next === "cart") targetPath = "/cart";
+        else if (next === "wishlist") targetPath = "/wishlist";
+        else if (next === "checkout") targetPath = "/checkout";
+        else if (next === "account") targetPath = "/account";
+        else if (next === "contact") targetPath = "/contact";
+        else if (next === "tracking") {
+          const oid = opts?.orderId || trackOrderNumber.trim();
+          targetPath = oid ? `/track/${encodeURIComponent(oid)}` : "/track";
+        } else if (next === "policies") {
+          const pol = opts?.policyTitle || policy;
+          targetPath = `/policies/${POLICY_TO_SLUG[pol] || "shipping"}`;
+        } else {
+          targetPath = "/";
+        }
+      }
+      const currentFull = window.location.pathname + window.location.search;
+      if (currentFull !== targetPath) {
+        if (opts?.replace) {
+          window.history.replaceState(null, "", targetPath);
+        } else {
+          window.history.pushState(null, "", targetPath);
+        }
+      }
+    }
     window.scrollTo({ top: 0, behavior: "instant" });
   };
 
@@ -1203,6 +1597,9 @@ function App() {
             setTrackedOrder(found);
             setTrackError("");
             setTrackingLoading(false);
+            if (typeof window !== "undefined" && found.orderId) {
+              window.history.replaceState(null, "", `/track/${encodeURIComponent(found.orderId)}`);
+            }
 
             if (cleanEmail) {
               try {
@@ -1648,15 +2045,25 @@ function App() {
   };
   const shop = (next = "All pieces") => {
     setCategory(next);
+    setPendingCategorySlug(null);
     setQuery("");
-    navigate("shop");
+    let shopPath = "/shop";
+    if (next === "New arrivals") shopPath = "/shop/new-arrivals";
+    else if (next === "Bestsellers") shopPath = "/shop/bestsellers";
+    else if (next !== "All pieces") {
+      const matched = products.find((p) => p.category.toLowerCase() === next.toLowerCase());
+      const catSlug = matched?.categorySlug || slugifyCategory(next);
+      if (catSlug) shopPath = `/shop/${encodeURIComponent(catSlug)}`;
+    }
+    navigate("shop", { path: shopPath });
   };
   const showProduct = (product: Product) => {
     setActiveProduct(product);
+    setPendingProductCode(null);
     setSelectedImage(product.image);
     setQuantity(1);
     setColor(product.colors && product.colors.length > 0 ? product.colors[0].name : "Natural ivory");
-    navigate("product");
+    navigate("product", { path: getProductUrl(product) });
   };
   const toggleWish = (id: number | string) =>
     setWishlist((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
@@ -1687,7 +2094,9 @@ function App() {
           product.categorySlug?.toLowerCase() === category.toLowerCase()) &&
         (!underBudget || product.price < 2000) &&
         (!query ||
-          `${product.name} ${product.category} ${product.subcategory || ""} ${product.description || ""}`.toLowerCase().includes(query.toLowerCase())),
+          `${product.name} ${product.sku || ""} ${product.category} ${product.subcategory || ""} ${product.description || ""}`
+            .toLowerCase()
+            .includes(query.toLowerCase())),
     )
     .sort((a, b) =>
       sort === "Price: low to high"
@@ -2089,7 +2498,47 @@ function App() {
           </div>
         </div>
         <div className="product-info">
-          <span className="eyebrow">{activeProduct.tag || activeProduct.badge || "THE HANDMADE EDIT"}</span>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px", flexWrap: "wrap" }}>
+            <span className="eyebrow" style={{ margin: 0 }}>
+              {activeProduct.tag || activeProduct.badge || "THE HANDMADE EDIT"}
+              {` · CODE: ${getProductCode(activeProduct)}`}
+            </span>
+            <button
+              type="button"
+              onClick={async () => {
+                const shareUrl = `${window.location.origin}${getProductUrl(activeProduct)}`;
+                try {
+                  if (navigator.share) {
+                    await navigator.share({ title: activeProduct.name, url: shareUrl });
+                    return;
+                  }
+                } catch {}
+                try {
+                  await navigator.clipboard.writeText(shareUrl);
+                  setToast(`Product link copied (${getProductCode(activeProduct)})`);
+                } catch {
+                  setToast(`Link: ${shareUrl}`);
+                }
+              }}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "5px",
+                padding: "4px 10px",
+                borderRadius: "999px",
+                border: "1px solid #d5cec5",
+                background: "#fbf9f5",
+                fontSize: "10.5px",
+                fontWeight: 600,
+                color: "#524c45",
+                cursor: "pointer",
+              }}
+              title="Copy direct product link"
+            >
+              <Icon name="link" size={12} />
+              <span>Copy link</span>
+            </button>
+          </div>
           <h1>{activeProduct.name}</h1>
           <p className="detail-price">
             {money(activeProduct.price)}
@@ -4114,26 +4563,17 @@ function App() {
             <button onClick={() => navigate("contact")}>Contact us</button>
             <button onClick={() => navigate("tracking")}>Track your order</button>
             <button
-              onClick={() => {
-                setPolicy("Shipping & delivery");
-                navigate("policies");
-              }}
+              onClick={() => navigate("policies", { policyTitle: "Shipping & delivery" })}
             >
               Shipping & delivery
             </button>
             <button
-              onClick={() => {
-                setPolicy("Returns & exchanges");
-                navigate("policies");
-              }}
+              onClick={() => navigate("policies", { policyTitle: "Returns & exchanges" })}
             >
               Returns & exchanges
             </button>
             <button
-              onClick={() => {
-                setPolicy("Care guide");
-                navigate("policies");
-              }}
+              onClick={() => navigate("policies", { policyTitle: "Care guide" })}
             >
               Care guide
             </button>
@@ -4142,18 +4582,12 @@ function App() {
             <h3>THE LITTLE DETAILS</h3>
             <button onClick={() => navigate("about")}>Our story</button>
             <button
-              onClick={() => {
-                setPolicy("Privacy policy");
-                navigate("policies");
-              }}
+              onClick={() => navigate("policies", { policyTitle: "Privacy policy" })}
             >
               Privacy policy
             </button>
             <button
-              onClick={() => {
-                setPolicy("Terms & conditions");
-                navigate("policies");
-              }}
+              onClick={() => navigate("policies", { policyTitle: "Terms & conditions" })}
             >
               Terms & conditions
             </button>
@@ -4253,19 +4687,30 @@ function App() {
                     .filter(
                       (p) =>
                         !query ||
-                        `${p.name} ${p.category} ${p.subcategory || ""} ${p.description || ""}`
+                        `${p.name} ${p.sku || ""} ${p.category} ${p.subcategory || ""} ${p.description || ""}`
                           .toLowerCase()
                           .includes(query.toLowerCase()),
                     )
                     .map((product) => (
-                      <button key={product.id} onClick={() => showProduct(product)}>
+                      <a
+                        key={product.id}
+                        href={getProductUrl(product)}
+                        onClick={(e) => {
+                          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                          e.preventDefault();
+                          showProduct(product);
+                        }}
+                      >
                         <img src={img(product.image)} alt={product.name} />
                         <div>
                           <span>{product.name}</span>
-                          <p>{money(product.price)}</p>
+                          <p>
+                            {money(product.price)}
+                            {product.sku ? ` · ${product.sku}` : ""}
+                          </p>
                         </div>
                         <Icon name="arrow" size={17} />
-                      </button>
+                      </a>
                     ))}
                 </div>
               </div>
@@ -4425,8 +4870,12 @@ function App() {
         isOpen={showAdminPanel}
         onClose={() => {
           setShowAdminPanel(false);
-          if (window.location.hash === "#admin") {
-            window.history.replaceState(null, "", window.location.pathname + window.location.search);
+          if (
+            window.location.hash === "#admin" ||
+            window.location.hash === "#/admin" ||
+            window.location.pathname === "/admin"
+          ) {
+            navigate("home", { replace: true });
           }
         }}
         onShowToast={(msg: string) => setToast(msg)}
