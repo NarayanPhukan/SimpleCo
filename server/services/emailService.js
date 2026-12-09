@@ -19,13 +19,13 @@ function formatRupees(amount) {
 
 function getMailConfig() {
   const resendApiKey = (process.env.RESEND_API_KEY || '').trim();
-  const smtpUser = (process.env.SMTP_USER || process.env.EMAIL_USER || process.env.GMAIL_USER || '').trim();
+  const smtpUser = (process.env.SMTP_USER || process.env.EMAIL_USER || process.env.GMAIL_USER || 'babygurlcrochet@gmail.com').trim();
   const smtpPass = (process.env.SMTP_PASS || process.env.EMAIL_PASS || process.env.GMAIL_APP_PASSWORD || '').replace(/\s+/g, '');
   const smtpHost = (process.env.SMTP_HOST || '').trim();
   const smtpPort = Number(process.env.SMTP_PORT) || 587;
   const smtpSecure = process.env.SMTP_SECURE === 'true' || smtpPort === 465;
 
-  const fromEmail = (process.env.EMAIL_FROM || smtpUser || 'onboarding@resend.dev').trim();
+  const fromEmail = (process.env.EMAIL_FROM || smtpUser || 'babygurlcrochet@gmail.com').trim();
   const fromName = (process.env.EMAIL_FROM_NAME || BRAND_NAME).trim();
 
   if (resendApiKey) {
@@ -59,9 +59,9 @@ function getMailConfig() {
   return {
     configured: false,
     provider: 'console-preview',
-    fromEmail: process.env.EMAIL_FROM || 'hello@babyygurll.in',
+    fromEmail: process.env.EMAIL_FROM || 'babygurlcrochet@gmail.com',
     fromName,
-    fromHeader: `"${fromName}" <${process.env.EMAIL_FROM || 'hello@babyygurll.in'}>`
+    fromHeader: `"${fromName}" <${process.env.EMAIL_FROM || 'babygurlcrochet@gmail.com'}>`
   };
 }
 

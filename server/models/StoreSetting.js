@@ -49,7 +49,7 @@ const storeSettingSchema = new mongoose.Schema({
   },
   supportEmail: {
     type: String,
-    default: 'hello@babyygurll.in'
+    default: 'babygurlcrochet@gmail.com'
   },
   supportPhone: {
     type: String,

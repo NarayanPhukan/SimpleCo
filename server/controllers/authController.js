@@ -633,7 +633,7 @@ exports.getEmailStatus = async (req, res) => {
 // @route   POST /api/auth/test-email
 exports.sendTestEmail = async (req, res) => {
   try {
-    const to = (req.body?.to || process.env.ADMIN_EMAIL || '').trim();
+    const to = (req.body?.to || process.env.EMAIL_FROM || 'babygurlcrochet@gmail.com').trim();
     if (!isValidEmail(to)) {
       return res.status(400).json({ success: false, message: 'Valid recipient email ("to") is required' });
     }
@@ -646,6 +646,53 @@ exports.sendTestEmail = async (req, res) => {
     res.json({
       success: Boolean(result.sent || !result.error),
       ...result
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// @desc    Send customer Contact Us inquiry to store inbox (babygurlcrochet@gmail.com)
+// @route   POST /api/auth/contact
+exports.sendContactMessage = async (req, res) => {
+  try {
+    const { name, email, topic, message } = req.body || {};
+    if (!email || !isValidEmail(email) || !message || !String(message).trim()) {
+      return res.status(400).json({ success: false, message: 'Valid email address and message are required' });
+    }
+
+    const storeInbox = (process.env.EMAIL_FROM || 'babygurlcrochet@gmail.com').trim();
+    const esc = (v) =>
+      String(v ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+
+    const safeName = esc(name || 'Customer');
+    const safeEmail = esc(email.trim());
+    const safeTopic = esc(topic || 'General Inquiry');
+    const safeMessage = esc(message).replace(/\n/g, '<br />');
+
+    const result = await sendEmail({
+      to: storeInbox,
+      subject: `[BabyyGurll Contact] ${topic || 'Message'} from ${name || email.trim()}`,
+      html: `<div style="font-family:sans-serif;color:#202020;line-height:1.6;">
+        <h3>New Customer Message</h3>
+        <p><strong>Name:</strong> ${safeName}<br/>
+        <strong>Email:</strong> ${safeEmail}<br/>
+        <strong>Topic:</strong> ${safeTopic}</p>
+        <div style="padding:14px;background:#faf9f5;border:1px solid #e4ddd3;border-radius:6px;">${safeMessage}</div>
+      </div>`,
+      text: `New Contact Message\nName: ${name || 'Customer'}\nEmail: ${email.trim()}\nTopic: ${topic || 'General'}\n\n${message}`
+    });
+
+    res.json({
+      success: true,
+      emailSent: Boolean(result.sent),
+      message: result.sent
+        ? `Thank you! Your message has been sent to ${storeInbox}.`
+        : `Thank you! Message logged for ${storeInbox}.`
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });

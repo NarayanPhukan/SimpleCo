@@ -13,7 +13,8 @@ const {
   verifyOtp,
   resetPassword,
   getEmailStatus,
-  sendTestEmail
+  sendTestEmail,
+  sendContactMessage
 } = require('../controllers/authController');
 
 router.post('/register', register);
@@ -24,6 +25,7 @@ router.post('/reset-password', resetPassword);
 router.post('/forgot-password', forgotPassword);
 router.get('/email-status', getEmailStatus);
 router.post('/test-email', sendTestEmail);
+router.post('/contact', sendContactMessage);
 router.get('/me', getMe);
 
 // Saved Addresses Endpoints

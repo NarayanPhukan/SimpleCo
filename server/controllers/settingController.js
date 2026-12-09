@@ -14,7 +14,7 @@ const DEFAULT_CONFIG = {
   freeShippingThreshold: 0,
   standardShippingFee: 0,
   expressShippingFee: 0,
-  supportEmail: 'hello@babyygurll.in',
+  supportEmail: 'babygurlcrochet@gmail.com',
   supportPhone: '+91 98200 12345',
   studioAddress: 'North Lakhimpur, Assam 787001',
   socialLinks: {

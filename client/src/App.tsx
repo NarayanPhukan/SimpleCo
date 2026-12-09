@@ -5162,8 +5162,8 @@ function App() {
                 For questions about our pieces, custom creations, or an existing order, drop us a
                 note.
               </p>
-              <a className="text-link" href="mailto:hello@babyygurll.in">
-                hello@babyygurll.in
+              <a className="text-link" href="mailto:babygurlcrochet@gmail.com">
+                babygurlcrochet@gmail.com
                 <Icon name="arrow" size={17} />
               </a>
               <p className="small-note">
@@ -5176,22 +5176,35 @@ function App() {
             </div>
             <form
               className="stack-form"
-              onSubmit={(event) => {
+              onSubmit={async (event) => {
                 event.preventDefault();
-                setToast("Your message preview is ready. Messages are not sent in this demo.");
+                const form = event.currentTarget;
+                const data = new FormData(form);
+                try {
+                  const res = await api.sendContactMessage({
+                    name: String(data.get("name") || "").trim(),
+                    email: String(data.get("email") || "").trim(),
+                    topic: String(data.get("topic") || "").trim(),
+                    message: String(data.get("message") || "").trim(),
+                  });
+                  form.reset();
+                  setToast(res.message || "Your message has been sent to babygurlcrochet@gmail.com!");
+                } catch (err: any) {
+                  setToast(err.message || "Could not send message right now.");
+                }
               }}
             >
               <label>
                 Your name
-                <input required />
+                <input name="name" required />
               </label>
               <label>
                 Email address
-                <input type="email" required />
+                <input type="email" name="email" required />
               </label>
               <label>
                 What’s on your mind?
-                <select>
+                <select name="topic">
                   <option>A little question</option>
                   <option>My order</option>
                   <option>A custom creation</option>
@@ -5200,13 +5213,13 @@ function App() {
               </label>
               <label>
                 Your message
-                <textarea rows={5} required />
+                <textarea name="message" rows={5} required />
               </label>
-              <button className="button button-dark">
-                Preview your message
+              <button className="button button-dark" type="submit">
+                Send your message
                 <Icon name="arrow" size={17} />
               </button>
-              <span className="small-note">Design preview — no message is sent.</span>
+              <span className="small-note">Messages go directly to babygurlcrochet@gmail.com.</span>
             </form>
           </div>
         </>

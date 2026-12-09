@@ -152,6 +152,19 @@ export const api = {
     return res.json();
   },
 
+  async sendContactMessage(payload) {
+    const res = await requestWithFallback('/auth/contact', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload || {})
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.message || 'Could not send message');
+    }
+    return data;
+  },
+
   async register(userData) {
     const res = await requestWithFallback('/auth/register', {
       method: 'POST',
