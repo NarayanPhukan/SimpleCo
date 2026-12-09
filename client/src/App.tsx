@@ -4687,7 +4687,7 @@ function App() {
                             htmlFor="delivery-normal"
                             style={{ fontWeight: 600, color: "#202020", cursor: "pointer", fontSize: "13.5px" }}
                           >
-                            1. Normal Delivery ({stdOpt?.name || "Xpressbees Surface"})
+                            1. Normal Delivery
                           </label>
                         </div>
                         <span style={{ fontWeight: 700, fontSize: "13.5px", color: isStdFree ? "#1e5422" : "#202020", whiteSpace: "nowrap" }}>
@@ -4695,14 +4695,14 @@ function App() {
                         </span>
                       </div>
                       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "6px", margin: "4px 0 0 27px", fontSize: "12px", color: "#66615b" }}>
-                        <span>{stdOpt?.name || "Xpressbees Surface"} · {stdOpt?.etd || "4-5 Days"}</span>
+                        <span>Standard shipping · {stdOpt?.etd || "4-5 Days"}</span>
                         <span style={{ color: "#263B59", fontWeight: 600 }}>
                           Expected by {stdDate}
                         </span>
                       </div>
                     </div>
 
-                    {/* Option 2: Fastest Delivery (Xpressbees Air) */}
+                    {/* Option 2: Fastest Delivery */}
                     <div
                       className={`payment-option-card ${checkoutShippingMethod === "express" ? "selected" : ""}`}
                       onClick={() => setCheckoutShippingMethod("express")}
@@ -4730,7 +4730,7 @@ function App() {
                             htmlFor="delivery-fastest"
                             style={{ fontWeight: 600, color: "#202020", cursor: "pointer", fontSize: "13.5px" }}
                           >
-                            2. Fastest Delivery ({expOpt?.name || "Xpressbees Air"})
+                            2. Fastest Delivery
                           </label>
                         </div>
                         <span style={{ fontWeight: 700, fontSize: "13.5px", color: "#202020", whiteSpace: "nowrap" }}>
@@ -4738,7 +4738,7 @@ function App() {
                         </span>
                       </div>
                       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "6px", margin: "4px 0 0 27px", fontSize: "12px", color: "#66615b" }}>
-                        <span>{expOpt?.name || "Xpressbees Air"} · {expOpt?.etd || "2-3 Days"}</span>
+                        <span>Express shipping · {expOpt?.etd || "2-3 Days"}</span>
                         <span style={{ color: "#1e5422", fontWeight: 600 }}>
                           Expected by {expDate}
                         </span>
@@ -5067,7 +5067,6 @@ function App() {
               {(() => {
                 const {
                   isExpressShipping,
-                  partnerName: activePartner,
                   expectedDate: activeExpectedDate,
                   effectiveShipping,
                   couponDiscount,
@@ -5094,7 +5093,7 @@ function App() {
                     )}
                     <div className="summary-line">
                       <span>
-                        Delivery ({activePartner})
+                        {isExpressShipping ? "Fastest Delivery" : "Normal Delivery"}
                       </span>
                       <span>
                         {!total || hasFreeShippingCoupon || (!isExpressShipping && total >= 2500)
@@ -5118,7 +5117,7 @@ function App() {
                       <div className="shipping-calculation-callout">
                         <Icon name="truck" size={16} />
                         <span>
-                          {`₹${total} (Product price)${couponDiscount > 0 ? ` - ₹${couponDiscount} (${appliedCoupon?.code})` : ""} + ₹${effectiveShipping} (Shipping via ${activePartner}) = ₹${grandTotal} (Total amount)`}
+                          {`₹${total} (Product price)${couponDiscount > 0 ? ` - ₹${couponDiscount} (${appliedCoupon?.code})` : ""} + ₹${effectiveShipping} (Delivery) = ₹${grandTotal} (Total amount)`}
                         </span>
                       </div>
                     )}
