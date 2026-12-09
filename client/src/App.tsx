@@ -189,6 +189,67 @@ const getOrderShippingLabels = (order?: any) => {
   return { courier, awb, hasRealAwb };
 };
 
+const formatIstDateTime = (dateInput?: string | Date | null) => {
+  if (!dateInput) return "";
+  const d = dateInput instanceof Date ? dateInput : new Date(dateInput);
+  if (Number.isNaN(d.getTime())) return "";
+  const datePart = d.toLocaleDateString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+  const timePart = d.toLocaleTimeString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  });
+  return `${datePart}, ${timePart.toUpperCase()} IST`;
+};
+
+const formatOrderTimelineTime = (step: any, order: any) => {
+  const raw = String(step?.time || "").trim();
+  if (!raw) return "";
+  const legacyMatch = raw.match(/^(Just now|Updated just now)\s*\(([^)]+)\)$/i);
+  if (!legacyMatch) return raw;
+
+  if ((step?.stage === "received" || /^Just now/i.test(raw)) && order?.createdAt) {
+    const createdIst = formatIstDateTime(order.createdAt);
+    if (createdIst) return createdIst;
+  }
+
+  const timeMatch = legacyMatch[2].trim().match(/^(\d{1,2}):(\d{2})\s*(am|pm)?$/i);
+  if (!timeMatch) return raw.replace(/^(Just now|Updated just now)\s*/i, "");
+
+  let h = parseInt(timeMatch[1], 10);
+  const m = parseInt(timeMatch[2], 10);
+  const mer = (timeMatch[3] || "").toLowerCase();
+  if (mer === "pm" && h < 12) h += 12;
+  if (mer === "am" && h === 12) h = 0;
+
+  const totalIstMin = (h * 60 + m + 330) % (24 * 60);
+  const istH24 = Math.floor(totalIstMin / 60);
+  const istM = totalIstMin % 60;
+  const istMer = istH24 >= 12 ? "PM" : "AM";
+  const istH12 = istH24 % 12 || 12;
+  const istTimeStr = `${String(istH12).padStart(2, "0")}:${String(istM).padStart(2, "0")} ${istMer} IST`;
+
+  if (step?.current && order?.updatedAt) {
+    const updDate = new Date(order.updatedAt);
+    if (!Number.isNaN(updDate.getTime())) {
+      const datePart = updDate.toLocaleDateString("en-IN", {
+        timeZone: "Asia/Kolkata",
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      });
+      return `${datePart}, ${istTimeStr}`;
+    }
+  }
+  return istTimeStr;
+};
+
 const getProductCode = (product?: Product | null): string => {
   if (!product) return "";
   const rawSku = product.sku ? String(product.sku).trim() : "";
@@ -4276,7 +4337,7 @@ function App() {
                           </strong>
                           {step.time && (
                             <span style={{ fontSize: "11px", color: isDone ? "#586d55" : "#888279" }}>
-                              {step.time}
+                              {formatOrderTimelineTime(step, trackedOrder)}
                             </span>
                           )}
                         </div>

@@ -85,6 +85,66 @@ async function refreshShiprocketAssignmentsBatch(ordersList) {
   );
 }
 
+function formatIstDateTime(date = new Date()) {
+  const d = date instanceof Date ? date : new Date(date);
+  if (Number.isNaN(d.getTime())) return '';
+  const datePart = d.toLocaleDateString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric'
+  });
+  const timePart = d.toLocaleTimeString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true
+  });
+  return `${datePart}, ${timePart.toUpperCase()} IST`;
+}
+
+function normalizeTimelineEntryTime(step, order) {
+  const raw = String(step?.time || '').trim();
+  if (!raw) return raw;
+  const legacyMatch = raw.match(/^(Just now|Updated just now)\s*\(([^)]+)\)$/i);
+  if (!legacyMatch) return raw;
+
+  if ((step?.stage === 'received' || /^Just now/i.test(raw)) && order?.createdAt) {
+    const formattedCreated = formatIstDateTime(order.createdAt);
+    if (formattedCreated) return formattedCreated;
+  }
+
+  const timeMatch = legacyMatch[2].trim().match(/^(\d{1,2}):(\d{2})\s*(am|pm)?$/i);
+  if (!timeMatch) return raw.replace(/^(Just now|Updated just now)\s*/i, '');
+
+  let h = parseInt(timeMatch[1], 10);
+  const m = parseInt(timeMatch[2], 10);
+  const mer = (timeMatch[3] || '').toLowerCase();
+  if (mer === 'pm' && h < 12) h += 12;
+  if (mer === 'am' && h === 12) h = 0;
+
+  const totalIstMin = (h * 60 + m + 330) % (24 * 60);
+  const istH24 = Math.floor(totalIstMin / 60);
+  const istM = totalIstMin % 60;
+  const istMer = istH24 >= 12 ? 'PM' : 'AM';
+  const istH12 = istH24 % 12 || 12;
+  const istTimeStr = `${String(istH12).padStart(2, '0')}:${String(istM).padStart(2, '0')} ${istMer} IST`;
+
+  if (step?.current && order?.updatedAt) {
+    const updDate = new Date(order.updatedAt);
+    if (!Number.isNaN(updDate.getTime())) {
+      const datePart = updDate.toLocaleDateString('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric'
+      });
+      return `${datePart}, ${istTimeStr}`;
+    }
+  }
+  return istTimeStr;
+}
+
 function sanitizeOrderShippingFields(order) {
   const orderObj = typeof order?.toObject === 'function' ? order.toObject() : { ...order };
   const hasFakeAwb = isFakePlaceholderAwb(orderObj.trackingNumber);
@@ -97,6 +157,12 @@ function sanitizeOrderShippingFields(order) {
     orderObj.carrier = '';
   } else if (orderObj.carrier) {
     orderObj.carrier = String(orderObj.carrier).replace(/\s*\(\d+\s*km\)\s*$/i, '').trim();
+  }
+  if (Array.isArray(orderObj.timeline)) {
+    orderObj.timeline = orderObj.timeline.map(step => ({
+      ...step,
+      time: normalizeTimelineEntryTime(step, orderObj)
+    }));
   }
   return orderObj;
 }
@@ -158,7 +224,7 @@ exports.createOrder = async (req, res) => {
       {
         stage: 'received',
         title: 'Order Placed & Yarn Selected',
-        time: 'Just now (' + now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) + ')',
+        time: formatIstDateTime(now),
         completed: true,
         current: true,
         desc: 'Order confirmed! Artisanal milk cotton yarn skeins assigned to master crochet hook.'
@@ -455,14 +521,18 @@ exports.updateOrderStatus = async (req, res) => {
         ];
         order.statusLabel = labels[stageIdx];
       }
+      const updateIstStr = formatIstDateTime(new Date());
       order.timeline.forEach((item, idx) => {
         if (idx < stageIdx) {
           item.completed = true;
           item.current = false;
+          if (!item.time || /^Pending/i.test(String(item.time))) {
+            item.time = updateIstStr;
+          }
         } else if (idx === stageIdx) {
           item.completed = true;
           item.current = true;
-          item.time = 'Updated just now (' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ')';
+          item.time = updateIstStr;
         } else {
           item.completed = false;
           item.current = false;
@@ -609,14 +679,18 @@ exports.advanceOrderStage = async (req, res) => {
       order.statusLabel = labels[order.statusStage];
       order.statusCode = stages[order.statusStage];
 
+      const advanceIstStr = formatIstDateTime(new Date());
       order.timeline.forEach((item, idx) => {
         if (idx < order.statusStage) {
           item.completed = true;
           item.current = false;
+          if (!item.time || /^Pending/i.test(String(item.time))) {
+            item.time = advanceIstStr;
+          }
         } else if (idx === order.statusStage) {
           item.completed = true;
           item.current = true;
-          item.time = 'Updated just now (' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ')';
+          item.time = advanceIstStr;
         } else {
           item.completed = false;
           item.current = false;
@@ -763,7 +837,7 @@ exports.cancelOrder = async (req, res) => {
     order.timeline.push({
       stage: 'cancelled',
       title: refundSuccess ? 'Order Cancelled & Refund Processed' : 'Order Cancelled & Refund Initiated',
-      time: cancelDateFormatted + ' (' + now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) + ')',
+      time: formatIstDateTime(now),
       completed: true,
       current: true,
       desc: refundDesc
