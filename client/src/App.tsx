@@ -165,8 +165,26 @@ const stripOrderPrefix = (val: string) =>
     .replace(/^(BGC-ORD-)+/i, "")
     .toUpperCase();
 
+const formatTrackingSuffix = (nextRaw: string, prevRaw = "") => {
+  const cleaned = stripOrderPrefix(nextRaw).replace(/[^A-Z0-9-]/g, "");
+  if (!cleaned) return "";
+  if (/^[0-9-]+$/.test(cleaned)) {
+    const digits = cleaned.replace(/-/g, "").slice(0, 12);
+    if (digits.length > 6) {
+      return `${digits.slice(0, 6)}-${digits.slice(6)}`;
+    }
+    const prevClean = stripOrderPrefix(prevRaw);
+    const isDeleting = cleaned.length < prevClean.length;
+    if (digits.length === 6 && (!isDeleting || cleaned.endsWith("-"))) {
+      return `${digits}-`;
+    }
+    return digits;
+  }
+  return cleaned;
+};
+
 const formatFullOrderId = (val: string) => {
-  const suffix = stripOrderPrefix(val);
+  const suffix = formatTrackingSuffix(val, val).replace(/-$/, "");
   return suffix ? `BGC-ORD-${suffix}` : "";
 };
 
@@ -5761,11 +5779,13 @@ function App() {
                 <input
                   name="trackingOrderSuffix"
                   autoComplete="off"
+                  inputMode="numeric"
+                  maxLength={13}
                   placeholder="261208-51844"
                   disabled={trackOtpSent}
                   value={stripOrderPrefix(trackOrderNumber)}
                   onChange={(e) => {
-                    setTrackOrderNumber(stripOrderPrefix(e.target.value));
+                    setTrackOrderNumber(formatTrackingSuffix(e.target.value, trackOrderNumber));
                     setTrackOtpSent(false);
                     setTrackOtpInput("");
                     setTrackVerifiedEmail("");
