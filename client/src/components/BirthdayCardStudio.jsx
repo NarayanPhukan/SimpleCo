@@ -503,17 +503,19 @@ function renderBirthdayCardToCanvas(canvas, state, theme, customImg, customEmble
   const overlayStyle = OVERLAY_STYLES.find(s => s.id === state.overlayStyleId) || OVERLAY_STYLES[0];
   const palette = isCustom ? overlayStyle : theme;
 
-  // 1. Background (uploaded custom artwork or gradient palette)
+  // 1. Background gradient base (shows through smoothly when custom template opacity < 100%)
+  const grad = ctx.createLinearGradient(0, 0, width, height);
+  grad.addColorStop(0, theme.bgTop);
+  grad.addColorStop(1, theme.bgBottom);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, width, height);
+
   if (isCustom) {
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(0, 0, width, height);
+    const templateAlpha = Math.max(0.05, Math.min(1, Number(state.templateOpacity ?? 100) / 100));
+    ctx.save();
+    ctx.globalAlpha = templateAlpha;
     drawCoverImage(ctx, customImg, width, height);
-  } else {
-    const grad = ctx.createLinearGradient(0, 0, width, height);
-    grad.addColorStop(0, theme.bgTop);
-    grad.addColorStop(1, theme.bgBottom);
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, width, height);
+    ctx.restore();
   }
 
   // 2. Stitched Outer & Hairline Inner Frame
@@ -801,6 +803,7 @@ export const BirthdayCardStudio = ({
     customTemplateId: '',
     overlayStyleId: 'dark_ink_frost',
     backdropOpacity: 76,
+    templateOpacity: 100,
     textPosition: 'center',
     showBorder: true,
     showAtelierHeader: true,
@@ -1435,6 +1438,21 @@ export const BirthdayCardStudio = ({
 
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', alignItems: 'center' }}>
                   <div>
+                    <label style={labelStyle}>Template Opacity ({cardState.templateOpacity}%)</label>
+                    <input
+                      type="range"
+                      min="5"
+                      max="100"
+                      value={cardState.templateOpacity}
+                      onChange={e => setCardState(prev => ({ ...prev, templateOpacity: Number(e.target.value) }))}
+                      style={{ width: '100%' }}
+                    />
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.68rem', color: C.textSecondary }}>
+                      <span>Watermark</span>
+                      <span>Full Artwork</span>
+                    </div>
+                  </div>
+                  <div>
                     <label style={labelStyle}>Text Box Backdrop ({cardState.backdropOpacity}%)</label>
                     <input
                       type="range"
@@ -1444,31 +1462,36 @@ export const BirthdayCardStudio = ({
                       onChange={e => setCardState(prev => ({ ...prev, backdropOpacity: Number(e.target.value) }))}
                       style={{ width: '100%' }}
                     />
-                  </div>
-                  <div>
-                    <label style={labelStyle}>Text Position</label>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.3rem' }}>
-                      {['top', 'center', 'bottom'].map(pos => (
-                        <button
-                          key={pos}
-                          type="button"
-                          onClick={() => setCardState(prev => ({ ...prev, textPosition: pos }))}
-                          style={{
-                            padding: '0.38rem 0',
-                            borderRadius: '6px',
-                            border: cardState.textPosition === pos ? `2px solid ${C.navy}` : `1px solid ${C.border}`,
-                            background: cardState.textPosition === pos ? C.navy : '#FFFFFF',
-                            color: cardState.textPosition === pos ? '#FFFFFF' : C.textSecondary,
-                            fontSize: '0.72rem',
-                            fontWeight: 700,
-                            textTransform: 'capitalize',
-                            cursor: 'pointer'
-                          }}
-                        >
-                          {pos}
-                        </button>
-                      ))}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.68rem', color: C.textSecondary }}>
+                      <span>Clear</span>
+                      <span>Frosted</span>
                     </div>
+                  </div>
+                </div>
+
+                <div>
+                  <label style={labelStyle}>Text Position</label>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.3rem' }}>
+                    {['top', 'center', 'bottom'].map(pos => (
+                      <button
+                        key={pos}
+                        type="button"
+                        onClick={() => setCardState(prev => ({ ...prev, textPosition: pos }))}
+                        style={{
+                          padding: '0.38rem 0',
+                          borderRadius: '6px',
+                          border: cardState.textPosition === pos ? `2px solid ${C.navy}` : `1px solid ${C.border}`,
+                          background: cardState.textPosition === pos ? C.navy : '#FFFFFF',
+                          color: cardState.textPosition === pos ? '#FFFFFF' : C.textSecondary,
+                          fontSize: '0.72rem',
+                          fontWeight: 700,
+                          textTransform: 'capitalize',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        {pos}
+                      </button>
+                    ))}
                   </div>
                 </div>
 
