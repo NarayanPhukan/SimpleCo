@@ -28,6 +28,7 @@ const DEFAULT_CONFIG = {
   adminEmail: process.env.ADMIN_EMAIL || '',
   adminPassword: process.env.ADMIN_PASSWORD || '',
   adminRazorpayAccountId: '',
+  customBirthdayTemplates: [],
   appVersion: {
     latestVersionCode: 26,
     latestVersionName: '1.8.0',
@@ -180,6 +181,9 @@ exports.updateSettings = async (req, res) => {
       Object.assign(doc, req.body);
       if (req.body.socialLinks) {
         doc.markModified('socialLinks');
+      }
+      if (req.body.customBirthdayTemplates !== undefined) {
+        doc.markModified('customBirthdayTemplates');
       }
       await doc.save();
       const safe = doc.toObject();

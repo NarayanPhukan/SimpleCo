@@ -1,5 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { IconGift, IconPrinter, IconSparkles, IconWhatsApp } from './Icons';
+import { api } from '../services/api';
+import { IconGift, IconPrinter, IconSparkles, IconTrash, IconUpload, IconWhatsApp } from './Icons';
+
+const CUSTOM_TEMPLATES_STORAGE_KEY = 'bgc_custom_birthday_templates_v1';
 
 const CARD_THEMES = [
   {
@@ -64,6 +67,65 @@ const CARD_THEMES = [
   }
 ];
 
+const OVERLAY_STYLES = [
+  {
+    id: 'dark_ink_frost',
+    label: 'Frost Cream + Dark Ink',
+    backdropRgb: '252, 249, 244',
+    defaultOpacity: 78,
+    ink: '#222834',
+    accent: '#9E3B4D',
+    muted: '#5C544B',
+    frameOuter: '#B8925A',
+    frameInner: '#D6B98C',
+    pillBg: '#EFE4D2',
+    pillBorder: '#B8925A',
+    shadow: false
+  },
+  {
+    id: 'light_ink_veil',
+    label: 'Dark Veil + Gold/White',
+    backdropRgb: '18, 24, 38',
+    defaultOpacity: 68,
+    ink: '#FFFFFF',
+    accent: '#F6D38A',
+    muted: '#DCE3EE',
+    frameOuter: '#F1D79E',
+    frameInner: '#B59B6B',
+    pillBg: 'rgba(255,255,255,0.14)',
+    pillBorder: '#F1D79E',
+    shadow: true
+  },
+  {
+    id: 'crisp_white_glow',
+    label: 'White Text + Soft Shadow',
+    backdropRgb: '15, 20, 32',
+    defaultOpacity: 24,
+    ink: '#FFFFFF',
+    accent: '#FFD3DF',
+    muted: '#F1F5F9',
+    frameOuter: '#FFFFFF',
+    frameInner: 'rgba(255,255,255,0.6)',
+    pillBg: 'rgba(15, 20, 32, 0.58)',
+    pillBorder: '#FFFFFF',
+    shadow: true
+  },
+  {
+    id: 'clean_navy_direct',
+    label: 'Clean Navy (Light BG)',
+    backdropRgb: '255, 255, 255',
+    defaultOpacity: 15,
+    ink: '#1F3047',
+    accent: '#A13A50',
+    muted: '#4B5563',
+    frameOuter: '#263B59',
+    frameInner: '#94A3B8',
+    pillBg: 'rgba(255,255,255,0.84)',
+    pillBorder: '#263B59',
+    shadow: false
+  }
+];
+
 const MESSAGE_PRESETS = [
   {
     label: 'Warm Atelier Wish',
@@ -90,6 +152,70 @@ const MESSAGE_PRESETS = [
       'Sending sunlit wishes, handmade love, and all things bright on your birthday. Hope your day feels as special as you are.'
   }
 ];
+
+function loadLocalCustomTemplates() {
+  try {
+    const raw = localStorage.getItem(CUSTOM_TEMPLATES_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return [];
+}
+
+function saveLocalCustomTemplates(list) {
+  try {
+    localStorage.setItem(CUSTOM_TEMPLATES_STORAGE_KEY, JSON.stringify(list));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+function processTemplateImageFile(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read image file.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Selected file is not a valid image.'));
+      img.onload = () => {
+        const maxDim = 1600;
+        let targetW = img.naturalWidth || 1200;
+        let targetH = img.naturalHeight || 1680;
+        if (targetW > maxDim || targetH > maxDim) {
+          const scale = maxDim / Math.max(targetW, targetH);
+          targetW = Math.round(targetW * scale);
+          targetH = Math.round(targetH * scale);
+        }
+        const offscreen = document.createElement('canvas');
+        offscreen.width = targetW;
+        offscreen.height = targetH;
+        const ctx = offscreen.getContext('2d');
+        if (!ctx) {
+          resolve({
+            dataUrl: String(reader.result || ''),
+            orientation: targetH >= targetW ? 'portrait' : 'landscape'
+          });
+          return;
+        }
+        ctx.drawImage(img, 0, 0, targetW, targetH);
+        const isPng = file.type === 'image/png' || file.name.toLowerCase().endsWith('.png');
+        const dataUrl = isPng
+          ? offscreen.toDataURL('image/png')
+          : offscreen.toDataURL('image/jpeg', 0.88);
+        resolve({
+          dataUrl,
+          orientation: targetH >= targetW ? 'portrait' : 'landscape'
+        });
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
 function wrapParagraphs(ctx, text, maxWidth) {
   const lines = [];
@@ -124,6 +250,17 @@ function drawRoundedRect(ctx, x, y, w, h, r) {
   ctx.arcTo(x, y + h, x, y, radius);
   ctx.arcTo(x, y, x + w, y, radius);
   ctx.closePath();
+}
+
+function drawCoverImage(ctx, img, targetW, targetH) {
+  const imgW = img.naturalWidth || img.width || targetW;
+  const imgH = img.naturalHeight || img.height || targetH;
+  const scale = Math.max(targetW / imgW, targetH / imgH);
+  const drawW = imgW * scale;
+  const drawH = imgH * scale;
+  const offsetX = (targetW - drawW) / 2;
+  const offsetY = (targetH - drawH) / 2;
+  ctx.drawImage(img, offsetX, offsetY, drawW, drawH);
 }
 
 function drawCrochetFlower(ctx, cx, cy, outerRadius, primaryColor, secondaryColor) {
@@ -178,7 +315,7 @@ function drawCornerFlourish(ctx, x, y, scaleX, scaleY, color) {
   ctx.restore();
 }
 
-function renderBirthdayCardToCanvas(canvas, state, theme) {
+function renderBirthdayCardToCanvas(canvas, state, theme, customImg) {
   if (!canvas || !theme) return;
   const isPortrait = state.orientation !== 'landscape';
   const width = isPortrait ? 1200 : 1680;
@@ -189,81 +326,155 @@ function renderBirthdayCardToCanvas(canvas, state, theme) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
 
-  // Background gradient
-  const grad = ctx.createLinearGradient(0, 0, width, height);
-  grad.addColorStop(0, theme.bgTop);
-  grad.addColorStop(1, theme.bgBottom);
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, width, height);
+  const isCustom = Boolean(state.customTemplateId && customImg);
+  const overlayStyle = OVERLAY_STYLES.find(s => s.id === state.overlayStyleId) || OVERLAY_STYLES[0];
+  const palette = isCustom ? overlayStyle : theme;
 
-  // Outer handmade stitched frame
+  // 1. Background (uploaded custom artwork or gradient palette)
+  if (isCustom) {
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, width, height);
+    drawCoverImage(ctx, customImg, width, height);
+  } else {
+    const grad = ctx.createLinearGradient(0, 0, width, height);
+    grad.addColorStop(0, theme.bgTop);
+    grad.addColorStop(1, theme.bgBottom);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, height);
+  }
+
+  // 2. Stitched Outer & Hairline Inner Frame
   const outerPad = isPortrait ? 56 : 52;
-  ctx.save();
-  ctx.strokeStyle = theme.frameOuter;
-  ctx.lineWidth = 3;
-  ctx.setLineDash([14, 9]);
-  drawRoundedRect(ctx, outerPad, outerPad, width - outerPad * 2, height - outerPad * 2, 24);
-  ctx.stroke();
-  ctx.restore();
+  if (!isCustom || state.showBorder) {
+    ctx.save();
+    ctx.strokeStyle = palette.frameOuter;
+    ctx.lineWidth = 3;
+    ctx.setLineDash([14, 9]);
+    drawRoundedRect(ctx, outerPad, outerPad, width - outerPad * 2, height - outerPad * 2, 24);
+    ctx.stroke();
+    ctx.restore();
 
-  // Inner solid hairline frame
-  const innerPad = outerPad + 20;
-  ctx.save();
-  ctx.strokeStyle = theme.frameInner;
-  ctx.lineWidth = 2;
-  drawRoundedRect(ctx, innerPad, innerPad, width - innerPad * 2, height - innerPad * 2, 16);
-  ctx.stroke();
-  ctx.restore();
+    const innerPad = outerPad + 20;
+    ctx.save();
+    ctx.strokeStyle = palette.frameInner;
+    ctx.lineWidth = 2;
+    drawRoundedRect(ctx, innerPad, innerPad, width - innerPad * 2, height - innerPad * 2, 16);
+    ctx.stroke();
+    ctx.restore();
 
-  // Corner botanical flourishes
-  const cornerInset = innerPad + 20;
-  drawCornerFlourish(ctx, cornerInset, cornerInset, 1, 1, theme.frameOuter);
-  drawCornerFlourish(ctx, width - cornerInset, cornerInset, -1, 1, theme.frameOuter);
-  drawCornerFlourish(ctx, cornerInset, height - cornerInset, 1, -1, theme.frameOuter);
-  drawCornerFlourish(ctx, width - cornerInset, height - cornerInset, -1, -1, theme.frameOuter);
+    if (!isCustom) {
+      const cornerInset = innerPad + 20;
+      drawCornerFlourish(ctx, cornerInset, cornerInset, 1, 1, palette.frameOuter);
+      drawCornerFlourish(ctx, width - cornerInset, cornerInset, -1, 1, palette.frameOuter);
+      drawCornerFlourish(ctx, cornerInset, height - cornerInset, 1, -1, palette.frameOuter);
+      drawCornerFlourish(ctx, width - cornerInset, height - cornerInset, -1, -1, palette.frameOuter);
+    }
+  }
 
   const cx = width / 2;
-
-  // Top floral motif & atelier header
-  const crestY = isPortrait ? 186 : 148;
-  drawCrochetFlower(ctx, cx, crestY, isPortrait ? 44 : 36, theme.floralPrimary, theme.floralSecondary);
-
-  ctx.textAlign = 'center';
-  ctx.fillStyle = theme.muted;
-  ctx.font = `600 ${isPortrait ? 22 : 20}px Inter, system-ui, -apple-system, sans-serif`;
-  ctx.fillText('B A B Y Y G U R L L   •   T H E   C R O C H E T   A T E L I E R', cx, crestY + (isPortrait ? 86 : 70));
-
-  // Decorative hairline rule
-  ctx.save();
-  ctx.strokeStyle = theme.frameInner;
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(cx - 170, crestY + (isPortrait ? 114 : 94));
-  ctx.lineTo(cx + 170, crestY + (isPortrait ? 114 : 94));
-  ctx.stroke();
-  ctx.restore();
-
-  // Main Headline
-  const headlineY = isPortrait ? 425 : 322;
-  ctx.fillStyle = theme.ink;
-  ctx.font = `italic 400 ${isPortrait ? 92 : 78}px Georgia, "Times New Roman", serif`;
-  ctx.fillText(state.headline.trim() || 'Happy Birthday', cx, headlineY);
-
-  // Recipient Name
-  const recipientDisplay = state.toName.trim() ? `Dear ${state.toName.trim()},` : 'Dear Friend,';
-  const recipientY = headlineY + (isPortrait ? 105 : 82);
-  ctx.fillStyle = theme.accent;
-  ctx.font = `600 ${isPortrait ? 52 : 44}px Georgia, "Times New Roman", serif`;
-  ctx.fillText(recipientDisplay, cx, recipientY);
-
-  // Heartfelt Message
-  const maxTextWidth = isPortrait ? 820 : 1180;
-  const msgFontSize = isPortrait ? 34 : 31;
-  const lineHeight = isPortrait ? 54 : 47;
+  const maxTextWidth = isPortrait ? 840 : 1180;
+  const msgFontSize = isPortrait ? 33 : 30;
+  const lineHeight = isPortrait ? 50 : 44;
   ctx.font = `400 ${msgFontSize}px Georgia, "Times New Roman", serif`;
-  ctx.fillStyle = theme.ink;
-  const lines = wrapParagraphs(ctx, state.message, maxTextWidth).slice(0, isPortrait ? 8 : 5);
-  let cursorY = recipientY + (isPortrait ? 105 : 78);
+  const lines = wrapParagraphs(ctx, state.message, maxTextWidth).slice(0, isPortrait ? 7 : 5);
+  const hasPromo = Boolean(state.promoCode && state.promoCode.trim());
+
+  // Calculate vertical text layout block
+  let blockStartY = isPortrait ? 186 : 148;
+  const crestBlockH = (!isCustom || state.showAtelierHeader) ? (isPortrait ? 130 : 102) : 0;
+  const headlineH = isPortrait ? 102 : 84;
+  const recipientH = isPortrait ? 88 : 72;
+  const msgBlockH = lines.length * lineHeight;
+  const promoBlockH = hasPromo ? (isPortrait ? 166 : 136) : 0;
+  const signatureH = isPortrait ? 116 : 98;
+  const totalContentH = crestBlockH + headlineH + recipientH + msgBlockH + promoBlockH + signatureH;
+
+  if (isCustom) {
+    const safeTop = outerPad + 54;
+    const safeBottom = height - outerPad - 82;
+    if (state.textPosition === 'top') {
+      blockStartY = safeTop;
+    } else if (state.textPosition === 'bottom') {
+      blockStartY = Math.max(safeTop, safeBottom - totalContentH);
+    } else {
+      blockStartY = Math.max(safeTop, (height - totalContentH) / 2);
+    }
+
+    // Translucent backdrop box behind text for high readability on anime/illustrated templates
+    if (state.backdropOpacity > 0) {
+      const boxPadX = isPortrait ? 80 : 95;
+      const boxPadY = 44;
+      const boxW = Math.min(width - (outerPad + 44) * 2, maxTextWidth + boxPadX * 2);
+      const boxX = cx - boxW / 2;
+      const boxY = Math.max(outerPad + 28, blockStartY - boxPadY);
+      const boxH = Math.min(height - outerPad - 58 - boxY, totalContentH + boxPadY * 1.6);
+
+      ctx.save();
+      ctx.fillStyle = `rgba(${overlayStyle.backdropRgb}, ${Math.min(0.95, state.backdropOpacity / 100)})`;
+      drawRoundedRect(ctx, boxX, boxY, boxW, boxH, 24);
+      ctx.fill();
+      ctx.strokeStyle = palette.frameInner;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // Apply crisp text shadow when backdrop is subtle on custom art
+  ctx.save();
+  if (isCustom && overlayStyle.shadow && state.backdropOpacity < 60) {
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
+    ctx.shadowBlur = 12;
+    ctx.shadowOffsetY = 2;
+  }
+
+  let cursorY = blockStartY;
+
+  // 3. Optional Atelier Crest & Header
+  if (!isCustom || state.showAtelierHeader) {
+    if (!isCustom) {
+      drawCrochetFlower(ctx, cx, cursorY, isPortrait ? 44 : 36, theme.floralPrimary, theme.floralSecondary);
+      cursorY += isPortrait ? 86 : 70;
+    } else {
+      cursorY += 26;
+    }
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = palette.muted;
+    ctx.font = `600 ${isPortrait ? 21 : 19}px Inter, system-ui, -apple-system, sans-serif`;
+    ctx.fillText('B A B Y Y G U R L L   •   T H E   C R O C H E T   A T E L I E R', cx, cursorY);
+
+    ctx.save();
+    ctx.strokeStyle = palette.frameInner;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(cx - 170, cursorY + 24);
+    ctx.lineTo(cx + 170, cursorY + 24);
+    ctx.stroke();
+    ctx.restore();
+
+    cursorY += isPortrait ? 112 : 90;
+  } else {
+    cursorY += isPortrait ? 72 : 58;
+  }
+
+  // 4. Main Headline
+  ctx.textAlign = 'center';
+  ctx.fillStyle = palette.ink;
+  ctx.font = `italic 400 ${isPortrait ? 88 : 74}px Georgia, "Times New Roman", serif`;
+  ctx.fillText(state.headline.trim() || 'Happy Birthday', cx, cursorY);
+  cursorY += isPortrait ? 92 : 76;
+
+  // 5. Recipient Name
+  const recipientDisplay = state.toName.trim() ? `Dear ${state.toName.trim()},` : 'Dear Friend,';
+  ctx.fillStyle = palette.accent;
+  ctx.font = `600 ${isPortrait ? 50 : 42}px Georgia, "Times New Roman", serif`;
+  ctx.fillText(recipientDisplay, cx, cursorY);
+  cursorY += isPortrait ? 86 : 68;
+
+  // 6. Heartfelt Message
+  ctx.font = `400 ${msgFontSize}px Georgia, "Times New Roman", serif`;
+  ctx.fillStyle = palette.ink;
   lines.forEach((line) => {
     if (line) {
       ctx.fillText(line, cx, cursorY);
@@ -271,59 +482,61 @@ function renderBirthdayCardToCanvas(canvas, state, theme) {
     cursorY += lineHeight;
   });
 
-  // Optional Birthday Promo Voucher Pill
-  const hasPromo = Boolean(state.promoCode && state.promoCode.trim());
+  // 7. Optional Birthday Promo Voucher Pill
   if (hasPromo) {
-    const pillW = isPortrait ? 680 : 740;
-    const pillH = isPortrait ? 132 : 112;
+    const pillW = isPortrait ? 680 : 720;
+    const pillH = isPortrait ? 124 : 106;
     const pillX = cx - pillW / 2;
-    const pillY = Math.max(cursorY + (isPortrait ? 36 : 20), isPortrait ? height - 470 : height - 355);
+    const pillY = cursorY + (isPortrait ? 20 : 14);
 
     ctx.save();
-    ctx.fillStyle = theme.pillBg;
+    ctx.shadowColor = 'transparent';
+    ctx.fillStyle = palette.pillBg;
     drawRoundedRect(ctx, pillX, pillY, pillW, pillH, 16);
     ctx.fill();
 
-    ctx.strokeStyle = theme.pillBorder;
+    ctx.strokeStyle = palette.pillBorder;
     ctx.lineWidth = 2.5;
     ctx.setLineDash([8, 6]);
     drawRoundedRect(ctx, pillX + 8, pillY + 8, pillW - 16, pillH - 16, 12);
     ctx.stroke();
     ctx.restore();
 
-    ctx.fillStyle = theme.muted;
-    ctx.font = `700 ${isPortrait ? 20 : 18}px Inter, system-ui, -apple-system, sans-serif`;
+    ctx.fillStyle = palette.muted;
+    ctx.font = `700 ${isPortrait ? 19 : 17}px Inter, system-ui, -apple-system, sans-serif`;
     const giftCaption = state.promoOffer?.trim()
       ? `A BIRTHDAY TREAT FOR YOU • ${state.promoOffer.trim().toUpperCase()}`
       : 'A LITTLE BIRTHDAY TREAT FROM OUR STUDIO';
-    ctx.fillText(giftCaption, cx, pillY + (isPortrait ? 46 : 40));
+    ctx.fillText(giftCaption, cx, pillY + (isPortrait ? 44 : 38));
 
-    ctx.fillStyle = theme.ink;
-    ctx.font = `800 ${isPortrait ? 38 : 34}px Inter, system-ui, -apple-system, sans-serif`;
-    ctx.fillText(`CODE: ${state.promoCode.trim().toUpperCase()}`, cx, pillY + (isPortrait ? 98 : 84));
+    ctx.fillStyle = palette.ink;
+    ctx.font = `800 ${isPortrait ? 36 : 32}px Inter, system-ui, -apple-system, sans-serif`;
+    ctx.fillText(`CODE: ${state.promoCode.trim().toUpperCase()}`, cx, pillY + (isPortrait ? 92 : 80));
+
+    cursorY = pillY + pillH + (isPortrait ? 48 : 34);
+  } else {
+    cursorY += isPortrait ? 42 : 28;
   }
 
-  // Signature & Footer
-  const signatureY = hasPromo
-    ? (isPortrait ? height - 245 : height - 185)
-    : Math.min(cursorY + (isPortrait ? 90 : 58), height - (isPortrait ? 240 : 180));
+  // 8. Signature
+  ctx.fillStyle = palette.accent;
+  ctx.font = `italic 400 ${isPortrait ? 32 : 28}px Georgia, "Times New Roman", serif`;
+  ctx.fillText('With handmade love,', cx, cursorY);
 
-  ctx.fillStyle = theme.accent;
-  ctx.font = `italic 400 ${isPortrait ? 34 : 30}px Georgia, "Times New Roman", serif`;
-  ctx.fillText(`With handmade love,`, cx, signatureY);
+  ctx.fillStyle = palette.ink;
+  ctx.font = `700 ${isPortrait ? 32 : 28}px Georgia, "Times New Roman", serif`;
+  ctx.fillText(state.fromName.trim() || 'BabyyGurll Crochet Studio', cx, cursorY + (isPortrait ? 46 : 40));
 
-  ctx.fillStyle = theme.ink;
-  ctx.font = `700 ${isPortrait ? 34 : 30}px Georgia, "Times New Roman", serif`;
-  ctx.fillText(state.fromName.trim() || 'BabyyGurll Crochet Studio', cx, signatureY + (isPortrait ? 48 : 42));
-
-  // Bottom provenance watermark
+  // 9. Bottom Provenance Footer
   const footerTextParts = [
     state.dateLabel?.trim() || null,
     'Handmade in North Lakhimpur, Assam'
   ].filter(Boolean);
-  ctx.fillStyle = theme.muted;
-  ctx.font = `500 ${isPortrait ? 20 : 18}px Inter, system-ui, -apple-system, sans-serif`;
-  ctx.fillText(footerTextParts.join('  •  '), cx, height - outerPad - 46);
+  ctx.fillStyle = palette.muted;
+  ctx.font = `600 ${isPortrait ? 19 : 17}px Inter, system-ui, -apple-system, sans-serif`;
+  ctx.fillText(footerTextParts.join('  •  '), cx, height - outerPad - 40);
+
+  ctx.restore();
 }
 
 export const BirthdayCardStudio = ({
@@ -331,10 +544,25 @@ export const BirthdayCardStudio = ({
   orders = [],
   coupons = [],
   initialPreset = null,
+  savedCustomTemplates = [],
+  onCustomTemplatesSaved,
   onShowToast,
   C
 }) => {
   const previewCanvasRef = useRef(null);
+  const templateFileInputRef = useRef(null);
+
+  const [customTemplates, setCustomTemplates] = useState(() => {
+    if (Array.isArray(savedCustomTemplates) && savedCustomTemplates.length > 0) {
+      saveLocalCustomTemplates(savedCustomTemplates);
+      return savedCustomTemplates;
+    }
+    return loadLocalCustomTemplates();
+  });
+  const [newTemplateName, setNewTemplateName] = useState('');
+  const [uploadingTemplate, setUploadingTemplate] = useState(false);
+  const [loadedTemplateImg, setLoadedTemplateImg] = useState(null);
+
   const [cardState, setCardState] = useState(() => ({
     toName: initialPreset?.toName || '',
     phone: initialPreset?.phone || '',
@@ -347,14 +575,92 @@ export const BirthdayCardStudio = ({
       ? `Order #${initialPreset.orderId}`
       : new Date().toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }),
     themeId: 'cream_gold',
+    customTemplateId: '',
+    overlayStyleId: 'dark_ink_frost',
+    backdropOpacity: 76,
+    textPosition: 'center',
+    showBorder: true,
+    showAtelierHeader: true,
     orientation: 'portrait'
   }));
 
   const activeTheme = CARD_THEMES.find(t => t.id === cardState.themeId) || CARD_THEMES[0];
+  const activeCustomTemplate = customTemplates.find(t => t.id === cardState.customTemplateId) || null;
 
   useEffect(() => {
-    renderBirthdayCardToCanvas(previewCanvasRef.current, cardState, activeTheme);
-  }, [cardState, activeTheme]);
+    if (!activeCustomTemplate?.imageDataUrl) {
+      return;
+    }
+    let cancelled = false;
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      if (!cancelled) {
+        setLoadedTemplateImg(img);
+      }
+    };
+    img.src = activeCustomTemplate.imageDataUrl;
+    return () => {
+      cancelled = true;
+    };
+  }, [activeCustomTemplate?.imageDataUrl]);
+
+  useEffect(() => {
+    const imgToDraw = cardState.customTemplateId ? loadedTemplateImg : null;
+    renderBirthdayCardToCanvas(previewCanvasRef.current, cardState, activeTheme, imgToDraw);
+  }, [cardState, activeTheme, loadedTemplateImg]);
+
+  const persistCustomTemplates = async (nextList) => {
+    setCustomTemplates(nextList);
+    saveLocalCustomTemplates(nextList);
+    try {
+      await api.updateSettings({ customBirthdayTemplates: nextList });
+      onCustomTemplatesSaved?.(nextList);
+    } catch {
+      // Local storage already saved it cleanly if backend persistence is unavailable
+    }
+  };
+
+  const handleUploadTemplateFile = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingTemplate(true);
+    try {
+      const processed = await processTemplateImageFile(file);
+      const rawBaseName = file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim();
+      const tplName = newTemplateName.trim() || rawBaseName || `Custom Template ${customTemplates.length + 1}`;
+      const newTemplate = {
+        id: `tpl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        name: tplName,
+        imageDataUrl: processed.dataUrl,
+        orientation: processed.orientation,
+        createdAt: new Date().toISOString()
+      };
+      const nextList = [newTemplate, ...customTemplates];
+      await persistCustomTemplates(nextList);
+      setNewTemplateName('');
+      setCardState(prev => ({
+        ...prev,
+        customTemplateId: newTemplate.id,
+        orientation: newTemplate.orientation
+      }));
+      onShowToast?.(`Uploaded "${tplName}" template!`, '✓');
+    } catch (err) {
+      onShowToast?.(err.message || 'Could not upload template image', '!');
+    } finally {
+      setUploadingTemplate(false);
+      if (e.target) e.target.value = '';
+    }
+  };
+
+  const handleDeleteCustomTemplate = async (tplId, tplName) => {
+    const nextList = customTemplates.filter(t => t.id !== tplId);
+    await persistCustomTemplates(nextList);
+    if (cardState.customTemplateId === tplId) {
+      setCardState(prev => ({ ...prev, customTemplateId: '' }));
+    }
+    onShowToast?.(`Removed "${tplName}" template`, '✓');
+  };
 
   const formatCouponOffer = (coupon) => {
     if (!coupon) return '';
@@ -495,7 +801,7 @@ export const BirthdayCardStudio = ({
             <span>Birthday Card Studio</span>
           </h3>
           <span style={{ fontSize: '0.82rem', color: C.textSecondary }}>
-            Design bespoke printable parcel inserts and digital birthday keepsake cards for customers
+            Choose a studio theme or upload custom anime / illustrated templates for printable &amp; digital keepsakes
           </span>
         </div>
 
@@ -618,17 +924,17 @@ export const BirthdayCardStudio = ({
             </div>
           </div>
 
-          {/* Theme Swatches */}
+          {/* Built-in Themes */}
           <div>
-            <label style={labelStyle}>Card Theme</label>
+            <label style={labelStyle}>Atelier Themes</label>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem' }}>
               {CARD_THEMES.map(theme => {
-                const selected = cardState.themeId === theme.id;
+                const selected = !cardState.customTemplateId && cardState.themeId === theme.id;
                 return (
                   <button
                     key={theme.id}
                     type="button"
-                    onClick={() => setCardState(prev => ({ ...prev, themeId: theme.id }))}
+                    onClick={() => setCardState(prev => ({ ...prev, themeId: theme.id, customTemplateId: '' }))}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
@@ -658,6 +964,236 @@ export const BirthdayCardStudio = ({
                 );
               })}
             </div>
+          </div>
+
+          {/* Custom Uploaded Templates (Anime, Illustrations, Custom Art) */}
+          <div style={{ padding: '0.95rem', background: '#F8FAFC', borderRadius: '10px', border: `1px dashed ${C.accent}`, display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <div>
+                <label style={{ ...labelStyle, marginBottom: '2px' }}>Custom Uploaded Templates (Anime, Art, Illustrations)</label>
+                <span style={{ fontSize: '0.72rem', color: C.textSecondary }}>
+                  Upload PNG / JPG / WEBP artwork to reuse across birthday cards
+                </span>
+              </div>
+              {customTemplates.length > 0 && (
+                <span style={{ fontSize: '0.72rem', fontWeight: 700, color: C.navy, background: '#E2E8F0', padding: '2px 8px', borderRadius: '999px' }}>
+                  {customTemplates.length} saved
+                </span>
+              )}
+            </div>
+
+            <div style={{ display: 'flex', gap: '0.55rem', flexWrap: 'wrap' }}>
+              <input
+                type="text"
+                placeholder="Template name (e.g. Sakura Anime)"
+                value={newTemplateName}
+                onChange={e => setNewTemplateName(e.target.value)}
+                style={{ ...inputStyle, flex: 1, minWidth: '170px' }}
+              />
+              <input
+                ref={templateFileInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleUploadTemplateFile}
+                style={{ display: 'none' }}
+              />
+              <button
+                type="button"
+                disabled={uploadingTemplate}
+                onClick={() => templateFileInputRef.current?.click()}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.4rem',
+                  padding: '0.62rem 1rem',
+                  borderRadius: '8px',
+                  border: 'none',
+                  background: C.navy,
+                  color: '#FFFFFF',
+                  fontSize: '0.8rem',
+                  fontWeight: 700,
+                  cursor: uploadingTemplate ? 'not-allowed' : 'pointer',
+                  whiteSpace: 'nowrap'
+                }}
+              >
+                <IconUpload size={14} />
+                <span>{uploadingTemplate ? 'Uploading…' : 'Upload Template'}</span>
+              </button>
+            </div>
+
+            {customTemplates.length > 0 && (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(125px, 1fr))', gap: '0.6rem' }}>
+                {customTemplates.map(tpl => {
+                  const selected = cardState.customTemplateId === tpl.id;
+                  return (
+                    <div
+                      key={tpl.id}
+                      style={{
+                        position: 'relative',
+                        borderRadius: '8px',
+                        border: selected ? `2px solid ${C.navy}` : `1px solid ${C.border}`,
+                        background: '#FFFFFF',
+                        overflow: 'hidden',
+                        boxShadow: selected ? '0 4px 12px rgba(38,59,89,0.14)' : 'none'
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCardState(prev => ({
+                            ...prev,
+                            customTemplateId: tpl.id,
+                            orientation: tpl.orientation || prev.orientation
+                          }))
+                        }
+                        style={{
+                          width: '100%',
+                          padding: 0,
+                          border: 'none',
+                          background: 'none',
+                          cursor: 'pointer',
+                          textAlign: 'left',
+                          display: 'block'
+                        }}
+                      >
+                        <img
+                          src={tpl.imageDataUrl}
+                          alt={tpl.name}
+                          style={{ width: '100%', height: '78px', objectFit: 'cover', display: 'block' }}
+                        />
+                        <div style={{ padding: '0.4rem 0.5rem' }}>
+                          <div style={{ fontSize: '0.73rem', fontWeight: 700, color: C.textPrimary, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                            {tpl.name}
+                          </div>
+                          <div style={{ fontSize: '0.65rem', color: C.textSecondary, textTransform: 'capitalize' }}>
+                            {tpl.orientation || 'portrait'}
+                          </div>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteCustomTemplate(tpl.id, tpl.name)}
+                        title={`Delete ${tpl.name}`}
+                        style={{
+                          position: 'absolute',
+                          top: '4px',
+                          right: '4px',
+                          width: '22px',
+                          height: '22px',
+                          borderRadius: '50%',
+                          border: 'none',
+                          background: 'rgba(15, 23, 42, 0.72)',
+                          color: '#FFFFFF',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        <IconTrash size={11} />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Overlay & Readability Settings when Custom Template is active */}
+            {activeCustomTemplate && (
+              <div style={{ borderTop: `1px solid ${C.border}`, paddingTop: '0.75rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                <div>
+                  <label style={labelStyle}>Text Readability Style over Artwork</label>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.45rem' }}>
+                    {OVERLAY_STYLES.map(st => {
+                      const active = cardState.overlayStyleId === st.id;
+                      return (
+                        <button
+                          key={st.id}
+                          type="button"
+                          onClick={() =>
+                            setCardState(prev => ({
+                              ...prev,
+                              overlayStyleId: st.id,
+                              backdropOpacity: st.defaultOpacity
+                            }))
+                          }
+                          style={{
+                            padding: '0.45rem 0.6rem',
+                            borderRadius: '6px',
+                            border: active ? `2px solid ${C.navy}` : `1px solid ${C.border}`,
+                            background: active ? 'rgba(38,59,89,0.06)' : '#FFFFFF',
+                            color: active ? C.navy : C.textSecondary,
+                            fontSize: '0.73rem',
+                            fontWeight: 700,
+                            cursor: 'pointer'
+                          }}
+                        >
+                          {st.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', alignItems: 'center' }}>
+                  <div>
+                    <label style={labelStyle}>Text Box Backdrop ({cardState.backdropOpacity}%)</label>
+                    <input
+                      type="range"
+                      min="0"
+                      max="92"
+                      value={cardState.backdropOpacity}
+                      onChange={e => setCardState(prev => ({ ...prev, backdropOpacity: Number(e.target.value) }))}
+                      style={{ width: '100%' }}
+                    />
+                  </div>
+                  <div>
+                    <label style={labelStyle}>Text Position</label>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.3rem' }}>
+                      {['top', 'center', 'bottom'].map(pos => (
+                        <button
+                          key={pos}
+                          type="button"
+                          onClick={() => setCardState(prev => ({ ...prev, textPosition: pos }))}
+                          style={{
+                            padding: '0.38rem 0',
+                            borderRadius: '6px',
+                            border: cardState.textPosition === pos ? `2px solid ${C.navy}` : `1px solid ${C.border}`,
+                            background: cardState.textPosition === pos ? C.navy : '#FFFFFF',
+                            color: cardState.textPosition === pos ? '#FFFFFF' : C.textSecondary,
+                            fontSize: '0.72rem',
+                            fontWeight: 700,
+                            textTransform: 'capitalize',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          {pos}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.76rem', fontWeight: 600, color: C.textPrimary, cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={cardState.showBorder}
+                      onChange={e => setCardState(prev => ({ ...prev, showBorder: e.target.checked }))}
+                    />
+                    <span>Show Stitched Frame</span>
+                  </label>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.76rem', fontWeight: 600, color: C.textPrimary, cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={cardState.showAtelierHeader}
+                      onChange={e => setCardState(prev => ({ ...prev, showAtelierHeader: e.target.checked }))}
+                    />
+                    <span>Show Atelier Crest Header</span>
+                  </label>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Orientation */}
@@ -850,7 +1386,7 @@ export const BirthdayCardStudio = ({
               Live Print-Ready Preview ({cardState.orientation === 'landscape' ? '1680×1200' : '1200×1680'} px)
             </span>
             <span style={{ fontSize: '0.74rem', color: C.textSecondary }}>
-              {activeTheme.name}
+              {activeCustomTemplate ? `Custom: ${activeCustomTemplate.name}` : activeTheme.name}
             </span>
           </div>
 
@@ -879,7 +1415,7 @@ export const BirthdayCardStudio = ({
           </div>
 
           <p style={{ margin: 0, fontSize: '0.76rem', color: C.textSecondary, textAlign: 'center', lineHeight: 1.5 }}>
-            Tip: Download as PNG to share digitally or click <strong>Print Card</strong> to print a physical keepsake card for parcel packaging.
+            Tip: Upload any anime or illustrated template image above, adjust <strong>Text Position</strong> &amp; <strong>Backdrop</strong>, then download PNG or click <strong>Print Card</strong>.
           </p>
         </div>
       </div>
