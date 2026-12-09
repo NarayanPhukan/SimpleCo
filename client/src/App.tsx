@@ -5195,7 +5195,9 @@ function App() {
                         return (
                           <div>
                             <span className="account-order-tracking" style={{ display: "block" }}>
-                              Courier: {shipLabels.courier} · AWB: {shipLabels.awb}
+                              {statusMeta.isCancelled
+                                ? `Order cancelled${ord.cancelledAt ? ` · ${ord.cancelledAt}` : ""}`
+                                : `Courier: ${shipLabels.courier} · AWB: ${shipLabels.awb}`}
                             </span>
                             <span className="account-order-total" style={{ display: "block", marginTop: "2px" }}>
                               Total: {money(ord.total || ord.totals?.total || ord.totalAmount || 0)}
@@ -5232,34 +5234,36 @@ function App() {
                             Cancel Order
                           </button>
                         )}
-                        <button
-                          type="button"
-                          className={isExpanded ? "button button-outline" : "button button-dark"}
-                          style={{
-                            minHeight: "34px",
-                            height: "34px",
-                            padding: "0 14px",
-                            fontSize: "11.5px",
-                            fontWeight: 500,
-                            gap: "8px",
-                            borderRadius: "3px",
-                            whiteSpace: "nowrap",
-                          }}
-                          onClick={() => {
-                            if (isExpanded) {
-                              setExpandedAccountOrderId(null);
-                            } else {
-                              setExpandedAccountOrderId(orderKey);
-                              refreshInlineOrder();
-                            }
-                          }}
-                        >
-                          {isExpanded ? "Hide tracking" : "Track package live"}
-                          <Icon name={isExpanded ? "close" : "arrow"} size={14} />
-                        </button>
+                        {!statusMeta.isCancelled && (
+                          <button
+                            type="button"
+                            className={isExpanded ? "button button-outline" : "button button-dark"}
+                            style={{
+                              minHeight: "34px",
+                              height: "34px",
+                              padding: "0 14px",
+                              fontSize: "11.5px",
+                              fontWeight: 500,
+                              gap: "8px",
+                              borderRadius: "3px",
+                              whiteSpace: "nowrap",
+                            }}
+                            onClick={() => {
+                              if (isExpanded) {
+                                setExpandedAccountOrderId(null);
+                              } else {
+                                setExpandedAccountOrderId(orderKey);
+                                refreshInlineOrder();
+                              }
+                            }}
+                          >
+                            {isExpanded ? "Hide tracking" : "Track package live"}
+                            <Icon name={isExpanded ? "close" : "arrow"} size={14} />
+                          </button>
+                        )}
                       </div>
                     </div>
-                    {isExpanded && (
+                    {isExpanded && !statusMeta.isCancelled && (
                       <ShiprocketTransitPanel
                         order={ord}
                         showHorizontalSteps={true}
@@ -6054,8 +6058,10 @@ function App() {
                 </div>
               </div>
 
-              {/* Live Shiprocket Transit Hub Location & Scan Checkpoints */}
-              <ShiprocketTransitPanel order={trackedOrder} showHorizontalSteps={false} />
+              {/* Live Shiprocket Transit Hub Location & Scan Checkpoints (hidden for cancelled orders) */}
+              {!trackedStatusMeta.isCancelled && (
+                <ShiprocketTransitPanel order={trackedOrder} showHorizontalSteps={false} />
+              )}
 
               {/* Live Timeline Stepper */}
               <div style={{ marginBottom: "24px" }}>
