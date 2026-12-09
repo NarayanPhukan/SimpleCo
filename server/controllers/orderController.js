@@ -50,7 +50,39 @@ function applyShiprocketAssignment(order, srInfo) {
       updated = true;
     }
   }
+  if (srInfo.etd && String(srInfo.etd).trim()) {
+    const cleanEtd = String(srInfo.etd).trim();
+    if (order.estimatedDelivery !== cleanEtd) {
+      order.estimatedDelivery = cleanEtd;
+      updated = true;
+    }
+  }
   return updated;
+}
+
+async function refreshShiprocketAssignmentsBatch(ordersList) {
+  const candidates = (ordersList || [])
+    .filter(
+      o =>
+        o &&
+        o.shiprocketOrderId &&
+        o.statusCode !== 'cancelled' &&
+        o.statusCode !== 'delivered' &&
+        (!o.shiprocketCourier || isFakePlaceholderAwb(o.trackingNumber))
+    )
+    .slice(0, 8);
+
+  if (!candidates.length) return;
+  await Promise.all(
+    candidates.map(async ord => {
+      try {
+        const srLive = await shiprocketService.getShipmentAssignment(ord);
+        if (srLive && applyShiprocketAssignment(ord, srLive)) {
+          await ord.save();
+        }
+      } catch (_) {}
+    })
+  );
 }
 
 function sanitizeOrderShippingFields(order) {
@@ -349,6 +381,7 @@ exports.getOrders = async (req, res) => {
     const rawEmail = req.query.email ? req.query.email.trim().toLowerCase() : null;
     if (req.query.all === 'true' || !rawEmail) {
       const orders = await Order.find({}).sort({ createdAt: -1 });
+      await refreshShiprocketAssignmentsBatch(orders);
       const sanitized = orders.map(sanitizeOrderShippingFields);
       return res.json({ success: true, count: sanitized.length, data: sanitized });
     }
@@ -379,6 +412,7 @@ exports.getOrders = async (req, res) => {
     }
 
     const orders = await Order.find({ $or: conditions }).sort({ createdAt: -1 });
+    await refreshShiprocketAssignmentsBatch(orders);
     const sanitized = orders.map(sanitizeOrderShippingFields);
     res.json({ success: true, count: sanitized.length, data: sanitized });
   } catch (error) {

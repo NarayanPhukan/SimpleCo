@@ -343,6 +343,7 @@ class ShiprocketService {
             awbCode = String(activeShip.awb || activeShip.awb_code || '').trim();
             courierName = String(activeShip.courier_name || activeShip.courier || '').trim();
             if (activeShip.status) srStatus = String(activeShip.status);
+            if (activeShip.etd) etd = String(activeShip.etd).trim();
           }
         }
       } catch (err) {

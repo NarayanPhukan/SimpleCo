@@ -1680,12 +1680,20 @@ function App() {
               return;
             }
           }
-          setTrackedOrder(emailOrders[0]);
+          const selectedOrd = emailOrders[0];
+          setTrackedOrder(selectedOrd);
           if (emailOrders.length > 1) {
             setUserMatchedOrders(emailOrders.slice(1));
           }
           setTrackError("");
           setTrackingLoading(false);
+          if (selectedOrd?.orderId) {
+            setTrackOrderNumber(stripOrderPrefix(selectedOrd.orderId));
+            api.getOrderById(selectedOrd.orderId).then((freshRes: any) => {
+              const fresh = freshRes?.data || freshRes;
+              if (fresh && fresh.orderId) setTrackedOrder(fresh);
+            }).catch(() => {});
+          }
           return;
         } else {
           setTrackError(
@@ -3752,11 +3760,17 @@ function App() {
                         className="button button-dark"
                         style={{ padding: "7px 14px", fontSize: "11.5px" }}
                         onClick={() => {
-                          setTrackOrderNumber(ord.orderId);
+                          setTrackOrderNumber(stripOrderPrefix(ord.orderId));
                           setTrackEmail(user?.email || ord.userEmail || "");
                           setTrackedOrder(ord);
                           setTracking(true);
-                          navigate("tracking");
+                          navigate("tracking", { orderId: ord.orderId });
+                          if (ord.orderId) {
+                            api.getOrderById(ord.orderId).then((freshRes: any) => {
+                              const fresh = freshRes?.data || freshRes;
+                              if (fresh && fresh.orderId) setTrackedOrder(fresh);
+                            }).catch(() => {});
+                          }
                         }}
                       >
                         Track package live
