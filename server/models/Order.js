@@ -31,8 +31,8 @@ const orderSchema = new mongoose.Schema({
   statusLabel: { type: String, default: 'Order Placed & Yarn Selected' },
   statusCode: { type: String, default: 'received' },
   shippingMethod: { type: String, default: 'standard' },
-  carrier: { type: String, default: 'Xpressbees Surface' },
-  trackingNumber: { type: String, required: true },
+  carrier: { type: String, default: '' },
+  trackingNumber: { type: String, default: '' },
   estimatedDelivery: { type: String, required: true },
   shippingAddress: {
     recipientName: { type: String, required: true },
@@ -68,7 +68,9 @@ const orderSchema = new mongoose.Schema({
   refundAmount: { type: Number, default: 0 },
   shiprocketOrderId: { type: String, default: '' },
   shiprocketShipmentId: { type: String, default: '' },
-  shiprocketStatus: { type: String, default: '' }
+  shiprocketStatus: { type: String, default: '' },
+  shiprocketCourier: { type: String, default: '' },
+  shiprocketAwb: { type: String, default: '' }
 }, { timestamps: true });
 
 const MongooseOrder = mongoose.model('Order', orderSchema);

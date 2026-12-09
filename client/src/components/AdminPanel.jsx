@@ -707,7 +707,14 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
     setSyncingOrderId(orderId);
     try {
       const res = await api.syncShiprocket(orderId);
-      onShowToast(`Order #${orderId} pushed to Shiprocket! AWB: ${res.data?.awbCode || 'Assigned'}`, '🚀');
+      const awbMsg = res.awbCode || res.data?.trackingNumber;
+      const courierMsg = res.courierName || res.data?.shiprocketCourier || res.data?.carrier;
+      onShowToast(
+        awbMsg
+          ? `Synced #${orderId}: ${courierMsg || 'Courier'} · AWB ${awbMsg}`
+          : `Order #${orderId} synced with Shiprocket (AWB not assigned yet)`,
+        '🚀'
+      );
       fetchOrders();
     } catch (err) {
       onShowToast(`Shiprocket sync failed: ${err.message}`, '!');
@@ -2802,11 +2809,22 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                                 <strong>Delivery Address: </strong>
                                 {order.shippingAddress?.street}, {order.shippingAddress?.city}, {order.shippingAddress?.state} - {order.shippingAddress?.zip}, India
                               </div>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
                                 {order.shiprocketOrderId ? (
-                                  <span style={{ background: '#EEF2FF', color: '#4338CA', padding: '2px 6px', borderRadius: '4px', fontSize: '0.72rem', fontWeight: 600 }}>
-                                    🚀 Shiprocket #{order.shiprocketOrderId}
-                                  </span>
+                                  <>
+                                    <span style={{ background: '#EEF2FF', color: '#4338CA', padding: '2px 6px', borderRadius: '4px', fontSize: '0.72rem', fontWeight: 600 }}>
+                                      🚀 Shiprocket #{order.shiprocketOrderId}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleSyncShiprocket(order.orderId)}
+                                      disabled={syncingOrderId === order.orderId}
+                                      style={{ background: C.surface, color: '#4338CA', border: '1px solid #C7D2FE', padding: '2px 7px', borderRadius: '4px', fontSize: '0.7rem', fontWeight: 600, cursor: 'pointer' }}
+                                      title="Refresh courier & AWB assignment from Shiprocket"
+                                    >
+                                      {syncingOrderId === order.orderId ? '⏳ Syncing...' : '🔄 Sync AWB'}
+                                    </button>
+                                  </>
                                 ) : (
                                   <button
                                     type="button"
@@ -2817,11 +2835,25 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                                     {syncingOrderId === order.orderId ? '⏳ Pushing...' : '🚀 Push to Shiprocket'}
                                   </button>
                                 )}
-                                {order.trackingNumber && (
-                                  <span style={{ background: '#E0F2FE', color: '#0369A1', padding: '2px 6px', borderRadius: '4px', fontSize: '0.72rem', fontWeight: 600 }}>
-                                    {order.carrier || 'Courier'}: {order.trackingNumber}
-                                  </span>
-                                )}
+                                {(() => {
+                                  const rawAwb = String(order.trackingNumber || '').trim();
+                                  const hasRealAwb = Boolean(rawAwb && !/^TRK-.*-IN$/i.test(rawAwb) && !/^AWB-BGC-/i.test(rawAwb));
+                                  const courierLabel = order.shiprocketCourier || (hasRealAwb ? String(order.carrier || '').replace(/\s*\(\d+\s*km\)\s*$/i, '').trim() : '') || 'Not assigned yet';
+                                  return (
+                                    <span
+                                      style={{
+                                        background: hasRealAwb ? '#E0F2FE' : '#F1F5F9',
+                                        color: hasRealAwb ? '#0369A1' : '#64748B',
+                                        padding: '2px 6px',
+                                        borderRadius: '4px',
+                                        fontSize: '0.72rem',
+                                        fontWeight: 600
+                                      }}
+                                    >
+                                      {courierLabel} · AWB: {hasRealAwb ? rawAwb : 'Not assigned yet'}
+                                    </span>
+                                  );
+                                })()}
                               </div>
                             </div>
 
@@ -2906,10 +2938,12 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                                     <button
                                       type="button"
                                       onClick={() => {
+                                        const rawAwb = String(order.trackingNumber || '').trim();
+                                        const hasRealAwb = Boolean(rawAwb && !/^TRK-.*-IN$/i.test(rawAwb) && !/^AWB-BGC-/i.test(rawAwb));
                                         setTrackingModalOrder(order);
                                         setTrackingForm({
-                                          carrier: order.carrier || 'Xpressbees Surface',
-                                          trackingNumber: order.trackingNumber || `AWB-${order.orderId}`,
+                                          carrier: order.shiprocketCourier || (hasRealAwb ? order.carrier : '') || '',
+                                          trackingNumber: hasRealAwb ? rawAwb : '',
                                           estimatedDelivery: order.estimatedDelivery || '3-4 Days'
                                         });
                                       }}

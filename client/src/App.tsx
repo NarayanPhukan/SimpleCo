@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { api } from "./services/api";
 import { openRazorpayStandardCheckout } from "./services/razorpay";
@@ -157,6 +157,37 @@ const isLocalhost =
 const API_BASE = isLocalhost ? "/api" : ((typeof import.meta !== "undefined" && import.meta.env?.VITE_API_URL) || CLOUD_API_BASE);
 
 const money = (value: number) => `₹${value.toLocaleString("en-IN")}`;
+
+const stripOrderPrefix = (val: string) =>
+  String(val || "")
+    .trim()
+    .replace(/^#/, "")
+    .replace(/^(BGC-ORD-)+/i, "")
+    .toUpperCase();
+
+const formatFullOrderId = (val: string) => {
+  const suffix = stripOrderPrefix(val);
+  return suffix ? `BGC-ORD-${suffix}` : "";
+};
+
+const isRealAwbNumber = (val?: string | null) => {
+  if (!val) return false;
+  const s = String(val).trim();
+  return Boolean(s && !/^TRK-.*-IN$/i.test(s) && !/^TRK-BGC-/i.test(s) && !/^AWB-BGC-/i.test(s));
+};
+
+const getOrderShippingLabels = (order?: any) => {
+  if (!order) return { courier: "Not assigned yet", awb: "Not assigned yet", hasRealAwb: false };
+  const rawAwb = String(order.trackingNumber || order.shiprocketAwb || "").trim();
+  const hasRealAwb = isRealAwbNumber(rawAwb);
+  const awb = hasRealAwb ? rawAwb : "Not assigned yet";
+  const srCourier = String(order.shiprocketCourier || "").trim();
+  const cleanedCarrier = String(order.carrier || "")
+    .replace(/\s*\(\d+\s*km\)\s*$/i, "")
+    .trim();
+  const courier = srCourier || (hasRealAwb && cleanedCarrier ? cleanedCarrier : "Not assigned yet");
+  return { courier, awb, hasRealAwb };
+};
 
 const getProductCode = (product?: Product | null): string => {
   if (!product) return "";
@@ -1482,17 +1513,22 @@ function App() {
     }
   }, [user, accountTab]);
 
-  // Prefill tracking email from authenticated user or latest placed order
+  // Prefill tracking email/order once upon entering tracking view so clearing inputs is preserved
+  const trackingPrefilledRef = useRef(false);
   useEffect(() => {
-    if (page === "tracking") {
-      if (user?.email && !trackEmail) {
-        setTrackEmail(user.email);
-      }
-      if (userOrders.length > 0 && !trackOrderNumber && !trackedOrder) {
-        setTrackOrderNumber(userOrders[0].orderId);
-      }
+    if (page !== "tracking") {
+      trackingPrefilledRef.current = false;
+      return;
     }
-  }, [page, user, userOrders, trackEmail, trackOrderNumber, trackedOrder]);
+    if (trackingPrefilledRef.current) return;
+    trackingPrefilledRef.current = true;
+    if (user?.email) {
+      setTrackEmail((prev) => prev || user.email);
+    }
+    if (userOrders.length > 0 && !trackedOrder) {
+      setTrackOrderNumber((prev) => prev || stripOrderPrefix(userOrders[0].orderId));
+    }
+  }, [page]);
 
   // Auto-lookup order when opening a deep link such as /track/BGC-ORD-...
   useEffect(() => {
@@ -1550,7 +1586,7 @@ function App() {
         else if (next === "account") targetPath = "/account";
         else if (next === "contact") targetPath = "/contact";
         else if (next === "tracking") {
-          const oid = opts?.orderId || trackOrderNumber.trim();
+          const oid = opts?.orderId || formatFullOrderId(trackOrderNumber);
           targetPath = oid ? `/track/${encodeURIComponent(oid)}` : "/track";
         } else if (next === "policies") {
           const pol = opts?.policyTitle || policy;
@@ -1576,7 +1612,7 @@ function App() {
     setTrackError("");
     setUserMatchedOrders([]);
     const rawOrderNo = trackOrderNumber.trim();
-    const cleanOrderNo = rawOrderNo.replace(/^#/, "").toUpperCase();
+    const cleanOrderNo = formatFullOrderId(rawOrderNo);
     const cleanEmail = trackEmail.trim().toLowerCase();
 
     if (!cleanOrderNo && !cleanEmail) {
@@ -1616,7 +1652,7 @@ function App() {
         } catch (fetchErr: any) {
           if (!cleanEmail) {
             setTrackError(
-              `We couldn't locate Order #${rawOrderNo} in the atelier. Please verify the order number or provide your email address.`
+              `We couldn't locate Order #${cleanOrderNo} in the atelier. Please verify the order number or provide your email address.`
             );
             setTrackedOrder(null);
             setTrackingLoading(false);
@@ -2006,8 +2042,8 @@ function App() {
             const fallbackOrderId = `BGC-ORD-${dateCode}-${Math.floor(10000 + Math.random() * 90000)}`;
             setPlacedOrder({
               orderId: created.orderId || fallbackOrderId,
-              trackingNumber: created.trackingNumber || `TRK-BGC-${Date.now()}-IN`,
-              carrier: created.carrier || resolvedPartnerName,
+              trackingNumber: isRealAwbNumber(created.trackingNumber) ? created.trackingNumber : "",
+              carrier: created.shiprocketCourier || (isRealAwbNumber(created.trackingNumber) ? created.carrier : "") || "",
               estimatedDelivery: created.estimatedDelivery || resolvedExpectedDate,
               total: grandTotal,
               paymentMethod: "Online Payment",
@@ -3115,12 +3151,12 @@ function App() {
               <strong>#{placedOrder.orderId}</strong>
             </div>
             <div>
-              <span>Tracking Waybill</span>
-              <strong>{placedOrder.trackingNumber}</strong>
+              <span>AWB Number</span>
+              <strong>{isRealAwbNumber(placedOrder.trackingNumber) ? placedOrder.trackingNumber : "Not assigned yet"}</strong>
             </div>
             <div>
-              <span>Delivery Carrier</span>
-              <strong>{placedOrder.carrier}</strong>
+              <span>Assigned Courier</span>
+              <strong>{placedOrder.carrier || "Not assigned yet"}</strong>
             </div>
             <div>
               <span>Delivery Destination</span>
@@ -3699,14 +3735,19 @@ function App() {
                       ))}
                     </div>
                     <div className="account-order-footer" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
-                      <div>
-                        <span className="account-order-tracking" style={{ display: "block" }}>
-                          {ord.carrier ? `${ord.carrier} · ` : ""}Waybill: {ord.trackingNumber}
-                        </span>
-                        <span className="account-order-total" style={{ display: "block", marginTop: "2px" }}>
-                          Total: {money(ord.total || ord.totals?.total || ord.totalAmount || 0)}
-                        </span>
-                      </div>
+                      {(() => {
+                        const shipLabels = getOrderShippingLabels(ord);
+                        return (
+                          <div>
+                            <span className="account-order-tracking" style={{ display: "block" }}>
+                              Courier: {shipLabels.courier} · AWB: {shipLabels.awb}
+                            </span>
+                            <span className="account-order-total" style={{ display: "block", marginTop: "2px" }}>
+                              Total: {money(ord.total || ord.totals?.total || ord.totalAmount || 0)}
+                            </span>
+                          </div>
+                        );
+                      })()}
                       <button
                         className="button button-dark"
                         style={{ padding: "7px 14px", fontSize: "11.5px" }}
@@ -3990,11 +4031,52 @@ function App() {
           <form className="stack-form" onSubmit={handleTrackSubmit}>
             <label>
               Order number
-              <input
-                placeholder="e.g. BGC-ORD-261130-10294 or BGC-73041"
-                value={trackOrderNumber}
-                onChange={(e) => setTrackOrderNumber(e.target.value)}
-              />
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "stretch",
+                  width: "100%",
+                  border: "1px solid #dcd7ce",
+                  background: "transparent",
+                  borderRadius: "3px",
+                  overflow: "hidden",
+                  minHeight: "43px",
+                }}
+              >
+                <span
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    padding: "0 11px 0 13px",
+                    background: "#f2ede4",
+                    borderRight: "1px solid #dcd7ce",
+                    color: "#202020",
+                    fontSize: "12px",
+                    fontWeight: 700,
+                    letterSpacing: "0.02em",
+                    userSelect: "none",
+                    whiteSpace: "nowrap",
+                    flexShrink: 0,
+                  }}
+                >
+                  BGC-ORD-
+                </span>
+                <input
+                  placeholder="261208-51844"
+                  value={stripOrderPrefix(trackOrderNumber)}
+                  onChange={(e) => setTrackOrderNumber(stripOrderPrefix(e.target.value))}
+                  style={{
+                    border: "none",
+                    margin: 0,
+                    padding: "11px 12px",
+                    flex: 1,
+                    minWidth: 0,
+                    minHeight: "41px",
+                    background: "transparent",
+                    outline: "none",
+                  }}
+                />
+              </div>
             </label>
             <label>
               Email address
@@ -4064,17 +4146,22 @@ function App() {
                     #{trackedOrder.orderId}
                   </strong>
                 </div>
-                <div>
-                  <span style={{ fontSize: "10.5px", color: "#8c8479", textTransform: "uppercase", letterSpacing: "0.05em", display: "block" }}>
-                    Carrier &amp; Waybill
-                  </span>
-                  <strong style={{ fontSize: "13px", color: "#202020", fontWeight: 600 }}>
-                    {trackedOrder.carrier || "Regional Assam Express"}
-                  </strong>
-                  <div style={{ fontSize: "11px", color: "#66615b", marginTop: "2px" }}>
-                    {trackedOrder.trackingNumber}
-                  </div>
-                </div>
+                {(() => {
+                  const shipLabels = getOrderShippingLabels(trackedOrder);
+                  return (
+                    <div>
+                      <span style={{ fontSize: "10.5px", color: "#8c8479", textTransform: "uppercase", letterSpacing: "0.05em", display: "block" }}>
+                        Courier &amp; AWB
+                      </span>
+                      <strong style={{ fontSize: "13px", color: shipLabels.courier === "Not assigned yet" ? "#8c8479" : "#202020", fontWeight: 600 }}>
+                        {shipLabels.courier}
+                      </strong>
+                      <div style={{ fontSize: "11px", color: shipLabels.hasRealAwb ? "#202020" : "#8c8479", fontWeight: shipLabels.hasRealAwb ? 600 : 400, marginTop: "2px" }}>
+                        AWB: {shipLabels.awb}
+                      </div>
+                    </div>
+                  );
+                })()}
                 <div>
                   <span style={{ fontSize: "10.5px", color: "#8c8479", textTransform: "uppercase", letterSpacing: "0.05em", display: "block" }}>
                     Estimated Delivery

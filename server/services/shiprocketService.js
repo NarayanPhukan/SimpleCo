@@ -308,6 +308,87 @@ class ShiprocketService {
     }
   }
 
+  // Fetch real courier & AWB assignment from Shiprocket for an order
+  async getShipmentAssignment({ orderId, shiprocketOrderId, trackingNumber }) {
+    const token = await this.getToken();
+    if (!token) return null;
+
+    let awbCode = '';
+    let courierName = '';
+    let srStatus = '';
+    let shipmentId = '';
+    let srOrderId = shiprocketOrderId ? String(shiprocketOrderId) : '';
+    let etd = '';
+
+    // 1. Query /orders/show/:srOrderId if we have Shiprocket Order ID
+    if (srOrderId) {
+      try {
+        const res = await requestShiprocket(`/orders/show/${encodeURIComponent(srOrderId)}`, {
+          headers: {
+            'Authorization': `Bearer ${token}`,
+            'Content-Type': 'application/json'
+          }
+        });
+        const orderData = res.data?.data;
+        if (orderData) {
+          if (orderData.status) srStatus = String(orderData.status);
+          const rawShipments = Array.isArray(orderData.shipments)
+            ? orderData.shipments
+            : orderData.shipments
+              ? [orderData.shipments]
+              : [];
+          const activeShip = rawShipments.find(s => s && (s.awb || s.awb_code || s.courier || s.courier_name)) || rawShipments[0];
+          if (activeShip) {
+            shipmentId = String(activeShip.id || activeShip.shipment_id || shipmentId || '');
+            awbCode = String(activeShip.awb || activeShip.awb_code || '').trim();
+            courierName = String(activeShip.courier_name || activeShip.courier || '').trim();
+            if (activeShip.status) srStatus = String(activeShip.status);
+          }
+        }
+      } catch (err) {
+        console.warn('[Shiprocket] /orders/show lookup warning:', err.message);
+      }
+    }
+
+    // 2. Fallback / enrich from /courier/track?order_id=...
+    if ((!awbCode || !courierName) && orderId) {
+      try {
+        const trackRes = await this.trackByOrderId(orderId);
+        const root = Array.isArray(trackRes) ? trackRes[0] : trackRes;
+        const td = root?.tracking_data || root?.[orderId]?.tracking_data;
+        const tracks = Array.isArray(td?.shipment_track) ? td.shipment_track : [];
+        const firstTrack = tracks[0] || {};
+        if (!awbCode && firstTrack.awb_code) awbCode = String(firstTrack.awb_code).trim();
+        if (!courierName && firstTrack.courier_name) courierName = String(firstTrack.courier_name).trim();
+        if (!srStatus && firstTrack.current_status) srStatus = String(firstTrack.current_status).trim();
+        if (td?.etd) etd = String(td.etd).trim();
+      } catch (_) {}
+    }
+
+    // 3. Also enrich from /courier/track/awb/:awb if real AWB exists
+    const candidateAwb = awbCode || (trackingNumber && !/^TRK-.*-IN$/i.test(trackingNumber) ? trackingNumber : '');
+    if (candidateAwb && !courierName) {
+      try {
+        const awbRes = await this.trackByAWB(candidateAwb);
+        const td = awbRes?.tracking_data;
+        const firstTrack = Array.isArray(td?.shipment_track) ? td.shipment_track[0] : null;
+        if (firstTrack?.courier_name) courierName = String(firstTrack.courier_name).trim();
+        if (!srStatus && firstTrack?.current_status) srStatus = String(firstTrack.current_status).trim();
+        if (!etd && td?.etd) etd = String(td.etd).trim();
+      } catch (_) {}
+    }
+
+    if (!awbCode && !courierName && !srStatus && !shipmentId) return null;
+    return {
+      shiprocketOrderId: srOrderId,
+      shiprocketShipmentId: shipmentId,
+      awbCode,
+      courierName,
+      shiprocketStatus: srStatus,
+      etd
+    };
+  }
+
   // Track by Order ID or Shipment ID
   async trackByOrderId(orderId) {
     const token = await this.getToken();

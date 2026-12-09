@@ -6,6 +6,69 @@ const paymentController = require('./paymentController');
 const { createNotificationInternal } = require('./notificationController');
 const { redeemCouponInternal } = require('./couponController');
 
+function isFakePlaceholderAwb(val) {
+  if (!val) return true;
+  const s = String(val).trim();
+  return !s || /^TRK-.*-IN$/i.test(s) || /^AWB-BGC-/i.test(s);
+}
+
+function applyShiprocketAssignment(order, srInfo) {
+  if (!order || !srInfo) return false;
+  let updated = false;
+  const srOrderId = srInfo.order_id || srInfo.shiprocketOrderId;
+  const srShipId = srInfo.shipment_id || srInfo.shiprocketShipmentId;
+  const srStatus = srInfo.status || srInfo.shiprocketStatus;
+  const awbCode = String(srInfo.awb_code || srInfo.awbCode || srInfo.awb || '').trim();
+  const courierName = String(srInfo.courier_name || srInfo.courierName || srInfo.courier || '').trim();
+
+  if (srOrderId && order.shiprocketOrderId !== String(srOrderId)) {
+    order.shiprocketOrderId = String(srOrderId);
+    updated = true;
+  }
+  if (srShipId && order.shiprocketShipmentId !== String(srShipId)) {
+    order.shiprocketShipmentId = String(srShipId);
+    updated = true;
+  }
+  if (srStatus && order.shiprocketStatus !== String(srStatus)) {
+    order.shiprocketStatus = String(srStatus);
+    updated = true;
+  }
+  if (awbCode && !isFakePlaceholderAwb(awbCode)) {
+    if (order.trackingNumber !== awbCode || order.shiprocketAwb !== awbCode) {
+      order.trackingNumber = awbCode;
+      order.shiprocketAwb = awbCode;
+      updated = true;
+    }
+  } else if (isFakePlaceholderAwb(order.trackingNumber) && order.trackingNumber !== '') {
+    order.trackingNumber = '';
+    updated = true;
+  }
+  if (courierName) {
+    if (order.carrier !== courierName || order.shiprocketCourier !== courierName) {
+      order.carrier = courierName;
+      order.shiprocketCourier = courierName;
+      updated = true;
+    }
+  }
+  return updated;
+}
+
+function sanitizeOrderShippingFields(order) {
+  const orderObj = typeof order?.toObject === 'function' ? order.toObject() : { ...order };
+  const hasFakeAwb = isFakePlaceholderAwb(orderObj.trackingNumber);
+  if (hasFakeAwb) {
+    orderObj.trackingNumber = '';
+  }
+  if (orderObj.shiprocketCourier) {
+    orderObj.carrier = orderObj.shiprocketCourier;
+  } else if (hasFakeAwb) {
+    orderObj.carrier = '';
+  } else if (orderObj.carrier) {
+    orderObj.carrier = String(orderObj.carrier).replace(/\s*\(\d+\s*km\)\s*$/i, '').trim();
+  }
+  return orderObj;
+}
+
 /**
  * Generate guaranteed unique order number distinct from item SKU codes
  * Format: BGC-ORD-YYMMDD-XXXXX (e.g. BGC-ORD-261130-58219)
@@ -54,7 +117,7 @@ exports.createOrder = async (req, res) => {
     const newOrderId = req.body.orderId && String(req.body.orderId).startsWith('BGC-ORD-')
       ? String(req.body.orderId).trim()
       : await generateUniqueOrderId();
-    const trackingNumber = 'TRK-' + newOrderId + '-IN';
+    const trackingNumber = '';
     const now = new Date();
     const dateFormatted = now.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric', year: 'numeric' });
     const estDate = new Date(now.getTime() + 4 * 24 * 60 * 60 * 1000).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric', year: 'numeric' });
@@ -156,7 +219,7 @@ exports.createOrder = async (req, res) => {
     const normalizedShippingMethod = (rawShippingMethod === 'express' || rawShippingMethod === 'fastest') ? 'express' : 'standard';
     const hasExplicitShipping = totals && totals.shipping !== undefined && totals.shipping !== null;
     let shippingVal = hasExplicitShipping ? Math.ceil(Number(totals.shipping) || 0) : 0;
-    let assignedCarrier = normalizedShippingMethod === 'express' ? 'Xpressbees Air' : 'Xpressbees Surface';
+    let assignedCarrier = '';
     let resolvedEstDate = req.body.estimatedDelivery || estDate;
 
     try {
@@ -174,9 +237,6 @@ exports.createOrder = async (req, res) => {
         }
         if (explicitHandling === null && isCOD && shipCalc.codCharges !== undefined) {
           codHandlingFee = Math.ceil(Number(shipCalc.codCharges) || 0);
-        }
-        if (shipCalc.partner?.name) {
-          assignedCarrier = `${shipCalc.partner.name} (${shipCalc.distanceKm || 0} km)`;
         }
         if (!req.body.estimatedDelivery && (shipCalc.expectedDate || shipCalc.partner?.expectedDate)) {
           resolvedEstDate = shipCalc.expectedDate || shipCalc.partner.expectedDate;
@@ -259,14 +319,13 @@ exports.createOrder = async (req, res) => {
     shiprocketService.createShipmentOrder(order).then(async (srResult) => {
       try {
         if (srResult && (srResult.order_id || srResult.shipment_id)) {
-          order.shiprocketOrderId = String(srResult.order_id || '');
-          order.shiprocketShipmentId = String(srResult.shipment_id || '');
-          order.shiprocketStatus = srResult.status || 'NEW';
-          if (srResult.awb_code) {
-            order.trackingNumber = srResult.awb_code;
+          applyShiprocketAssignment(order, srResult);
+          if (!order.trackingNumber || !order.shiprocketCourier) {
+            const liveSr = await shiprocketService.getShipmentAssignment(order);
+            if (liveSr) applyShiprocketAssignment(order, liveSr);
           }
           await order.save();
-          console.log(`[Shiprocket] Order #${order.orderId} successfully synced: SR Order ID ${order.shiprocketOrderId}, Shipment ID ${order.shiprocketShipmentId}`);
+          console.log(`[Shiprocket] Order #${order.orderId} synced: SR Order ID ${order.shiprocketOrderId}, Courier ${order.shiprocketCourier || 'pending'}, AWB ${order.trackingNumber || 'pending'}`);
         } else if (srResult && srResult.message) {
           console.warn(`[Shiprocket] Notice for #${order.orderId}:`, srResult.message);
         }
@@ -290,7 +349,8 @@ exports.getOrders = async (req, res) => {
     const rawEmail = req.query.email ? req.query.email.trim().toLowerCase() : null;
     if (req.query.all === 'true' || !rawEmail) {
       const orders = await Order.find({}).sort({ createdAt: -1 });
-      return res.json({ success: true, count: orders.length, data: orders });
+      const sanitized = orders.map(sanitizeOrderShippingFields);
+      return res.json({ success: true, count: sanitized.length, data: sanitized });
     }
 
     const emailPattern = new RegExp(`^${rawEmail.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
@@ -319,7 +379,8 @@ exports.getOrders = async (req, res) => {
     }
 
     const orders = await Order.find({ $or: conditions }).sort({ createdAt: -1 });
-    res.json({ success: true, count: orders.length, data: orders });
+    const sanitized = orders.map(sanitizeOrderShippingFields);
+    res.json({ success: true, count: sanitized.length, data: sanitized });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -474,7 +535,18 @@ exports.getOrderById = async (req, res) => {
     if (!order) {
       return res.status(404).json({ success: false, message: `Order #${rawId} not found in the atelier` });
     }
-    res.json({ success: true, data: order });
+
+    // Pull live Shiprocket courier & AWB assignment if not yet synced
+    if (!order.shiprocketCourier || isFakePlaceholderAwb(order.trackingNumber)) {
+      try {
+        const srLive = await shiprocketService.getShipmentAssignment(order);
+        if (srLive && applyShiprocketAssignment(order, srLive)) {
+          await order.save();
+        }
+      } catch (_) {}
+    }
+
+    res.json({ success: true, data: sanitizeOrderShippingFields(order) });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -675,7 +747,7 @@ exports.cancelOrder = async (req, res) => {
   }
 };
 
-// @desc    Manually push / sync order to Shiprocket
+// @desc    Manually push / sync order to Shiprocket and refresh assigned courier + AWB
 // @route   POST /api/orders/:orderId/sync-shiprocket
 exports.syncShiprocket = async (req, res) => {
   try {
@@ -685,27 +757,35 @@ exports.syncShiprocket = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Order not found' });
     }
 
-    const srResult = await shiprocketService.createShipmentOrder(order);
-    if (srResult && (srResult.order_id || srResult.shipment_id)) {
-      order.shiprocketOrderId = String(srResult.order_id || '');
-      order.shiprocketShipmentId = String(srResult.shipment_id || '');
-      order.shiprocketStatus = srResult.status || 'NEW';
-      if (srResult.awb_code) {
-        order.trackingNumber = srResult.awb_code;
+    let srResult = null;
+    if (!order.shiprocketOrderId) {
+      srResult = await shiprocketService.createShipmentOrder(order);
+      if (srResult && (srResult.order_id || srResult.shipment_id)) {
+        applyShiprocketAssignment(order, srResult);
+      } else {
+        return res.status(400).json({
+          success: false,
+          message: srResult?.message || srResult?.error || 'Shiprocket sync returned without order confirmation',
+          details: srResult
+        });
       }
-      await order.save();
-      return res.json({
-        success: true,
-        message: `Order #${cleanId} synced to Shiprocket successfully!`,
-        data: order,
-        shiprocket: srResult
-      });
     }
 
-    return res.status(400).json({
-      success: false,
-      message: srResult?.message || srResult?.error || 'Shiprocket sync returned without order confirmation',
-      details: srResult
+    const liveSr = await shiprocketService.getShipmentAssignment(order);
+    if (liveSr) {
+      applyShiprocketAssignment(order, liveSr);
+    }
+
+    await order.save();
+    return res.json({
+      success: true,
+      message: order.trackingNumber
+        ? `Synced with Shiprocket! ${order.shiprocketCourier || order.carrier} · AWB: ${order.trackingNumber}`
+        : `Order #${cleanId} synced with Shiprocket (AWB/Courier not assigned yet)`,
+      awbCode: order.trackingNumber || '',
+      courierName: order.shiprocketCourier || order.carrier || '',
+      data: order,
+      shiprocket: liveSr || srResult
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
