@@ -9,15 +9,25 @@ export const API_BASE = isLocalhost ? '/api' : ((typeof import.meta !== 'undefin
 
 export async function requestWithFallback(path, options = {}) {
   const primaryUrl = `${API_BASE}${path}`;
+  const runFetch = async (url) => {
+    if (options.signal) return fetch(url, options);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 14000);
+    try {
+      return await fetch(url, { ...options, signal: controller.signal });
+    } finally {
+      clearTimeout(timer);
+    }
+  };
   try {
-    const res = await fetch(primaryUrl, options);
+    const res = await runFetch(primaryUrl);
     if (!res.ok && [502, 503, 504].includes(res.status) && API_BASE !== CLOUD_API_BASE) {
-      return await fetch(`${CLOUD_API_BASE}${path}`, options);
+      return await runFetch(`${CLOUD_API_BASE}${path}`);
     }
     return res;
   } catch (err) {
     if (API_BASE !== CLOUD_API_BASE) {
-      return await fetch(`${CLOUD_API_BASE}${path}`, options);
+      return await runFetch(`${CLOUD_API_BASE}${path}`);
     }
     throw err;
   }

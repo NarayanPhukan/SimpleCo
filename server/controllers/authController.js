@@ -527,9 +527,10 @@ exports.sendOtp = async (req, res) => {
       emailSent: Boolean(emailResult.sent),
       emailConfigured: Boolean(emailResult.configured),
       provider: emailResult.provider,
+      ...(emailResult.error ? { emailError: emailResult.error } : {}),
       message: emailResult.sent
         ? `6-digit verification code sent to ${targetEmail}`
-        : `Verification code generated for ${targetEmail} (configure SMTP/Resend in .env to send live emails)`,
+        : `Verification code ready for ${targetEmail} (${emailResult.error || 'configure HTTPS email or SMTP in .env for live inbox delivery'})`,
       ...(emailResult.sent ? {} : { previewOtp: otp, otp })
     });
   } catch (error) {

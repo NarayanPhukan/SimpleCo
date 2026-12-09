@@ -18,15 +18,42 @@ function formatRupees(amount) {
 }
 
 function getMailConfig() {
+  const gmailWebhookUrl = (process.env.GMAIL_WEBHOOK_URL || process.env.EMAIL_WEBHOOK_URL || '').trim();
+  const brevoApiKey = (process.env.BREVO_API_KEY || '').trim();
   const resendApiKey = (process.env.RESEND_API_KEY || '').trim();
   const smtpUser = (process.env.SMTP_USER || process.env.EMAIL_USER || process.env.GMAIL_USER || 'babygurlcrochet@gmail.com').trim();
-  const smtpPass = (process.env.SMTP_PASS || process.env.EMAIL_PASS || process.env.GMAIL_APP_PASSWORD || '').replace(/\s+/g, '');
+  const smtpPass = (process.env.SMTP_PASS || process.env.EMAIL_PASS || process.env.GMAIL_APP_PASSWORD || '')
+    .trim()
+    .replace(/^["']|["']$/g, '')
+    .replace(/\s+/g, '');
   const smtpHost = (process.env.SMTP_HOST || '').trim();
   const smtpPort = Number(process.env.SMTP_PORT) || 587;
   const smtpSecure = process.env.SMTP_SECURE === 'true' || smtpPort === 465;
 
   const fromEmail = (process.env.EMAIL_FROM || smtpUser || 'babygurlcrochet@gmail.com').trim();
   const fromName = (process.env.EMAIL_FROM_NAME || BRAND_NAME).trim();
+
+  if (gmailWebhookUrl) {
+    return {
+      configured: true,
+      provider: 'gmail-webhook',
+      gmailWebhookUrl,
+      fromEmail,
+      fromName,
+      fromHeader: `"${fromName}" <${fromEmail}>`
+    };
+  }
+
+  if (brevoApiKey) {
+    return {
+      configured: true,
+      provider: 'brevo',
+      brevoApiKey,
+      fromEmail,
+      fromName,
+      fromHeader: `"${fromName}" <${fromEmail}>`
+    };
+  }
 
   if (resendApiKey) {
     return {
@@ -69,21 +96,29 @@ let cachedTransporter = null;
 let cachedSignature = '';
 
 function getSmtpTransporter(cfg) {
-  const sig = `${cfg.provider}|${cfg.smtpHost}|${cfg.smtpPort}|${cfg.smtpSecure}|${cfg.smtpUser}`;
+  const sig = `${cfg.provider}|${cfg.smtpHost}|${cfg.smtpPort}|${cfg.smtpSecure}|${cfg.smtpUser}|${cfg.smtpPass.length}`;
   if (cachedTransporter && cachedSignature === sig) {
     return cachedTransporter;
   }
 
+  const timeouts = {
+    connectionTimeout: 4000,
+    greetingTimeout: 4000,
+    socketTimeout: 5000
+  };
+
   const transportOptions = cfg.isGmail && !process.env.SMTP_HOST
     ? {
         service: 'gmail',
-        auth: { user: cfg.smtpUser, pass: cfg.smtpPass }
+        auth: { user: cfg.smtpUser, pass: cfg.smtpPass },
+        ...timeouts
       }
     : {
         host: cfg.smtpHost,
         port: cfg.smtpPort,
         secure: cfg.smtpSecure,
-        auth: { user: cfg.smtpUser, pass: cfg.smtpPass }
+        auth: { user: cfg.smtpUser, pass: cfg.smtpPass },
+        ...timeouts
       };
 
   cachedTransporter = nodemailer.createTransport(transportOptions);
@@ -168,6 +203,64 @@ async function sendEmail({ to, subject, html, text }) {
     };
   }
 
+  if (cfg.provider === 'gmail-webhook') {
+    try {
+      const response = await fetch(cfg.gmailWebhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(7000),
+        body: JSON.stringify({
+          to: cleanTo,
+          subject,
+          html,
+          text,
+          fromName: cfg.fromName
+        })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || data?.success === false) {
+        const msg = data?.error || data?.message || `Webhook HTTP ${response.status}`;
+        console.error('[Email Error · Gmail Webhook]', msg);
+        return { sent: false, configured: true, provider: 'gmail-webhook', error: msg };
+      }
+      return { sent: true, configured: true, provider: 'gmail-webhook' };
+    } catch (err) {
+      console.error('[Email Error · Gmail Webhook]', err.message);
+      return { sent: false, configured: true, provider: 'gmail-webhook', error: err.message };
+    }
+  }
+
+  if (cfg.provider === 'brevo') {
+    try {
+      const response = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: {
+          'api-key': cfg.brevoApiKey,
+          'Content-Type': 'application/json',
+          Accept: 'application/json'
+        },
+        signal: AbortSignal.timeout(7000),
+        body: JSON.stringify({
+          sender: { name: cfg.fromName, email: cfg.fromEmail },
+          to: [{ email: cleanTo }],
+          subject,
+          htmlContent: html,
+          textContent: text
+        })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const msg = data?.message || data?.code || `Brevo HTTP ${response.status}`;
+        console.error('[Email Error · Brevo]', msg);
+        return { sent: false, configured: true, provider: 'brevo', error: msg };
+      }
+      return { sent: true, configured: true, provider: 'brevo', messageId: data.messageId };
+    } catch (err) {
+      console.error('[Email Error · Brevo]', err.message);
+      return { sent: false, configured: true, provider: 'brevo', error: err.message };
+    }
+  }
+
   if (cfg.provider === 'resend') {
     try {
       const response = await fetch('https://api.resend.com/emails', {
@@ -176,6 +269,7 @@ async function sendEmail({ to, subject, html, text }) {
           Authorization: `Bearer ${cfg.resendApiKey}`,
           'Content-Type': 'application/json'
         },
+        signal: AbortSignal.timeout(7000),
         body: JSON.stringify({
           from: cfg.fromHeader,
           to: [cleanTo],
@@ -199,13 +293,18 @@ async function sendEmail({ to, subject, html, text }) {
 
   try {
     const transporter = getSmtpTransporter(cfg);
-    const info = await transporter.sendMail({
-      from: cfg.fromHeader,
-      to: cleanTo,
-      subject,
-      html,
-      text
-    });
+    const info = await Promise.race([
+      transporter.sendMail({
+        from: cfg.fromHeader,
+        to: cleanTo,
+        subject,
+        html,
+        text
+      }),
+      new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('SMTP connection timed out (Render free tier blocks outbound SMTP ports 465/587 — use GMAIL_WEBHOOK_URL, BREVO_API_KEY, or RESEND_API_KEY over HTTPS)')), 5500)
+      )
+    ]);
     return {
       sent: true,
       configured: true,
