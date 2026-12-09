@@ -4801,7 +4801,7 @@ function App() {
                             className="button button-outline"
                             disabled={checkoutOtpSending || !targetEmail}
                             onClick={sendCheckoutOtpCode}
-                            style={{ padding: "8px 14px", fontSize: "12px" }}
+                            style={{ minHeight: "36px", padding: "7px 14px", fontSize: "12px", gap: "8px" }}
                           >
                             {checkoutOtpSending ? "Sending OTP…" : "Send 6-digit OTP to email"}
                           </button>
@@ -4832,7 +4832,7 @@ function App() {
                                 className="button button-dark"
                                 disabled={checkoutOtpVerifying || checkoutOtpInput.trim().length < 4}
                                 onClick={verifyCheckoutOtpCode}
-                                style={{ padding: "9px 16px", fontSize: "12px" }}
+                                style={{ minHeight: "36px", padding: "8px 16px", fontSize: "12px", gap: "8px" }}
                               >
                                 {checkoutOtpVerifying ? "Verifying…" : "Verify OTP"}
                               </button>
@@ -5147,14 +5147,21 @@ function App() {
                               setCancelReasonInput("");
                             }}
                             style={{
-                              padding: "7px 12px",
+                              minHeight: "34px",
+                              height: "34px",
+                              padding: "0 14px",
+                              display: "inline-flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              gap: "6px",
                               fontSize: "11.5px",
                               fontWeight: 600,
-                              borderRadius: "2px",
+                              borderRadius: "3px",
                               border: "1px solid #fecdd3",
                               background: "#fff1f2",
                               color: "#be123c",
                               cursor: "pointer",
+                              whiteSpace: "nowrap",
                             }}
                           >
                             Cancel Order
@@ -5163,7 +5170,16 @@ function App() {
                         <button
                           type="button"
                           className={isExpanded ? "button button-outline" : "button button-dark"}
-                          style={{ padding: "7px 14px", fontSize: "11.5px" }}
+                          style={{
+                            minHeight: "34px",
+                            height: "34px",
+                            padding: "0 14px",
+                            fontSize: "11.5px",
+                            fontWeight: 500,
+                            gap: "8px",
+                            borderRadius: "3px",
+                            whiteSpace: "nowrap",
+                          }}
                           onClick={() => {
                             if (isExpanded) {
                               setExpandedAccountOrderId(null);
@@ -5234,7 +5250,7 @@ function App() {
                         <button
                           type="button"
                           className="button button-outline"
-                          style={{ padding: "8px 14px", fontSize: "12px" }}
+                          style={{ minHeight: "36px", padding: "7px 14px", fontSize: "12px", gap: "8px" }}
                           onClick={() => setShowNewAddressForm((v) => !v)}
                         >
                           {showNewAddressForm ? "Cancel" : "+ Add new address"}
