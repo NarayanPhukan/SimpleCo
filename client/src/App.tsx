@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { api } from "./services/api";
 import { openRazorpayStandardCheckout } from "./services/razorpay";
@@ -1248,7 +1248,18 @@ function App() {
       setPendingCategorySlug(parsed.categorySlug || null);
       if (parsed.query !== undefined) setQuery(parsed.query);
       if (parsed.policy) setPolicy(parsed.policy);
-      if (parsed.orderId) setTrackOrderNumber(parsed.orderId);
+      if (parsed.page === "tracking") {
+        if (parsed.orderId) {
+          setTrackOrderNumber(stripOrderPrefix(parsed.orderId));
+        } else {
+          setTrackOrderNumber("");
+          setTrackEmail("");
+          setTrackedOrder(null);
+          setUserMatchedOrders([]);
+          setTrackError("");
+          setTracking(false);
+        }
+      }
       if (parsed.productCode) {
         const match = findProductByCode(products, parsed.productCode);
         if (match) {
@@ -1513,23 +1524,6 @@ function App() {
     }
   }, [user, accountTab]);
 
-  // Prefill tracking email/order once upon entering tracking view so clearing inputs is preserved
-  const trackingPrefilledRef = useRef(false);
-  useEffect(() => {
-    if (page !== "tracking") {
-      trackingPrefilledRef.current = false;
-      return;
-    }
-    if (trackingPrefilledRef.current) return;
-    trackingPrefilledRef.current = true;
-    if (user?.email) {
-      setTrackEmail((prev) => prev || user.email);
-    }
-    if (userOrders.length > 0 && !trackedOrder) {
-      setTrackOrderNumber((prev) => prev || stripOrderPrefix(userOrders[0].orderId));
-    }
-  }, [page]);
-
   // Auto-lookup order when opening a deep link such as /track/BGC-ORD-...
   useEffect(() => {
     const deepOrderId = initialRoute.orderId;
@@ -1564,12 +1558,27 @@ function App() {
 
   const navigate = (
     next: string,
-    opts?: { replace?: boolean; skipHistory?: boolean; path?: string; policyTitle?: string; orderId?: string },
+    opts?: {
+      replace?: boolean;
+      skipHistory?: boolean;
+      path?: string;
+      policyTitle?: string;
+      orderId?: string;
+      preserveTracking?: boolean;
+    },
   ) => {
     setPage(next);
     setPanel(null);
     if (opts?.policyTitle) {
       setPolicy(opts.policyTitle);
+    }
+    if (next === "tracking" && !opts?.preserveTracking && !opts?.orderId) {
+      setTrackOrderNumber("");
+      setTrackEmail("");
+      setTrackedOrder(null);
+      setUserMatchedOrders([]);
+      setTrackError("");
+      setTracking(false);
     }
     if (typeof window !== "undefined" && !opts?.skipHistory) {
       let targetPath = opts?.path;
@@ -1586,7 +1595,7 @@ function App() {
         else if (next === "account") targetPath = "/account";
         else if (next === "contact") targetPath = "/contact";
         else if (next === "tracking") {
-          const oid = opts?.orderId || formatFullOrderId(trackOrderNumber);
+          const oid = opts?.orderId || (opts?.preserveTracking ? formatFullOrderId(trackOrderNumber) : "");
           targetPath = oid ? `/track/${encodeURIComponent(oid)}` : "/track";
         } else if (next === "policies") {
           const pol = opts?.policyTitle || policy;
@@ -1607,6 +1616,14 @@ function App() {
     window.scrollTo({ top: 0, behavior: "instant" });
   };
 
+  const doesOrderMatchEmail = (order: any, email: string) => {
+    if (!order || !email) return false;
+    const target = email.trim().toLowerCase();
+    const ordUserEmail = String(order.userEmail || "").trim().toLowerCase();
+    const ordShipEmail = String(order.shippingAddress?.email || "").trim().toLowerCase();
+    return ordUserEmail === target || ordShipEmail === target;
+  };
+
   const handleTrackSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setTrackError("");
@@ -1624,88 +1641,92 @@ function App() {
     setTracking(true);
 
     try {
-      // 1. If an Order Number is given, look up by ID
+      // Case 1: Order Number is provided (with or without Email)
       if (cleanOrderNo) {
+        let found: any = null;
         try {
           const res = await api.getOrderById(cleanOrderNo);
-          const found = res?.data || res;
-          if (found && (found.orderId || found._id)) {
-            setTrackedOrder(found);
-            setTrackError("");
-            setTrackingLoading(false);
-            if (typeof window !== "undefined" && found.orderId) {
-              window.history.replaceState(null, "", `/track/${encodeURIComponent(found.orderId)}`);
-            }
-
-            if (cleanEmail) {
-              try {
-                const emailRes = await api.getOrders(cleanEmail);
-                const emailOrders = Array.isArray(emailRes) ? emailRes : (emailRes?.data || []);
-                const others = emailOrders.filter((o: any) => o.orderId !== found.orderId);
-                if (others.length > 0) {
-                  setUserMatchedOrders(others);
-                }
-              } catch (_) {}
-            }
-            return;
-          }
-        } catch (fetchErr: any) {
-          if (!cleanEmail) {
-            setTrackError(
-              `We couldn't locate Order #${cleanOrderNo} in the atelier. Please verify the order number or provide your email address.`
-            );
-            setTrackedOrder(null);
-            setTrackingLoading(false);
-            return;
-          }
+          found = res?.data || res;
+        } catch (_) {
+          found = null;
         }
+
+        if (!found || !(found.orderId || found._id)) {
+          setTrackedOrder(null);
+          setUserMatchedOrders([]);
+          setTrackError(
+            cleanEmail
+              ? `No orders found matching Order #${cleanOrderNo} and ${cleanEmail}.`
+              : `No orders found for Order #${cleanOrderNo}.`
+          );
+          if (typeof window !== "undefined") {
+            window.history.replaceState(null, "", "/track");
+          }
+          return;
+        }
+
+        // If Email is also provided, both Order ID and Email must match the same order
+        if (cleanEmail && !doesOrderMatchEmail(found, cleanEmail)) {
+          setTrackedOrder(null);
+          setUserMatchedOrders([]);
+          setTrackError(`No orders found matching Order #${cleanOrderNo} and ${cleanEmail}.`);
+          if (typeof window !== "undefined") {
+            window.history.replaceState(null, "", "/track");
+          }
+          return;
+        }
+
+        setTrackedOrder(found);
+        setTrackError("");
+        if (typeof window !== "undefined" && found.orderId) {
+          window.history.replaceState(null, "", `/track/${encodeURIComponent(found.orderId)}`);
+        }
+
+        if (cleanEmail) {
+          try {
+            const emailRes = await api.getOrders(cleanEmail);
+            const emailOrders = Array.isArray(emailRes) ? emailRes : (emailRes?.data || []);
+            const others = emailOrders.filter(
+              (o: any) => o.orderId !== found.orderId && doesOrderMatchEmail(o, cleanEmail)
+            );
+            if (others.length > 0) {
+              setUserMatchedOrders(others);
+            }
+          } catch (_) {}
+        }
+        return;
       }
 
-      // 2. Look up by email if order number wasn't found or was omitted
+      // Case 2: Email-only lookup (Order Number left blank)
       if (cleanEmail) {
         const emailRes = await api.getOrders(cleanEmail);
-        const emailOrders = Array.isArray(emailRes) ? emailRes : (emailRes?.data || []);
+        const rawEmailOrders = Array.isArray(emailRes) ? emailRes : (emailRes?.data || []);
+        const emailOrders = rawEmailOrders.filter((o: any) => doesOrderMatchEmail(o, cleanEmail));
         if (emailOrders.length > 0) {
-          if (cleanOrderNo) {
-            const matched = emailOrders.find(
-              (o: any) =>
-                o.orderId?.toUpperCase() === cleanOrderNo ||
-                o.trackingNumber?.toUpperCase() === cleanOrderNo ||
-                o.orderId?.toUpperCase().includes(cleanOrderNo)
-            );
-            if (matched) {
-              setTrackedOrder(matched);
-              setTrackError("");
-              setTrackingLoading(false);
-              return;
-            }
-          }
           const selectedOrd = emailOrders[0];
           setTrackedOrder(selectedOrd);
           if (emailOrders.length > 1) {
             setUserMatchedOrders(emailOrders.slice(1));
           }
           setTrackError("");
-          setTrackingLoading(false);
           if (selectedOrd?.orderId) {
-            setTrackOrderNumber(stripOrderPrefix(selectedOrd.orderId));
             api.getOrderById(selectedOrd.orderId).then((freshRes: any) => {
               const fresh = freshRes?.data || freshRes;
-              if (fresh && fresh.orderId) setTrackedOrder(fresh);
+              if (fresh && fresh.orderId && doesOrderMatchEmail(fresh, cleanEmail)) {
+                setTrackedOrder(fresh);
+              }
             }).catch(() => {});
           }
           return;
         } else {
-          setTrackError(
-            `No orders found under ${trackEmail}. Please verify your email or check the confirmation sent to your inbox.`
-          );
+          setTrackError(`No orders found for ${cleanEmail}.`);
           setTrackedOrder(null);
-          setTrackingLoading(false);
+          setUserMatchedOrders([]);
           return;
         }
       }
 
-      setTrackError("Order could not be located. Please check the order number or email.");
+      setTrackError("No orders found.");
       setTrackedOrder(null);
     } catch (err: any) {
       setTrackError(err.message || "Failed to lookup order. Please check your connection.");
@@ -3763,8 +3784,10 @@ function App() {
                           setTrackOrderNumber(stripOrderPrefix(ord.orderId));
                           setTrackEmail(user?.email || ord.userEmail || "");
                           setTrackedOrder(ord);
+                          setUserMatchedOrders([]);
+                          setTrackError("");
                           setTracking(true);
-                          navigate("tracking", { orderId: ord.orderId });
+                          navigate("tracking", { orderId: ord.orderId, preserveTracking: true });
                           if (ord.orderId) {
                             api.getOrderById(ord.orderId).then((freshRes: any) => {
                               const fresh = freshRes?.data || freshRes;
@@ -4042,7 +4065,7 @@ function App() {
           <span className="eyebrow">GOOD THINGS ARE ON THEIR WAY</span>
           <h1>Follow your little joy.</h1>
           <p>Enter your order number or email address to track your handcrafted package.</p>
-          <form className="stack-form" onSubmit={handleTrackSubmit}>
+          <form className="stack-form" onSubmit={handleTrackSubmit} autoComplete="off">
             <label>
               Order number
               <div
@@ -4076,6 +4099,8 @@ function App() {
                   BGC-ORD-
                 </span>
                 <input
+                  name="trackingOrderSuffix"
+                  autoComplete="off"
                   placeholder="261208-51844"
                   value={stripOrderPrefix(trackOrderNumber)}
                   onChange={(e) => setTrackOrderNumber(stripOrderPrefix(e.target.value))}
@@ -4096,7 +4121,9 @@ function App() {
               Email address
               <input
                 type="email"
-                placeholder="e.g. narayanphukan30@gmail.com"
+                name="trackingCustomerEmail"
+                autoComplete="off"
+                placeholder="e.g. you@example.com"
                 value={trackEmail}
                 onChange={(e) => setTrackEmail(e.target.value)}
               />
