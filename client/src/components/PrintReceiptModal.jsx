@@ -1,9 +1,30 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import QRCode from 'qrcode';
 import { useCart } from '../context/CartContext';
 import { IconClose, IconPrinter } from './Icons';
 
+const STORE_QR_URL = 'https://babyygurlcrochet.vercel.app/';
+
 export const PrintReceiptModal = ({ order, isOpen, onClose }) => {
   const { formatPrice } = useCart();
+  const [qrDataUrl, setQrDataUrl] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    QRCode.toDataURL(STORE_QR_URL, {
+      width: 180,
+      margin: 1,
+      errorCorrectionLevel: 'M',
+      color: { dark: '#202020', light: '#FFFFFF' }
+    })
+      .then((url) => {
+        if (active) setQrDataUrl(url);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   if (!isOpen || !order) return null;
 
@@ -164,8 +185,17 @@ export const PrintReceiptModal = ({ order, isOpen, onClose }) => {
             </div>
           </div>
 
-          <div className="receipt-footer-msg">
-            <p>Thank you for supporting an independent handmade artisan in India. Each loop and stitch was made for you!</p>
+          <div className="receipt-footer-msg" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px', flexWrap: 'wrap' }}>
+            <p style={{ margin: 0, flex: '1 1 260px' }}>Thank you for supporting an independent handmade artisan in India. Each loop and stitch was made for you!</p>
+            {qrDataUrl && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 10px', border: '1px solid #d5cec5', borderRadius: '8px', background: '#ffffff' }}>
+                <img src={qrDataUrl} alt="Visit BabyyGurll Crochet" style={{ width: '68px', height: '68px', display: 'block' }} />
+                <div style={{ textAlign: 'left', fontSize: '0.72rem', lineHeight: 1.4, color: '#202020' }}>
+                  <strong style={{ display: 'block' }}>Scan to visit our shop</strong>
+                  <span style={{ color: '#66615b' }}>babyygurlcrochet.vercel.app</span>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </div>

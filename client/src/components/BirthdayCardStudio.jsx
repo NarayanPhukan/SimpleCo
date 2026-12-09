@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import QRCode from 'qrcode';
 import { api } from '../services/api';
 import { IconGift, IconPrinter, IconSparkles, IconTrash, IconUpload, IconWhatsApp } from './Icons';
 
@@ -488,7 +489,7 @@ function drawMarkedLetterEmblem(ctx, x, y, radius, state, customEmblemImg) {
   ctx.restore();
 }
 
-function renderBirthdayCardToCanvas(canvas, state, theme, customImg, customEmblemImg) {
+function renderBirthdayCardToCanvas(canvas, state, theme, customImg, customEmblemImg, websiteQrImg) {
   if (!canvas || !theme) return;
   const isPortrait = state.orientation !== 'landscape';
   const width = isPortrait ? 1200 : 1680;
@@ -750,6 +751,32 @@ function renderBirthdayCardToCanvas(canvas, state, theme, customImg, customEmble
     }
     drawMarkedLetterEmblem(ctx, ex, ey, radius, state, customEmblemImg);
   }
+
+  // 11. Website QR Code Card (Bottom Left)
+  if (state.showWebsiteQr !== false && websiteQrImg) {
+    const qrSize = isPortrait ? 118 : 108;
+    const pad = 12;
+    const boxW = qrSize + pad * 2;
+    const boxH = qrSize + pad * 2 + 28;
+    const qx = outerPad + 34;
+    const qy = height - outerPad - boxH - 28;
+
+    ctx.save();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.strokeStyle = palette.frameOuter || '#B8925A';
+    ctx.lineWidth = 2;
+    drawRoundedRect(ctx, qx, qy, boxW, boxH, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.drawImage(websiteQrImg, qx + pad, qy + pad, qrSize, qrSize);
+
+    ctx.fillStyle = '#202020';
+    ctx.textAlign = 'center';
+    ctx.font = `700 ${isPortrait ? 12 : 11}px Inter, system-ui, -apple-system, sans-serif`;
+    ctx.fillText('SCAN TO VISIT STORE', qx + boxW / 2, qy + pad + qrSize + 15);
+    ctx.restore();
+  }
 }
 
 export const BirthdayCardStudio = ({
@@ -787,6 +814,7 @@ export const BirthdayCardStudio = ({
   const [uploadingEmblem, setUploadingEmblem] = useState(false);
   const [loadedTemplateImg, setLoadedTemplateImg] = useState(null);
   const [loadedEmblemImg, setLoadedEmblemImg] = useState(null);
+  const [loadedQrImg, setLoadedQrImg] = useState(null);
 
   const [cardState, setCardState] = useState(() => ({
     toName: initialPreset?.toName || '',
@@ -807,6 +835,7 @@ export const BirthdayCardStudio = ({
     textPosition: 'center',
     showBorder: true,
     showAtelierHeader: true,
+    showWebsiteQr: true,
     emblemType: 'wax_seal',
     emblemText: initialPreset?.toName ? initialPreset.toName.trim().slice(0, 1).toUpperCase() : '',
     emblemColorId: 'crimson',
@@ -857,10 +886,32 @@ export const BirthdayCardStudio = ({
   }, [activeCustomEmblem?.imageDataUrl]);
 
   useEffect(() => {
+    let cancelled = false;
+    QRCode.toDataURL('https://babyygurlcrochet.vercel.app/', {
+      width: 260,
+      margin: 1,
+      errorCorrectionLevel: 'M',
+      color: { dark: '#202020', light: '#FFFFFF' }
+    })
+      .then((dataUrl) => {
+        if (cancelled) return;
+        const img = new Image();
+        img.onload = () => {
+          if (!cancelled) setLoadedQrImg(img);
+        };
+        img.src = dataUrl;
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
     const imgToDraw = cardState.customTemplateId ? loadedTemplateImg : null;
     const emblemToDraw = cardState.emblemType === 'custom_emblem' && cardState.customEmblemId ? loadedEmblemImg : null;
-    renderBirthdayCardToCanvas(previewCanvasRef.current, cardState, activeTheme, imgToDraw, emblemToDraw);
-  }, [cardState, activeTheme, loadedTemplateImg, loadedEmblemImg]);
+    renderBirthdayCardToCanvas(previewCanvasRef.current, cardState, activeTheme, imgToDraw, emblemToDraw, loadedQrImg);
+  }, [cardState, activeTheme, loadedTemplateImg, loadedEmblemImg, loadedQrImg]);
 
   const persistCustomTemplates = async (nextList) => {
     setCustomTemplates(nextList);
@@ -1889,6 +1940,30 @@ export const BirthdayCardStudio = ({
               style={inputStyle}
             />
           </div>
+
+          <label
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.55rem',
+              fontSize: '0.8rem',
+              fontWeight: 600,
+              color: C.textPrimary,
+              cursor: 'pointer',
+              padding: '0.6rem 0.75rem',
+              background: C.bg,
+              borderRadius: '8px',
+              border: `1px solid ${C.border}`
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={cardState.showWebsiteQr !== false}
+              onChange={e => setCardState(prev => ({ ...prev, showWebsiteQr: e.target.checked }))}
+              style={{ width: '16px', height: '16px', accentColor: C.navy, cursor: 'pointer' }}
+            />
+            <span>Include Storefront QR Code (https://babyygurlcrochet.vercel.app/)</span>
+          </label>
         </div>
 
         {/* Right: Live High-Resolution Card Preview */}
