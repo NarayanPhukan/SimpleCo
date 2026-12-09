@@ -9,9 +9,11 @@ const {
   requestOrderReturn,
   cancelOrder,
   deleteOrder,
-  syncShiprocket
+  syncShiprocket,
+  trackOrderWithOtp
 } = require('../controllers/orderController');
 
+router.post('/track-verified', trackOrderWithOtp);
 router.post('/', createOrder);
 router.get('/', getOrders);
 router.get('/:orderId', getOrderById);

@@ -86,16 +86,69 @@ export const api = {
   },
 
   // Auth & Addresses
-  async login(email, password) {
+  async login(email, password, extra = {}) {
     const res = await requestWithFallback('/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password })
+      body: JSON.stringify({ email, password, ...(extra || {}) })
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.message || 'Login failed');
     }
+    return res.json();
+  },
+
+  async sendOtp(payload) {
+    const res = await requestWithFallback('/auth/send-otp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload || {})
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.message || 'Failed to send verification code');
+    }
+    return data;
+  },
+
+  async verifyOtp(payload) {
+    const res = await requestWithFallback('/auth/verify-otp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload || {})
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.message || 'Verification failed');
+    }
+    return data;
+  },
+
+  async resetPassword(payload) {
+    const res = await requestWithFallback('/auth/reset-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload || {})
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.message || 'Password reset failed');
+    }
+    return data;
+  },
+
+  async getEmailStatus() {
+    const res = await requestWithFallback('/auth/email-status');
+    return res.json();
+  },
+
+  async sendTestEmail(to) {
+    const res = await requestWithFallback('/auth/test-email', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ to })
+    });
     return res.json();
   },
 
@@ -204,6 +257,25 @@ export const api = {
       throw new Error(err.message || 'Order not found');
     }
     return res.json();
+  },
+
+  async trackOrderWithOtp({ email, orderId, otp, verificationToken }) {
+    const clean = String(orderId || '').trim().replace(/^#/, '');
+    const res = await requestWithFallback('/orders/track-verified', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email,
+        orderId: clean,
+        otp,
+        verificationToken
+      })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.message || 'Could not verify tracking OTP');
+    }
+    return data;
   },
 
   async advanceOrderStage(orderId) {

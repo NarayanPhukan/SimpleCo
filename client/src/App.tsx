@@ -671,7 +671,7 @@ function App() {
   const [query, setQuery] = useState(initialRoute.query || "");
   const [toast, setToast] = useState("");
   const [scrolled, setScrolled] = useState(false);
-  const [loginMode, setLoginMode] = useState<"login" | "register">("login");
+  const [loginMode, setLoginMode] = useState<"login" | "register" | "forgot">("login");
 
   // Real authenticated user state persisted in localStorage
   const [user, setUser] = useState<UserProfile | null>(() => {
@@ -704,6 +704,18 @@ function App() {
   const [authNotice, setAuthNotice] = useState<string>("");
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState("");
+  const [authStep, setAuthStep] = useState<"credentials" | "otp">("credentials");
+  const [authUseOtpOnly, setAuthUseOtpOnly] = useState(false);
+  const [pendingAuthData, setPendingAuthData] = useState<{
+    name: string;
+    phone: string;
+    email: string;
+    password: string;
+    otpOnly?: boolean;
+  } | null>(null);
+  const [authOtpInput, setAuthOtpInput] = useState("");
+  const [authOtpHint, setAuthOtpHint] = useState("");
+  const [authOtpCooldown, setAuthOtpCooldown] = useState(0);
 
   // Real order and checkout states
   const [placingOrder, setPlacingOrder] = useState(false);
@@ -745,6 +757,16 @@ function App() {
   const [checkoutAddressMode, setCheckoutAddressMode] = useState<"saved" | "new">("saved");
   const [selectedSavedAddressKey, setSelectedSavedAddressKey] = useState("");
   const [saveNewCheckoutAddress, setSaveNewCheckoutAddress] = useState(false);
+  const [checkoutOtpSent, setCheckoutOtpSent] = useState(false);
+  const [checkoutOtpSending, setCheckoutOtpSending] = useState(false);
+  const [checkoutOtpVerifying, setCheckoutOtpVerifying] = useState(false);
+  const [checkoutOtpInput, setCheckoutOtpInput] = useState("");
+  const [checkoutOtpVerified, setCheckoutOtpVerified] = useState(false);
+  const [checkoutOtpToken, setCheckoutOtpToken] = useState("");
+  const [checkoutOtpVerifiedEmail, setCheckoutOtpVerifiedEmail] = useState("");
+  const [checkoutOtpError, setCheckoutOtpError] = useState("");
+  const [checkoutOtpHint, setCheckoutOtpHint] = useState("");
+  const [checkoutOtpCooldown, setCheckoutOtpCooldown] = useState(0);
 
   const [accountTab, setAccountTab] = useState("Overview");
   const [showNewAddressForm, setShowNewAddressForm] = useState(false);
@@ -759,6 +781,10 @@ function App() {
   const [trackingLoading, setTrackingLoading] = useState(false);
   const [trackedOrder, setTrackedOrder] = useState<any | null>(null);
   const [trackError, setTrackError] = useState("");
+  const [trackOtpSent, setTrackOtpSent] = useState(false);
+  const [trackOtpInput, setTrackOtpInput] = useState("");
+  const [trackOtpHint, setTrackOtpHint] = useState("");
+  const [trackOtpCooldown, setTrackOtpCooldown] = useState(0);
   const [userMatchedOrders, setUserMatchedOrders] = useState<any[]>([]);
   const [cancelModalOrder, setCancelModalOrder] = useState<any | null>(null);
   const [cancelReasonInput, setCancelReasonInput] = useState("");
@@ -1698,36 +1724,43 @@ function App() {
     }
   }, [user, accountTab]);
 
-  // Auto-lookup order when opening a deep link such as /track/BGC-ORD-...
+  // Countdown timers for OTP resend buttons and checkout email change invalidation
+  useEffect(() => {
+    if (authOtpCooldown <= 0) return;
+    const t = setTimeout(() => setAuthOtpCooldown((s) => Math.max(0, s - 1)), 1000);
+    return () => clearTimeout(t);
+  }, [authOtpCooldown]);
+
+  useEffect(() => {
+    if (checkoutOtpCooldown <= 0) return;
+    const t = setTimeout(() => setCheckoutOtpCooldown((s) => Math.max(0, s - 1)), 1000);
+    return () => clearTimeout(t);
+  }, [checkoutOtpCooldown]);
+
+  useEffect(() => {
+    if (trackOtpCooldown <= 0) return;
+    const t = setTimeout(() => setTrackOtpCooldown((s) => Math.max(0, s - 1)), 1000);
+    return () => clearTimeout(t);
+  }, [trackOtpCooldown]);
+
+  useEffect(() => {
+    const cleanTarget = (checkoutEmail || user?.email || "").trim().toLowerCase();
+    if (checkoutOtpVerifiedEmail && cleanTarget !== checkoutOtpVerifiedEmail) {
+      setCheckoutOtpVerified(false);
+      setCheckoutOtpToken("");
+      setCheckoutOtpVerifiedEmail("");
+      setCheckoutOtpSent(false);
+      setCheckoutOtpInput("");
+      setCheckoutOtpHint("");
+      setCheckoutOtpError("");
+    }
+  }, [checkoutEmail, user?.email, checkoutOtpVerifiedEmail]);
+
+  // Pre-fill order number when opening a deep link such as /track/BGC-ORD-... (requires email OTP to view)
   useEffect(() => {
     const deepOrderId = initialRoute.orderId;
     if (!deepOrderId || page !== "tracking" || trackedOrder) return;
-    let active = true;
-    const cleanId = deepOrderId.trim().replace(/^#/, "").toUpperCase();
-    setTrackingLoading(true);
-    setTracking(true);
-    api
-      .getOrderById(cleanId)
-      .then((res: any) => {
-        if (!active) return;
-        const found = res?.data || res;
-        if (found && (found.orderId || found._id)) {
-          setTrackedOrder(found);
-          setTrackError("");
-        } else {
-          setTrackError(`We couldn't locate Order #${deepOrderId} in the atelier.`);
-        }
-      })
-      .catch(() => {
-        if (!active) return;
-        setTrackError(`We couldn't locate Order #${deepOrderId} in the atelier.`);
-      })
-      .finally(() => {
-        if (active) setTrackingLoading(false);
-      });
-    return () => {
-      active = false;
-    };
+    setTrackOrderNumber(stripOrderPrefix(deepOrderId));
   }, []);
 
   const navigate = (
@@ -1753,6 +1786,10 @@ function App() {
       setUserMatchedOrders([]);
       setTrackError("");
       setTracking(false);
+      setTrackOtpSent(false);
+      setTrackOtpInput("");
+      setTrackOtpHint("");
+      setTrackOtpCooldown(0);
     }
     if (typeof window !== "undefined" && !opts?.skipHistory) {
       let targetPath = opts?.path;
@@ -1806,105 +1843,75 @@ function App() {
     const cleanOrderNo = formatFullOrderId(rawOrderNo);
     const cleanEmail = trackEmail.trim().toLowerCase();
 
-    if (!cleanOrderNo && !cleanEmail) {
-      setTrackError("Please enter an Order Number or Email Address to track your package.");
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setTrackError("Please enter the email address used for your order to receive an OTP verification code.");
       return;
     }
 
     setTrackingLoading(true);
-    setTracking(true);
+    if (!trackOtpSent) {
+      setTracking(false);
+      setTrackedOrder(null);
+    }
 
     try {
-      // Case 1: Order Number is provided (with or without Email)
-      if (cleanOrderNo) {
-        let found: any = null;
-        try {
-          const res = await api.getOrderById(cleanOrderNo);
-          found = res?.data || res;
-        } catch (_) {
-          found = null;
-        }
-
-        if (!found || !(found.orderId || found._id)) {
-          setTrackedOrder(null);
-          setUserMatchedOrders([]);
-          setTrackError(
-            cleanEmail
-              ? `No orders found matching Order #${cleanOrderNo} and ${cleanEmail}.`
-              : `No orders found for Order #${cleanOrderNo}.`
-          );
-          if (typeof window !== "undefined") {
-            window.history.replaceState(null, "", "/track");
-          }
-          return;
-        }
-
-        // If Email is also provided, both Order ID and Email must match the same order
-        if (cleanEmail && !doesOrderMatchEmail(found, cleanEmail)) {
-          setTrackedOrder(null);
-          setUserMatchedOrders([]);
-          setTrackError(`No orders found matching Order #${cleanOrderNo} and ${cleanEmail}.`);
-          if (typeof window !== "undefined") {
-            window.history.replaceState(null, "", "/track");
-          }
-          return;
-        }
-
-        setTrackedOrder(found);
-        setTrackError("");
-        if (typeof window !== "undefined" && found.orderId) {
-          window.history.replaceState(null, "", `/track/${encodeURIComponent(found.orderId)}`);
-        }
-
-        if (cleanEmail) {
-          try {
-            const emailRes = await api.getOrders(cleanEmail);
-            const emailOrders = Array.isArray(emailRes) ? emailRes : (emailRes?.data || []);
-            const others = emailOrders.filter(
-              (o: any) => o.orderId !== found.orderId && doesOrderMatchEmail(o, cleanEmail)
-            );
-            if (others.length > 0) {
-              setUserMatchedOrders(others);
-            }
-          } catch (_) {}
-        }
+      // Step 1: Verify order exists for email (and optional orderId) & send tracking OTP
+      if (!trackOtpSent) {
+        const otpRes = await api.sendOtp({
+          email: cleanEmail,
+          purpose: "tracking",
+          orderId: cleanOrderNo,
+        });
+        setTrackOtpSent(true);
+        setTrackOtpInput("");
+        setTrackOtpCooldown(30);
+        setTrackOtpHint(
+          !otpRes.emailSent && otpRes.previewOtp
+            ? `Email preview OTP (add SMTP/Resend keys in .env for live inbox delivery): ${otpRes.previewOtp}`
+            : "",
+        );
+        setToast(otpRes.message || `Verification OTP sent to ${cleanEmail}`);
         return;
       }
 
-      // Case 2: Email-only lookup (Order Number left blank)
-      if (cleanEmail) {
-        const emailRes = await api.getOrders(cleanEmail);
-        const rawEmailOrders = Array.isArray(emailRes) ? emailRes : (emailRes?.data || []);
-        const emailOrders = rawEmailOrders.filter((o: any) => doesOrderMatchEmail(o, cleanEmail));
-        if (emailOrders.length > 0) {
-          const selectedOrd = emailOrders[0];
-          setTrackedOrder(selectedOrd);
-          if (emailOrders.length > 1) {
-            setUserMatchedOrders(emailOrders.slice(1));
-          }
-          setTrackError("");
-          if (selectedOrd?.orderId) {
-            api.getOrderById(selectedOrd.orderId).then((freshRes: any) => {
-              const fresh = freshRes?.data || freshRes;
-              if (fresh && fresh.orderId && doesOrderMatchEmail(fresh, cleanEmail)) {
-                setTrackedOrder(fresh);
-              }
-            }).catch(() => {});
-          }
-          return;
-        } else {
-          setTrackError(`No orders found for ${cleanEmail}.`);
-          setTrackedOrder(null);
-          setUserMatchedOrders([]);
-          return;
-        }
+      // Step 2: Verify 6-digit OTP and unlock live order tracking
+      const cleanOtp = trackOtpInput.trim();
+      if (!cleanOtp || cleanOtp.length < 4) {
+        setTrackError("Please enter the 6-digit verification code sent to your email.");
+        return;
       }
 
-      setTrackError("No orders found.");
-      setTrackedOrder(null);
+      const verifiedRes = await api.trackOrderWithOtp({
+        email: cleanEmail,
+        orderId: cleanOrderNo,
+        otp: cleanOtp,
+      });
+
+      const found = verifiedRes?.data || verifiedRes;
+      if (!found || !(found.orderId || found._id)) {
+        setTrackedOrder(null);
+        setUserMatchedOrders([]);
+        setTracking(false);
+        setTrackError("No matching order found.");
+        return;
+      }
+
+      setTrackedOrder(found);
+      setUserMatchedOrders(Array.isArray(verifiedRes?.otherOrders) ? verifiedRes.otherOrders : []);
+      setTrackError("");
+      setTracking(true);
+      setTrackOtpSent(false);
+      setTrackOtpInput("");
+      setTrackOtpHint("");
+      if (typeof window !== "undefined" && found.orderId) {
+        window.history.replaceState(null, "", `/track/${encodeURIComponent(found.orderId)}`);
+      }
     } catch (err: any) {
-      setTrackError(err.message || "Failed to lookup order. Please check your connection.");
-      setTrackedOrder(null);
+      setTrackError(err.message || "Could not verify tracking details. Please try again.");
+      if (!trackOtpSent) {
+        setTrackedOrder(null);
+        setTracking(false);
+      }
     } finally {
       setTrackingLoading(false);
     }
@@ -1929,27 +1936,102 @@ function App() {
 
     const form = event.currentTarget;
     const data = new FormData(form);
-    const email = String(data.get("email") || "").trim().toLowerCase();
-    const password = String(data.get("password") || "");
-    const name = String(data.get("name") || "").trim();
-    const phone = String(data.get("phone") || "").trim();
 
     try {
+      // Step 1: Validate inputs & email OTP dispatch
+      if (authStep === "credentials") {
+        const email = String(data.get("email") || "").trim().toLowerCase();
+        const password = String(data.get("password") || "");
+        const name = String(data.get("name") || "").trim();
+        const phone = String(data.get("phone") || "").trim();
+
+        const purpose = loginMode === "register" ? "register" : loginMode === "forgot" ? "reset" : "login";
+        const otpRes = await api.sendOtp({
+          email,
+          purpose,
+          name,
+          password: loginMode === "login" && !authUseOtpOnly ? password : "",
+        });
+
+        setPendingAuthData({
+          name,
+          phone,
+          email: otpRes.email || email,
+          password,
+          otpOnly: loginMode === "login" && authUseOtpOnly,
+        });
+        setAuthStep("otp");
+        setAuthOtpInput("");
+        setAuthOtpCooldown(30);
+        setAuthOtpHint(
+          !otpRes.emailSent && otpRes.previewOtp
+            ? `Email preview OTP (add SMTP/Resend keys in .env for live inbox delivery): ${otpRes.previewOtp}`
+            : "",
+        );
+        setToast(otpRes.message || `Verification OTP sent to ${email}`);
+        return;
+      }
+
+      // Step 2: Verify 6-digit OTP & complete registration, login, or password reset
+      const target = pendingAuthData;
+      if (!target || !target.email) {
+        setAuthStep("credentials");
+        return;
+      }
+      const cleanOtp = authOtpInput.trim();
+      if (!cleanOtp || cleanOtp.length < 4) {
+        setAuthError("Please enter the 6-digit verification code sent to your email.");
+        return;
+      }
+
+      if (loginMode === "forgot") {
+        const newPassword = String(data.get("newPassword") || "");
+        if (newPassword.length < 6) {
+          setAuthError("New password must be at least 6 characters.");
+          return;
+        }
+        await api.resetPassword({
+          email: target.email,
+          otp: cleanOtp,
+          newPassword,
+        });
+        setAuthStep("credentials");
+        setPendingAuthData(null);
+        setAuthOtpInput("");
+        setAuthOtpHint("");
+        setLoginMode("login");
+        setToast("Password updated! Please sign in with your new password.");
+        return;
+      }
+
+      const purpose = loginMode === "register" ? "register" : "login";
+      const verifyRes = await api.verifyOtp({
+        email: target.email,
+        otp: cleanOtp,
+        purpose,
+      });
+
       let loggedInUser: UserProfile;
       if (loginMode === "register") {
         const res = await api.register({
-          name: name || "Customer",
-          email,
-          password,
-          phone,
+          name: target.name || "Customer",
+          email: target.email,
+          password: target.password,
+          phone: target.phone,
+          requireOtp: true,
+          verificationToken: verifyRes.verificationToken,
         });
-        loggedInUser = res.user || res.data || { name, email, phone };
+        loggedInUser = res.user || res.data || { name: target.name, email: target.email, phone: target.phone };
         loggedInUser.isAdmin = false;
         sessionStorage.removeItem("bgc_admin_auth");
-        setToast("Account created successfully! Welcome to BabyyGurll.");
+        setToast("Email verified & account created! Welcome to BabyyGurll.");
       } else {
-        const res = await api.login(email, password);
-        loggedInUser = res.user || res.data || { email, name: email.split("@")[0] };
+        const res = await api.login(target.email, target.password, {
+          requireOtp: true,
+          otpOnly: target.otpOnly,
+          verificationToken: verifyRes.verificationToken,
+        });
+        loggedInUser = res.user || res.data || { email: target.email, name: target.email.split("@")[0] };
         if (res.isAdmin === true || res.user?.memberTier === "Master Artisan & Admin") {
           loggedInUser.isAdmin = true;
           sessionStorage.setItem("bgc_admin_auth", "true");
@@ -1964,6 +2046,10 @@ function App() {
         loggedInUser.savedAddresses = normalizeSavedAddresses(loggedInUser.savedAddresses);
       }
 
+      setAuthStep("credentials");
+      setPendingAuthData(null);
+      setAuthOtpInput("");
+      setAuthOtpHint("");
       setUser(loggedInUser);
       setCustomer(loggedInUser.name || loggedInUser.email);
       localStorage.setItem("bgc_auth_user_v2", JSON.stringify(loggedInUser));
@@ -1979,7 +2065,7 @@ function App() {
         setPage("account");
       }
     } catch (err: any) {
-      setAuthError(err.message || "Authentication failed. Please check your credentials.");
+      setAuthError(err.message || "Authentication failed. Please check your details and try again.");
     } finally {
       setAuthLoading(false);
     }
@@ -2180,6 +2266,12 @@ function App() {
       return;
     }
 
+    const cleanCheckoutEmail = (checkoutEmail || user.email).trim().toLowerCase();
+    if (!checkoutOtpVerified || !checkoutOtpToken || checkoutOtpVerifiedEmail !== cleanCheckoutEmail) {
+      setOrderError("Please verify your checkout email using the 6-digit OTP code above before proceeding to payment.");
+      return;
+    }
+
     setPlacingOrder(true);
     setOrderError("");
 
@@ -2243,6 +2335,8 @@ function App() {
                 total: grandTotal,
               },
               couponCode: appliedCoupon?.code || "",
+              requireCheckoutOtp: true,
+              checkoutOtpToken,
             };
 
             const res = await api.createOrder(orderPayload);
@@ -2296,6 +2390,12 @@ function App() {
             setAppliedCoupon(null);
             setCouponInput("");
             setCouponError("");
+            setCheckoutOtpVerified(false);
+            setCheckoutOtpToken("");
+            setCheckoutOtpVerifiedEmail("");
+            setCheckoutOtpSent(false);
+            setCheckoutOtpInput("");
+            setCheckoutOtpHint("");
             setCheckoutDone(true);
             setToast("Payment verified & order confirmed with love!");
             window.scrollTo({ top: 0, behavior: "smooth" });
@@ -3053,11 +3153,23 @@ function App() {
   const accountForm = (
     <form className="stack-form" onSubmit={handleAuthSubmit}>
       <span className="eyebrow">YOUR OWN LITTLE CORNER</span>
-      <h2>{loginMode === "register" ? "Join our world." : "Welcome back."}</h2>
+      <h2>
+        {authStep === "otp"
+          ? "Verify your email."
+          : loginMode === "register"
+            ? "Join our world."
+            : loginMode === "forgot"
+              ? "Reset your password."
+              : "Welcome back."}
+      </h2>
       <p>
-        {loginMode === "register"
-          ? "Save the pieces you love and make yourself at home."
-          : "Sign in to complete your checkout and manage orders."}
+        {authStep === "otp"
+          ? `Enter the 6-digit verification code sent to ${pendingAuthData?.email || "your email"}.`
+          : loginMode === "register"
+            ? "Create an account — we’ll verify your email with a quick 6-digit OTP."
+            : loginMode === "forgot"
+              ? "We’ll send a 6-digit verification code to your email to reset your password."
+              : "Sign in to complete your checkout and manage orders."}
       </p>
 
       {authNotice && (
@@ -3073,63 +3185,224 @@ function App() {
         </div>
       )}
 
-      {loginMode === "register" && (
+      {authStep === "credentials" ? (
         <>
+          {loginMode === "register" && (
+            <>
+              <label>
+                Your name
+                <input
+                  name="name"
+                  type="text"
+                  autoComplete="name"
+                  placeholder="e.g. Narayan Phukan"
+                  required
+                />
+              </label>
+              <label>
+                Phone number
+                <input
+                  type="tel"
+                  name="phone"
+                  autoComplete="tel"
+                  placeholder="+91 88223 61549"
+                />
+              </label>
+            </>
+          )}
           <label>
-            Your name
+            Email address
             <input
-              name="name"
-              type="text"
-              autoComplete="name"
-              placeholder="e.g. Narayan Phukan"
+              type="email"
+              name="email"
+              autoComplete="username"
+              spellCheck={false}
+              placeholder="your.email@example.com"
               required
             />
           </label>
+          {loginMode !== "forgot" && !(loginMode === "login" && authUseOtpOnly) && (
+            <label>
+              Password
+              <input
+                type="password"
+                name="password"
+                minLength={6}
+                autoComplete={loginMode === "register" ? "new-password" : "current-password"}
+                required
+              />
+            </label>
+          )}
+          {loginMode === "login" && (
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                flexWrap: "wrap",
+                gap: "8px",
+                marginTop: "-4px",
+              }}
+            >
+              <button
+                type="button"
+                className="switch-login"
+                style={{ fontSize: "12px" }}
+                onClick={() => {
+                  setAuthUseOtpOnly((v) => !v);
+                  setAuthError("");
+                }}
+              >
+                {authUseOtpOnly ? "Use password + OTP instead" : "Sign in with Email OTP only"}
+              </button>
+              <button
+                type="button"
+                className="switch-login"
+                style={{ fontSize: "12px" }}
+                onClick={() => {
+                  setLoginMode("forgot");
+                  setAuthStep("credentials");
+                  setAuthError("");
+                }}
+              >
+                Forgot password?
+              </button>
+            </div>
+          )}
+          <button className="button button-dark" disabled={authLoading} type="submit">
+            {authLoading
+              ? "Sending OTP…"
+              : loginMode === "register"
+                ? "Send verification OTP"
+                : loginMode === "forgot"
+                  ? "Send reset OTP"
+                  : "Send sign-in OTP"}
+            <Icon name="arrow" size={17} />
+          </button>
+        </>
+      ) : (
+        <>
+          <div
+            style={{
+              padding: "12px 14px",
+              background: "#fbf9f5",
+              border: "1px solid #e4ddd3",
+              borderRadius: "6px",
+              fontSize: "12.5px",
+              color: "#555047",
+            }}
+          >
+            Code sent to <strong style={{ color: "#202020" }}>{pendingAuthData?.email}</strong>
+            {authOtpHint && (
+              <div style={{ marginTop: "6px", fontSize: "12px", color: "#263B59", fontWeight: 600 }}>
+                {authOtpHint}
+              </div>
+            )}
+          </div>
           <label>
-            Phone number
+            6-digit verification code (OTP)
             <input
-              type="tel"
-              name="phone"
-              autoComplete="tel"
-              placeholder="+91 88223 61549"
+              type="text"
+              inputMode="numeric"
+              pattern="[0-9]{6}"
+              maxLength={6}
+              autoComplete="one-time-code"
+              placeholder="Enter 6-digit OTP"
+              value={authOtpInput}
+              onChange={(e) => setAuthOtpInput(e.target.value.replace(/[^0-9]/g, ""))}
+              style={{ letterSpacing: "4px", fontWeight: 600, textAlign: "center" }}
+              required
             />
           </label>
+          {loginMode === "forgot" && (
+            <label>
+              New password
+              <input
+                type="password"
+                name="newPassword"
+                minLength={6}
+                autoComplete="new-password"
+                placeholder="At least 6 characters"
+                required
+              />
+            </label>
+          )}
+          <button className="button button-dark" disabled={authLoading} type="submit">
+            {authLoading
+              ? "Verifying…"
+              : loginMode === "register"
+                ? "Verify OTP & create account"
+                : loginMode === "forgot"
+                  ? "Verify OTP & reset password"
+                  : "Verify OTP & sign in"}
+            <Icon name="arrow" size={17} />
+          </button>
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: "8px",
+            }}
+          >
+            <button
+              type="button"
+              className="switch-login"
+              style={{ fontSize: "12px" }}
+              onClick={() => {
+                setAuthStep("credentials");
+                setAuthOtpInput("");
+                setAuthOtpHint("");
+                setAuthError("");
+              }}
+            >
+              ← Edit details
+            </button>
+            <button
+              type="button"
+              className="switch-login"
+              disabled={authLoading || authOtpCooldown > 0}
+              style={{ fontSize: "12px" }}
+              onClick={async () => {
+                if (!pendingAuthData?.email) return;
+                setAuthError("");
+                try {
+                  const purpose =
+                    loginMode === "register" ? "register" : loginMode === "forgot" ? "reset" : "login";
+                  const res = await api.sendOtp({
+                    email: pendingAuthData.email,
+                    purpose,
+                    name: pendingAuthData.name,
+                    password: loginMode === "login" && !pendingAuthData.otpOnly ? pendingAuthData.password : "",
+                  });
+                  setAuthOtpCooldown(30);
+                  setAuthOtpHint(
+                    !res.emailSent && res.previewOtp
+                      ? `Email preview OTP (add SMTP/Resend keys in .env for live inbox delivery): ${res.previewOtp}`
+                      : "",
+                  );
+                  setToast(res.message || "A new verification code has been sent!");
+                } catch (e: any) {
+                  setAuthError(e.message || "Could not resend OTP");
+                }
+              }}
+            >
+              {authOtpCooldown > 0 ? `Resend OTP in ${authOtpCooldown}s` : "Resend verification OTP"}
+            </button>
+          </div>
         </>
       )}
-      <label>
-        Email address
-        <input
-          type="email"
-          name="email"
-          autoComplete="username"
-          spellCheck={false}
-          placeholder="your.email@example.com"
-          required
-        />
-      </label>
-      <label>
-        Password
-        <input
-          type="password"
-          name="password"
-          minLength={6}
-          autoComplete={loginMode === "register" ? "new-password" : "current-password"}
-          required
-        />
-      </label>
-      <button className="button button-dark" disabled={authLoading} type="submit">
-        {authLoading
-          ? "Please wait…"
-          : loginMode === "register"
-            ? "Create account & continue"
-            : "Sign in & continue"}
-        <Icon name="arrow" size={17} />
-      </button>
+
       <button
         type="button"
         className="switch-login"
         onClick={() => {
           setLoginMode(loginMode === "login" ? "register" : "login");
+          setAuthStep("credentials");
+          setPendingAuthData(null);
+          setAuthOtpInput("");
+          setAuthOtpHint("");
           setAuthError("");
         }}
       >
@@ -3455,7 +3728,7 @@ function App() {
                 setTrackEmail(placedOrder.shippingAddress?.email || user?.email || "");
                 setTrackedOrder(placedOrder);
                 setTracking(true);
-                navigate("tracking");
+                navigate("tracking", { orderId: placedOrder.orderId, preserveTracking: true });
               }}
             >
               Track package live
@@ -4002,8 +4275,194 @@ function App() {
 
               {(() => {
                 const { couponDiscount, grandTotal } = getCheckoutShippingSummary();
+                const targetEmail = (checkoutEmail || user?.email || "").trim().toLowerCase();
+                const isVerifiedForEmail =
+                  checkoutOtpVerified && Boolean(checkoutOtpToken) && checkoutOtpVerifiedEmail === targetEmail;
+
+                const sendCheckoutOtpCode = async () => {
+                  if (!targetEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(targetEmail)) {
+                    setCheckoutOtpError("Please enter a valid contact email above before sending an OTP.");
+                    return;
+                  }
+                  setCheckoutOtpError("");
+                  setCheckoutOtpSending(true);
+                  try {
+                    const recipientFullName =
+                      [checkoutFirstName, checkoutLastName].filter(Boolean).join(" ") || user?.name || "";
+                    const res = await api.sendOtp({
+                      email: targetEmail,
+                      purpose: "checkout",
+                      name: recipientFullName,
+                    });
+                    setCheckoutOtpSent(true);
+                    setCheckoutOtpInput("");
+                    setCheckoutOtpCooldown(30);
+                    setCheckoutOtpHint(
+                      !res.emailSent && res.previewOtp
+                        ? `Email preview OTP (configure SMTP/Resend in .env for live inbox delivery): ${res.previewOtp}`
+                        : "",
+                    );
+                    setToast(res.message || `Checkout verification OTP sent to ${targetEmail}`);
+                  } catch (err: any) {
+                    setCheckoutOtpError(err.message || "Could not send verification OTP.");
+                  } finally {
+                    setCheckoutOtpSending(false);
+                  }
+                };
+
+                const verifyCheckoutOtpCode = async () => {
+                  const cleanOtp = checkoutOtpInput.trim();
+                  if (!cleanOtp || cleanOtp.length < 4) {
+                    setCheckoutOtpError("Enter the 6-digit code sent to your email.");
+                    return;
+                  }
+                  setCheckoutOtpError("");
+                  setCheckoutOtpVerifying(true);
+                  try {
+                    const res = await api.verifyOtp({
+                      email: targetEmail,
+                      otp: cleanOtp,
+                      purpose: "checkout",
+                    });
+                    setCheckoutOtpVerified(true);
+                    setCheckoutOtpToken(res.verificationToken || "verified");
+                    setCheckoutOtpVerifiedEmail(targetEmail);
+                    setCheckoutOtpHint("");
+                    setOrderError("");
+                    setToast("Checkout email verified!");
+                  } catch (err: any) {
+                    setCheckoutOtpError(err.message || "Invalid verification code.");
+                  } finally {
+                    setCheckoutOtpVerifying(false);
+                  }
+                };
+
                 return (
                   <>
+                    {/* Checkout Email OTP Verification */}
+                    <div
+                      style={{
+                        padding: "16px 18px",
+                        background: isVerifiedForEmail ? "#f3f8f2" : "#fbf9f5",
+                        border: isVerifiedForEmail ? "1.5px solid #2e6b34" : "1px solid #d5cec5",
+                        borderRadius: "6px",
+                        marginBottom: "16px",
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: "8px",
+                          marginBottom: "6px",
+                          flexWrap: "wrap",
+                        }}
+                      >
+                        <strong style={{ fontSize: "13px", color: "#202020" }}>
+                          Email Verification (OTP)
+                        </strong>
+                        <span
+                          style={{
+                            fontSize: "11px",
+                            padding: "2px 8px",
+                            borderRadius: "999px",
+                            fontWeight: 600,
+                            background: isVerifiedForEmail ? "#dfeedd" : "#ede6da",
+                            color: isVerifiedForEmail ? "#1e5422" : "#555047",
+                          }}
+                        >
+                          {isVerifiedForEmail ? "Verified ✓" : "Required before payment"}
+                        </span>
+                      </div>
+                      <p style={{ margin: "0 0 10px", fontSize: "12px", color: "#555047", lineHeight: 1.5 }}>
+                        {isVerifiedForEmail
+                          ? `Verified for ${targetEmail} — ready for secure payment.`
+                          : `Verify ${targetEmail || "your contact email"} with a 6-digit OTP to confirm your order.`}
+                      </p>
+
+                      {checkoutOtpError && (
+                        <div
+                          className="auth-error-message"
+                          role="alert"
+                          style={{ marginBottom: "10px", fontSize: "12px" }}
+                        >
+                          {checkoutOtpError}
+                        </div>
+                      )}
+
+                      {checkoutOtpHint && !isVerifiedForEmail && (
+                        <div
+                          style={{
+                            marginBottom: "10px",
+                            fontSize: "12px",
+                            color: "#263B59",
+                            fontWeight: 600,
+                          }}
+                        >
+                          {checkoutOtpHint}
+                        </div>
+                      )}
+
+                      {!isVerifiedForEmail && (
+                        !checkoutOtpSent ? (
+                          <button
+                            type="button"
+                            className="button button-outline"
+                            disabled={checkoutOtpSending || !targetEmail}
+                            onClick={sendCheckoutOtpCode}
+                            style={{ padding: "8px 14px", fontSize: "12px" }}
+                          >
+                            {checkoutOtpSending ? "Sending OTP…" : "Send 6-digit OTP to email"}
+                          </button>
+                        ) : (
+                          <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                            <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                maxLength={6}
+                                autoComplete="one-time-code"
+                                placeholder="6-digit OTP"
+                                value={checkoutOtpInput}
+                                onChange={(e) => setCheckoutOtpInput(e.target.value.replace(/[^0-9]/g, ""))}
+                                style={{
+                                  flex: "1 1 140px",
+                                  padding: "9px 12px",
+                                  border: "1px solid #dcd7ce",
+                                  borderRadius: "4px",
+                                  background: "#fff",
+                                  fontWeight: 600,
+                                  letterSpacing: "3px",
+                                  textAlign: "center",
+                                }}
+                              />
+                              <button
+                                type="button"
+                                className="button button-dark"
+                                disabled={checkoutOtpVerifying || checkoutOtpInput.trim().length < 4}
+                                onClick={verifyCheckoutOtpCode}
+                                style={{ padding: "9px 16px", fontSize: "12px" }}
+                              >
+                                {checkoutOtpVerifying ? "Verifying…" : "Verify OTP"}
+                              </button>
+                            </div>
+                            <button
+                              type="button"
+                              className="switch-login"
+                              disabled={checkoutOtpSending || checkoutOtpCooldown > 0}
+                              onClick={sendCheckoutOtpCode}
+                              style={{ fontSize: "11.5px", alignSelf: "flex-start" }}
+                            >
+                              {checkoutOtpCooldown > 0
+                                ? `Resend OTP in ${checkoutOtpCooldown}s`
+                                : "Resend verification OTP"}
+                            </button>
+                          </div>
+                        )
+                      )}
+                    </div>
+
                     <div
                       style={{
                         padding: "14px 16px",
@@ -4028,13 +4487,15 @@ function App() {
                     </div>
                     <button
                       className="button button-dark"
-                      disabled={!cart.length || placingOrder}
+                      disabled={!cart.length || placingOrder || !isVerifiedForEmail}
                       type="submit"
                       style={{ width: "100%", justifyContent: "center" }}
                     >
                       {placingOrder
                         ? "Connecting to secure payment…"
-                        : `Proceed to Pay Online — ${money(grandTotal)}`}
+                        : !isVerifiedForEmail
+                          ? `Verify Email OTP to Pay — ${money(grandTotal)}`
+                          : `Proceed to Pay Online — ${money(grandTotal)}`}
                       <Icon name="arrow" size={17} />
                     </button>
                   </>
@@ -4753,10 +5214,10 @@ function App() {
         <div className="tracking-form">
           <span className="eyebrow">GOOD THINGS ARE ON THEIR WAY</span>
           <h1>Follow your little joy.</h1>
-          <p>Enter your order number or email address to track your handcrafted package.</p>
+          <p>Enter your order email (and optional order number) — we’ll send a 6-digit OTP to verify and unlock live tracking.</p>
           <form className="stack-form" onSubmit={handleTrackSubmit} autoComplete="off">
             <label>
-              Order number
+              Order number (optional)
               <div
                 style={{
                   display: "flex",
@@ -4791,8 +5252,13 @@ function App() {
                   name="trackingOrderSuffix"
                   autoComplete="off"
                   placeholder="261208-51844"
+                  disabled={trackOtpSent}
                   value={stripOrderPrefix(trackOrderNumber)}
-                  onChange={(e) => setTrackOrderNumber(stripOrderPrefix(e.target.value))}
+                  onChange={(e) => {
+                    setTrackOrderNumber(stripOrderPrefix(e.target.value));
+                    setTrackOtpSent(false);
+                    setTrackOtpInput("");
+                  }}
                   style={{
                     border: "none",
                     margin: 0,
@@ -4807,20 +5273,125 @@ function App() {
               </div>
             </label>
             <label>
-              Email address
+              Email address *
               <input
                 type="email"
                 name="trackingCustomerEmail"
                 autoComplete="off"
                 placeholder="e.g. you@example.com"
+                disabled={trackOtpSent}
+                required
                 value={trackEmail}
-                onChange={(e) => setTrackEmail(e.target.value)}
+                onChange={(e) => {
+                  setTrackEmail(e.target.value);
+                  setTrackOtpSent(false);
+                  setTrackOtpInput("");
+                }}
               />
             </label>
+
+            {trackOtpSent && (
+              <>
+                <div
+                  style={{
+                    padding: "12px 14px",
+                    background: "#fbf9f5",
+                    border: "1px solid #e4ddd3",
+                    borderRadius: "6px",
+                    fontSize: "12.5px",
+                    color: "#555047",
+                  }}
+                >
+                  6-digit verification code sent to <strong style={{ color: "#202020" }}>{trackEmail.trim().toLowerCase()}</strong>.
+                  {trackOtpHint && (
+                    <div style={{ marginTop: "6px", fontSize: "12px", color: "#263B59", fontWeight: 600 }}>
+                      {trackOtpHint}
+                    </div>
+                  )}
+                </div>
+                <label>
+                  6-digit verification code (OTP)
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]{6}"
+                    maxLength={6}
+                    autoComplete="one-time-code"
+                    placeholder="Enter 6-digit OTP"
+                    required
+                    value={trackOtpInput}
+                    onChange={(e) => setTrackOtpInput(e.target.value.replace(/[^0-9]/g, ""))}
+                    style={{ letterSpacing: "4px", fontWeight: 600, textAlign: "center" }}
+                  />
+                </label>
+              </>
+            )}
+
             <button className="button button-dark" type="submit" disabled={trackingLoading}>
-              {trackingLoading ? "Locating order in atelier…" : "Track your order"}
+              {trackingLoading
+                ? trackOtpSent
+                  ? "Verifying OTP & locating order…"
+                  : "Checking order & sending OTP…"
+                : trackOtpSent
+                  ? "Verify OTP & track order"
+                  : "Send tracking OTP"}
               <Icon name="arrow" size={17} />
             </button>
+
+            {trackOtpSent && (
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: "8px",
+                }}
+              >
+                <button
+                  type="button"
+                  className="switch-login"
+                  style={{ fontSize: "12px" }}
+                  onClick={() => {
+                    setTrackOtpSent(false);
+                    setTrackOtpInput("");
+                    setTrackOtpHint("");
+                    setTrackError("");
+                  }}
+                >
+                  ← Change order or email
+                </button>
+                <button
+                  type="button"
+                  className="switch-login"
+                  disabled={trackingLoading || trackOtpCooldown > 0}
+                  style={{ fontSize: "12px" }}
+                  onClick={async () => {
+                    const cleanEmail = trackEmail.trim().toLowerCase();
+                    const cleanOrderNo = formatFullOrderId(trackOrderNumber.trim());
+                    setTrackError("");
+                    try {
+                      const res = await api.sendOtp({
+                        email: cleanEmail,
+                        purpose: "tracking",
+                        orderId: cleanOrderNo,
+                      });
+                      setTrackOtpCooldown(30);
+                      setTrackOtpHint(
+                        !res.emailSent && res.previewOtp
+                          ? `Email preview OTP (add SMTP/Resend keys in .env for live inbox delivery): ${res.previewOtp}`
+                          : "",
+                      );
+                      setToast(res.message || "A new tracking OTP has been sent!");
+                    } catch (e: any) {
+                      setTrackError(e.message || "Could not resend tracking OTP");
+                    }
+                  }}
+                >
+                  {trackOtpCooldown > 0 ? `Resend OTP in ${trackOtpCooldown}s` : "Resend tracking OTP"}
+                </button>
+              </div>
+            )}
           </form>
 
           {trackError && (

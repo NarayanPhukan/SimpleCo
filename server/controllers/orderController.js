@@ -5,6 +5,8 @@ const { calculateShipping } = require('../services/shippingService');
 const paymentController = require('./paymentController');
 const { createNotificationInternal } = require('./notificationController');
 const { redeemCouponInternal } = require('./couponController');
+const { sendOrderConfirmationEmail, sendOrderStatusEmail } = require('../services/emailService');
+const { consumeVerifiedOtp } = require('../models/OtpVerification');
 
 function isFakePlaceholderAwb(val) {
   if (!val) return true;
@@ -249,8 +251,23 @@ exports.createOrder = async (req, res) => {
       razorpayPaymentId,
       razorpayOrderId,
       items,
-      totals
+      totals,
+      checkoutOtpToken,
+      otp,
+      requireCheckoutOtp
     } = req.body;
+
+    if (requireCheckoutOtp || checkoutOtpToken || otp) {
+      const otpCheck = await consumeVerifiedOtp({
+        email: userEmail,
+        purpose: 'checkout',
+        token: checkoutOtpToken,
+        otp
+      });
+      if (!otpCheck.valid) {
+        return res.status(400).json({ success: false, message: otpCheck.message });
+      }
+    }
 
     const isCOD = Boolean(
       (paymentMethod && (paymentMethod.toLowerCase().includes('cod') || paymentMethod.toLowerCase().includes('cash on delivery'))) ||
@@ -484,6 +501,10 @@ exports.createOrder = async (req, res) => {
       console.warn('Shiprocket auto-creation note:', err.message);
     });
 
+    sendOrderConfirmationEmail({ order: sanitizeOrderShippingFields(order) }).catch((err) => {
+      console.warn('[Email] Order confirmation email skipped:', err.message);
+    });
+
     res.status(201).json({ success: true, data: order });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -669,7 +690,20 @@ exports.updateOrderStatus = async (req, res) => {
     }
 
     await order.save();
-    res.json({ success: true, data: sanitizeOrderShippingFields(order) });
+    const sanitizedUpdated = sanitizeOrderShippingFields(order);
+    if (statusCode === 'cancelled' || stageIdx !== -1 || carrier || trackingNumber) {
+      const statusNote = statusCode === 'cancelled'
+        ? `Order #${order.orderId} has been marked as Cancelled.`
+        : `Status updated to "${sanitizedUpdated.statusLabel}".`;
+      sendOrderStatusEmail({
+        order: sanitizedUpdated,
+        title: `Order #${order.orderId} — ${sanitizedUpdated.statusLabel}`,
+        note: statusNote
+      }).catch((err) => {
+        console.warn('[Email] Status update email skipped:', err.message);
+      });
+    }
+    res.json({ success: true, data: sanitizedUpdated });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -786,6 +820,14 @@ exports.advanceOrderStage = async (req, res) => {
       });
 
       await order.save();
+      const sanitizedAdvanced = sanitizeOrderShippingFields(order);
+      sendOrderStatusEmail({
+        order: sanitizedAdvanced,
+        title: `Order #${order.orderId} — ${sanitizedAdvanced.statusLabel}`,
+        note: `Your handmade order has progressed to "${sanitizedAdvanced.statusLabel}".`
+      }).catch((err) => {
+        console.warn('[Email] Advance stage email skipped:', err.message);
+      });
     }
 
     res.json({ success: true, data: order });
@@ -812,7 +854,20 @@ exports.requestOrderReturn = async (req, res) => {
     order.returnStatus = 'Pickup Scheduled with Doorstep Courier';
 
     await order.save();
-    res.json({ success: true, data: sanitizeOrderShippingFields(order) });
+    const sanitizedUpdated = sanitizeOrderShippingFields(order);
+    if (statusCode === 'cancelled' || stageIdx !== -1 || carrier || trackingNumber) {
+      const statusNote = statusCode === 'cancelled'
+        ? `Order #${order.orderId} has been marked as Cancelled.`
+        : `Status updated to "${sanitizedUpdated.statusLabel}".`;
+      sendOrderStatusEmail({
+        order: sanitizedUpdated,
+        title: `Order #${order.orderId} — ${sanitizedUpdated.statusLabel}`,
+        note: statusNote
+      }).catch((err) => {
+        console.warn('[Email] Status update email skipped:', err.message);
+      });
+    }
+    res.json({ success: true, data: sanitizedUpdated });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -932,11 +987,19 @@ exports.cancelOrder = async (req, res) => {
     });
 
     await order.save();
+    const sanitizedCancelled = sanitizeOrderShippingFields(order);
+    sendOrderStatusEmail({
+      order: sanitizedCancelled,
+      title: `Order #${cleanId} Cancelled`,
+      note: refundDesc
+    }).catch((err) => {
+      console.warn('[Email] Cancel notification email skipped:', err.message);
+    });
 
     res.json({
       success: true,
       message: `Order #${cleanId} has been successfully cancelled${refundSuccess ? ' and refund processed via Razorpay' : ''}`,
-      data: sanitizeOrderShippingFields(order)
+      data: sanitizedCancelled
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -982,6 +1045,106 @@ exports.syncShiprocket = async (req, res) => {
       courierName: order.shiprocketCourier || order.carrier || '',
       data: order,
       shiprocket: liveSr || srResult
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// @desc    OTP-verified live order tracking lookup
+// @route   POST /api/orders/track-verified
+exports.trackOrderWithOtp = async (req, res) => {
+  try {
+    const cleanEmail = String(req.body?.email || '').trim().toLowerCase();
+    const rawOrderId = String(req.body?.orderId || '').trim().replace(/^#/, '').toUpperCase();
+    const { otp, verificationToken } = req.body || {};
+
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return res.status(400).json({ success: false, message: 'A valid email address is required' });
+    }
+
+    const otpCheck = await consumeVerifiedOtp({
+      email: cleanEmail,
+      purpose: 'tracking',
+      token: verificationToken,
+      otp
+    });
+    if (!otpCheck.valid) {
+      return res.status(400).json({ success: false, message: otpCheck.message });
+    }
+
+    const emailRegex = new RegExp(`^${cleanEmail.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
+    const allEmailOrders = await Order.find({
+      $or: [{ userEmail: emailRegex }, { 'shippingAddress.email': emailRegex }]
+    }).sort({ createdAt: -1 });
+
+    const matchesEmail = (ord) => {
+      if (!ord) return false;
+      const u = String(ord.userEmail || '').trim().toLowerCase();
+      const s = String(ord.shippingAddress?.email || '').trim().toLowerCase();
+      return u === cleanEmail || s === cleanEmail;
+    };
+
+    const userOrders = (allEmailOrders || []).filter(matchesEmail);
+
+    if (rawOrderId) {
+      let exact = userOrders.find((o) => String(o.orderId || '').toUpperCase() === rawOrderId);
+      if (!exact) {
+        const direct = await Order.findOne({
+          $or: [
+            { orderId: rawOrderId },
+            { orderId: new RegExp(`^${rawOrderId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') }
+          ]
+        });
+        if (direct && matchesEmail(direct)) {
+          exact = direct;
+        }
+      }
+      if (!exact) {
+        return res.status(404).json({
+          success: false,
+          message: `No orders found matching Order #${rawOrderId} and ${cleanEmail}.`
+        });
+      }
+
+      if (
+        !exact.shiprocketCourier ||
+        isFakePlaceholderAwb(exact.trackingNumber) ||
+        (exact.shiprocketOrderId && exact.statusCode !== 'cancelled' && exact.statusCode !== 'delivered')
+      ) {
+        try {
+          const srLive = await shiprocketService.getShipmentAssignment(exact);
+          if (srLive && applyShiprocketAssignment(exact, srLive)) {
+            await exact.save();
+          }
+        } catch (_) {}
+      }
+
+      const sanitizedPrimary = sanitizeOrderShippingFields(exact);
+      const others = userOrders
+        .filter((o) => String(o.orderId).toUpperCase() !== String(exact.orderId).toUpperCase())
+        .map(sanitizeOrderShippingFields);
+
+      return res.json({
+        success: true,
+        data: sanitizedPrimary,
+        otherOrders: others
+      });
+    }
+
+    if (!userOrders.length) {
+      return res.status(404).json({
+        success: false,
+        message: `No orders found for ${cleanEmail}.`
+      });
+    }
+
+    await refreshShiprocketAssignmentsBatch(userOrders);
+    const sanitizedList = userOrders.map(sanitizeOrderShippingFields);
+    return res.json({
+      success: true,
+      data: sanitizedList[0],
+      otherOrders: sanitizedList.slice(1)
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });

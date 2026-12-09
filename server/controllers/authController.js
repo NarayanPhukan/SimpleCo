@@ -1,4 +1,22 @@
+const crypto = require('crypto');
 const User = require('../models/User');
+const Order = require('../models/Order');
+const {
+  sendOtpEmail,
+  sendWelcomeEmail,
+  sendEmail,
+  getEmailStatus: getMailServiceStatus
+} = require('../services/emailService');
+const {
+  normalizePurpose,
+  createOrUpdateOtp,
+  verifyOtpCode,
+  consumeVerifiedOtp
+} = require('../models/OtpVerification');
+
+function isValidEmail(email) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email || '').trim());
+}
 
 function ensureSingleDefaultAddress(user) {
   if (!user || !Array.isArray(user.savedAddresses) || user.savedAddresses.length === 0) {
@@ -30,15 +48,27 @@ function ensureSingleDefaultAddress(user) {
 // @route   POST /api/auth/register
 exports.register = async (req, res) => {
   try {
-    const { name, email, phone, password } = req.body;
-    if (!email) {
-      return res.status(400).json({ success: false, message: 'Email is required' });
+    const { name, email, phone, password, otp, verificationToken, requireOtp } = req.body;
+    if (!email || !isValidEmail(email)) {
+      return res.status(400).json({ success: false, message: 'A valid email address is required' });
     }
 
     const cleanEmail = email.trim().toLowerCase();
     let user = await User.findOne({ email: cleanEmail });
     if (user) {
       return res.status(400).json({ success: false, message: 'User already exists with this email' });
+    }
+
+    if (requireOtp || otp || verificationToken) {
+      const otpCheck = await consumeVerifiedOtp({
+        email: cleanEmail,
+        purpose: 'register',
+        token: verificationToken,
+        otp
+      });
+      if (!otpCheck.valid) {
+        return res.status(400).json({ success: false, message: otpCheck.message });
+      }
     }
 
     user = await User.create({
@@ -51,9 +81,13 @@ exports.register = async (req, res) => {
       savedAddresses: []
     });
 
+    sendWelcomeEmail({ to: user.email, name: user.name }).catch((err) => {
+      console.warn('[Email] Welcome email skipped:', err.message);
+    });
+
     res.status(201).json({
       success: true,
-      message: 'Account created successfully',
+      message: 'Account created and email verified successfully!',
       data: user,
       user: user
     });
@@ -69,7 +103,7 @@ exports.register = async (req, res) => {
 // @route   POST /api/auth/login
 exports.login = async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const { email, password, otp, verificationToken, requireOtp, otpOnly } = req.body;
     if (!email) {
       return res.status(400).json({ success: false, message: 'Email is required' });
     }
@@ -78,10 +112,17 @@ exports.login = async (req, res) => {
     const adminEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
     const adminPassword = process.env.ADMIN_PASSWORD || '';
 
-    let user = await User.findOne({ email: cleanEmail });
+    let user = await findUserByEmailOrPhone(cleanEmail);
 
     // Seamless admin auto-provisioning / sync for storefront login when configured
-    if (adminEmail && adminPassword && cleanEmail === adminEmail && password === adminPassword) {
+    const isAdminCredentials = Boolean(
+      adminEmail && adminPassword && cleanEmail === adminEmail && password === adminPassword
+    );
+    const isAdminEmailOtpOnly = Boolean(
+      otpOnly && adminEmail && cleanEmail === adminEmail
+    );
+
+    if (isAdminCredentials || isAdminEmailOtpOnly) {
       if (!user) {
         user = await User.create({
           name: 'Store Administrator',
@@ -92,12 +133,24 @@ exports.login = async (req, res) => {
           memberSince: 'Founding Member',
           savedAddresses: []
         });
-      } else if (user.password !== adminPassword) {
+      } else if (isAdminCredentials && user.password !== adminPassword) {
         user.password = adminPassword;
         if (typeof user.save === 'function') {
           await user.save();
         } else {
           await User.findOneAndUpdate({ email: cleanEmail }, { password: adminPassword });
+        }
+      }
+
+      if (requireOtp || otp || verificationToken || otpOnly) {
+        const otpCheck = await consumeVerifiedOtp({
+          email: user.email,
+          purpose: 'login',
+          token: verificationToken,
+          otp
+        });
+        if (!otpCheck.valid) {
+          return res.status(400).json({ success: false, message: otpCheck.message });
         }
       }
 
@@ -118,8 +171,20 @@ exports.login = async (req, res) => {
       return res.status(401).json({ success: false, message: 'No account found with this email' });
     }
 
-    if (user.password !== password) {
+    if (!otpOnly && user.password !== password) {
       return res.status(401).json({ success: false, message: 'Incorrect password' });
+    }
+
+    if (requireOtp || otp || verificationToken || otpOnly) {
+      const otpCheck = await consumeVerifiedOtp({
+        email: user.email,
+        purpose: 'login',
+        token: verificationToken,
+        otp
+      });
+      if (!otpCheck.valid) {
+        return res.status(400).json({ success: false, message: otpCheck.message });
+      }
     }
 
     if (ensureSingleDefaultAddress(user) && typeof user.save === 'function') {
@@ -326,68 +391,186 @@ async function findUserByEmailOrPhone(input) {
   return await User.findOne({ $or: orConditions });
 }
 
-// In-memory OTP storage for password reset: email/phone -> { otp, expiresAt, verified }
-const otpStore = new Map();
+// Helper: check if order belongs to email
+function orderMatchesEmail(order, cleanEmail) {
+  if (!order || !cleanEmail) return false;
+  const target = cleanEmail.trim().toLowerCase();
+  const uEmail = String(order.userEmail || '').trim().toLowerCase();
+  const sEmail = String(order.shippingAddress?.email || '').trim().toLowerCase();
+  return uEmail === target || sEmail === target;
+}
 
-// @desc    Send OTP to email for password reset
+// @desc    Send OTP to email for register, login, checkout, tracking, or password reset
 // @route   POST /api/auth/send-otp
 exports.sendOtp = async (req, res) => {
   try {
-    const { email } = req.body;
+    const { email, purpose = 'reset', password, name, orderId } = req.body;
     if (!email) {
-      return res.status(400).json({ success: false, message: 'Email address or mobile number is required' });
+      return res.status(400).json({ success: false, message: 'Email address is required' });
     }
 
+    const cleanPurpose = normalizePurpose(purpose);
     const cleanInput = email.trim().toLowerCase();
-    const user = await findUserByEmailOrPhone(cleanInput);
-    if (!user) {
-      return res.status(404).json({ success: false, message: 'No registered account found with this email or mobile' });
+    let targetEmail = cleanInput;
+    let recipientName = name ? String(name).trim() : '';
+
+    if (cleanPurpose === 'register') {
+      if (!isValidEmail(cleanInput)) {
+        return res.status(400).json({ success: false, message: 'Please enter a valid email address' });
+      }
+      const existing = await User.findOne({ email: cleanInput });
+      if (existing) {
+        return res.status(400).json({ success: false, message: 'An account already exists with this email. Please sign in instead.' });
+      }
+    } else if (cleanPurpose === 'login') {
+      const adminEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+      const adminPassword = process.env.ADMIN_PASSWORD || '';
+      let user = await findUserByEmailOrPhone(cleanInput);
+
+      if (adminEmail && adminPassword && cleanInput === adminEmail && password === adminPassword) {
+        if (!user) {
+          user = await User.create({
+            name: 'Store Administrator',
+            email: cleanInput,
+            phone: '',
+            password: adminPassword,
+            memberTier: 'Master Artisan & Admin',
+            memberSince: 'Founding Member',
+            savedAddresses: []
+          });
+        }
+      }
+
+      if (!user) {
+        return res.status(404).json({ success: false, message: 'No account found with this email' });
+      }
+      if (password !== undefined && password !== '' && user.password !== password) {
+        if (!(adminEmail && cleanInput === adminEmail && password === adminPassword)) {
+          return res.status(401).json({ success: false, message: 'Incorrect password' });
+        }
+      }
+      targetEmail = user.email;
+      recipientName = recipientName || user.name || '';
+    } else if (cleanPurpose === 'checkout') {
+      if (!isValidEmail(cleanInput)) {
+        return res.status(400).json({ success: false, message: 'Please enter a valid delivery email address for verification' });
+      }
+      const user = await User.findOne({ email: cleanInput });
+      if (user && !recipientName) recipientName = user.name || '';
+    } else if (cleanPurpose === 'tracking') {
+      if (!isValidEmail(cleanInput)) {
+        return res.status(400).json({ success: false, message: 'Please enter the email address associated with your order to receive an OTP' });
+      }
+      const cleanOrderId = String(orderId || '').trim().replace(/^#/, '').toUpperCase();
+      if (cleanOrderId) {
+        const order = await Order.findOne({
+          $or: [
+            { orderId: cleanOrderId },
+            { orderId: new RegExp(`^${cleanOrderId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') }
+          ]
+        });
+        if (!order || !orderMatchesEmail(order, cleanInput)) {
+          return res.status(404).json({
+            success: false,
+            message: `No orders found matching Order #${cleanOrderId} and ${cleanInput}.`
+          });
+        }
+        recipientName = recipientName || order.shippingAddress?.recipientName || '';
+      } else {
+        const emailRegex = new RegExp(`^${cleanInput.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
+        const matches = await Order.find({
+          $or: [{ userEmail: emailRegex }, { 'shippingAddress.email': emailRegex }]
+        });
+        const verifiedMatches = (matches || []).filter((o) => orderMatchesEmail(o, cleanInput));
+        if (!verifiedMatches.length) {
+          return res.status(404).json({
+            success: false,
+            message: `No orders found for ${cleanInput}.`
+          });
+        }
+        recipientName = recipientName || verifiedMatches[0].shippingAddress?.recipientName || '';
+      }
+    } else {
+      const user = await findUserByEmailOrPhone(cleanInput);
+      if (!user) {
+        return res.status(404).json({ success: false, message: 'No registered account found with this email or mobile' });
+      }
+      targetEmail = user.email;
+      recipientName = recipientName || user.name || '';
     }
 
     // Generate secure 6-digit OTP
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
-    const expiresAt = Date.now() + 10 * 60 * 1000; // 10 minutes
+    const otp = crypto.randomInt(100000, 999999).toString();
+    await createOrUpdateOtp({
+      email: targetEmail,
+      purpose: cleanPurpose,
+      otp,
+      orderId
+    });
 
-    otpStore.set(cleanInput, { otp, expiresAt, verified: false, targetEmail: user.email });
+    const emailResult = await sendOtpEmail({
+      to: targetEmail,
+      otp,
+      purpose: cleanPurpose,
+      recipientName,
+      orderId
+    });
 
-    console.log(`[AUTH] 🌸 Verification OTP generated for ${cleanInput} (${user.email}): ${otp}`);
+    console.log(
+      `[AUTH OTP] (${cleanPurpose}) -> ${targetEmail} | delivered=${Boolean(emailResult.sent)} provider=${emailResult.provider}`
+    );
 
     res.json({
       success: true,
-      message: `6-digit verification code sent to ${cleanInput}`,
-      otp: otp
+      email: targetEmail,
+      purpose: cleanPurpose,
+      emailSent: Boolean(emailResult.sent),
+      emailConfigured: Boolean(emailResult.configured),
+      provider: emailResult.provider,
+      message: emailResult.sent
+        ? `6-digit verification code sent to ${targetEmail}`
+        : `Verification code generated for ${targetEmail} (configure SMTP/Resend in .env to send live emails)`,
+      ...(emailResult.sent ? {} : { previewOtp: otp, otp })
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
 };
 
-// @desc    Verify OTP for password reset
+// @desc    Verify OTP
 // @route   POST /api/auth/verify-otp
 exports.verifyOtp = async (req, res) => {
   try {
-    const { email, otp } = req.body;
+    const { email, otp, purpose = 'reset' } = req.body;
     if (!email || !otp) {
-      return res.status(400).json({ success: false, message: 'Email/mobile and OTP code are required' });
+      return res.status(400).json({ success: false, message: 'Email and 6-digit OTP code are required' });
     }
 
+    const cleanPurpose = normalizePurpose(purpose);
     const cleanInput = email.trim().toLowerCase();
-    const record = otpStore.get(cleanInput);
-
-    if (!record || Date.now() > record.expiresAt) {
-      return res.status(400).json({ success: false, message: 'Verification code has expired. Please request a new one.' });
+    let targetEmail = cleanInput;
+    if (cleanPurpose === 'login' || cleanPurpose === 'reset') {
+      const user = await findUserByEmailOrPhone(cleanInput);
+      if (user?.email) targetEmail = user.email;
     }
 
-    if (record.otp !== otp.trim()) {
-      return res.status(400).json({ success: false, message: 'Invalid verification code. Please check and try again.' });
-    }
+    const result = await verifyOtpCode({
+      email: targetEmail,
+      otp,
+      purpose: cleanPurpose
+    });
 
-    record.verified = true;
-    otpStore.set(cleanInput, record);
+    if (!result.valid) {
+      return res.status(400).json({ success: false, message: result.message });
+    }
 
     res.json({
       success: true,
-      message: 'Email verified successfully! You can now choose a new password.'
+      verified: true,
+      email: result.email,
+      purpose: result.purpose,
+      verificationToken: result.verificationToken,
+      message: 'Email verified successfully!'
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -398,7 +581,7 @@ exports.verifyOtp = async (req, res) => {
 // @route   POST /api/auth/reset-password
 exports.resetPassword = async (req, res) => {
   try {
-    const { email, otp, newPassword } = req.body;
+    const { email, otp, verificationToken, newPassword } = req.body;
     if (!email || !newPassword) {
       return res.status(400).json({ success: false, message: 'Email/mobile and new password are required' });
     }
@@ -408,35 +591,61 @@ exports.resetPassword = async (req, res) => {
     }
 
     const cleanInput = email.trim().toLowerCase();
-    const record = otpStore.get(cleanInput);
-
-    if (otp) {
-      if (!record || Date.now() > record.expiresAt) {
-        return res.status(400).json({ success: false, message: 'Verification code has expired. Please request a new code.' });
-      }
-      if (record.otp !== otp.trim() && !record.verified) {
-        return res.status(400).json({ success: false, message: 'Invalid verification code' });
-      }
-    } else if (!record || !record.verified) {
-      return res.status(400).json({ success: false, message: 'Please verify your verification code first' });
-    }
-
     const user = await findUserByEmailOrPhone(cleanInput);
     if (!user) {
       return res.status(404).json({ success: false, message: 'User account not found' });
     }
 
+    const otpCheck = await consumeVerifiedOtp({
+      email: user.email,
+      purpose: 'reset',
+      token: verificationToken,
+      otp
+    });
+    if (!otpCheck.valid) {
+      return res.status(400).json({ success: false, message: otpCheck.message });
+    }
+
     user.password = newPassword;
     await user.save();
-
-    // Invalidate OTP after successful reset
-    otpStore.delete(cleanInput);
 
     res.json({
       success: true,
       message: 'Password reset successfully! You can now sign in with your new password.',
       data: user,
       user: user
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// @desc    Get email system configuration status
+// @route   GET /api/auth/email-status
+exports.getEmailStatus = async (req, res) => {
+  res.json({
+    success: true,
+    ...getMailServiceStatus()
+  });
+};
+
+// @desc    Send a test email (for verifying SMTP / Resend configuration)
+// @route   POST /api/auth/test-email
+exports.sendTestEmail = async (req, res) => {
+  try {
+    const to = (req.body?.to || process.env.ADMIN_EMAIL || '').trim();
+    if (!isValidEmail(to)) {
+      return res.status(400).json({ success: false, message: 'Valid recipient email ("to") is required' });
+    }
+    const result = await sendEmail({
+      to,
+      subject: 'BabyyGurll Crochet Email System Test',
+      html: '<p>Your <strong>BabyyGurll Crochet</strong> transactional email &amp; OTP system is connected and working properly.</p>',
+      text: 'Your BabyyGurll Crochet transactional email & OTP system is connected and working properly.'
+    });
+    res.json({
+      success: Boolean(result.sent || !result.error),
+      ...result
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
