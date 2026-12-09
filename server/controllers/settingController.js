@@ -29,6 +29,7 @@ const DEFAULT_CONFIG = {
   adminPassword: process.env.ADMIN_PASSWORD || '',
   adminRazorpayAccountId: '',
   customBirthdayTemplates: [],
+  customBirthdayEmblems: [],
   appVersion: {
     latestVersionCode: 26,
     latestVersionName: '1.8.0',
@@ -184,6 +185,9 @@ exports.updateSettings = async (req, res) => {
       }
       if (req.body.customBirthdayTemplates !== undefined) {
         doc.markModified('customBirthdayTemplates');
+      }
+      if (req.body.customBirthdayEmblems !== undefined) {
+        doc.markModified('customBirthdayEmblems');
       }
       await doc.save();
       const safe = doc.toObject();

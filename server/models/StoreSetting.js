@@ -90,6 +90,10 @@ const storeSettingSchema = new mongoose.Schema({
     type: [mongoose.Schema.Types.Mixed],
     default: []
   },
+  customBirthdayEmblems: {
+    type: [mongoose.Schema.Types.Mixed],
+    default: []
+  },
   appVersion: {
     latestVersionCode: { type: Number, default: 14 },
     latestVersionName: { type: String, default: '1.3.9' },

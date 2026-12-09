@@ -4215,8 +4215,12 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                   coupons={coupons}
                   initialPreset={birthdayCardPreset}
                   savedCustomTemplates={settings.customBirthdayTemplates || []}
+                  savedCustomEmblems={settings.customBirthdayEmblems || []}
                   onCustomTemplatesSaved={(nextList) =>
                     setSettings(prev => ({ ...prev, customBirthdayTemplates: nextList }))
+                  }
+                  onCustomEmblemsSaved={(nextList) =>
+                    setSettings(prev => ({ ...prev, customBirthdayEmblems: nextList }))
                   }
                   onShowToast={onShowToast}
                   C={C}

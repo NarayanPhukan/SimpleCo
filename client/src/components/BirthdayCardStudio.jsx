@@ -3,6 +3,15 @@ import { api } from '../services/api';
 import { IconGift, IconPrinter, IconSparkles, IconTrash, IconUpload, IconWhatsApp } from './Icons';
 
 const CUSTOM_TEMPLATES_STORAGE_KEY = 'bgc_custom_birthday_templates_v1';
+const CUSTOM_EMBLEMS_STORAGE_KEY = 'bgc_custom_birthday_emblems_v1';
+
+const SEAL_COLORS = [
+  { id: 'crimson', name: 'Crimson Wax', base: '#9E2A2B', highlight: '#C84B4C', deep: '#631415', foil: '#F9E4B7' },
+  { id: 'gold', name: 'Antique Gold', base: '#B8925A', highlight: '#DFC186', deep: '#7C5D32', foil: '#FFF9EC' },
+  { id: 'navy', name: 'Midnight Navy', base: '#263B59', highlight: '#435F87', deep: '#132033', foil: '#F5DFAD' },
+  { id: 'blush', name: 'Blush Rose', base: '#C46D7A', highlight: '#E59AA5', deep: '#883F4B', foil: '#FFF4F6' },
+  { id: 'sage', name: 'Sage Moss', base: '#4D6E55', highlight: '#71967A', deep: '#2D4734', foil: '#F6FAF5' }
+];
 
 const CARD_THEMES = [
   {
@@ -174,7 +183,28 @@ function saveLocalCustomTemplates(list) {
   }
 }
 
-function processTemplateImageFile(file) {
+function loadLocalCustomEmblems() {
+  try {
+    const raw = localStorage.getItem(CUSTOM_EMBLEMS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return [];
+}
+
+function saveLocalCustomEmblems(list) {
+  try {
+    localStorage.setItem(CUSTOM_EMBLEMS_STORAGE_KEY, JSON.stringify(list));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+function processTemplateImageFile(file, maxDim = 1600) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('Could not read image file.'));
@@ -182,7 +212,6 @@ function processTemplateImageFile(file) {
       const img = new Image();
       img.onerror = () => reject(new Error('Selected file is not a valid image.'));
       img.onload = () => {
-        const maxDim = 1600;
         let targetW = img.naturalWidth || 1200;
         let targetH = img.naturalHeight || 1680;
         if (targetW > maxDim || targetH > maxDim) {
@@ -315,7 +344,151 @@ function drawCornerFlourish(ctx, x, y, scaleX, scaleY, color) {
   ctx.restore();
 }
 
-function renderBirthdayCardToCanvas(canvas, state, theme, customImg) {
+function drawMarkedLetterEmblem(ctx, x, y, radius, state, customEmblemImg) {
+  if (!state.emblemType || state.emblemType === 'none') return;
+
+  const monogram =
+    (state.emblemText && state.emblemText.trim().slice(0, 3).toUpperCase()) ||
+    (state.toName && state.toName.trim().slice(0, 1).toUpperCase()) ||
+    'B';
+
+  const sealColor = SEAL_COLORS.find(c => c.id === state.emblemColorId) || SEAL_COLORS[0];
+
+  ctx.save();
+  ctx.translate(x, y);
+
+  if (state.emblemType === 'custom_emblem' && customEmblemImg) {
+    ctx.shadowColor = 'rgba(15, 23, 42, 0.28)';
+    ctx.shadowBlur = 16;
+    ctx.shadowOffsetY = 6;
+
+    const imgW = customEmblemImg.naturalWidth || customEmblemImg.width || radius * 2;
+    const imgH = customEmblemImg.naturalHeight || customEmblemImg.height || radius * 2;
+    const maxBox = radius * 2.15;
+    const scale = Math.min(maxBox / imgW, maxBox / imgH);
+    const drawW = imgW * scale;
+    const drawH = imgH * scale;
+    ctx.drawImage(customEmblemImg, -drawW / 2, -drawH / 2, drawW, drawH);
+    ctx.restore();
+    return;
+  }
+
+  if (state.emblemType === 'wax_seal') {
+    if (state.emblemPosition === 'bottom_right' || state.emblemPosition === 'top_right') {
+      ctx.rotate(-0.1);
+    }
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(18, 14, 12, 0.36)';
+    ctx.shadowBlur = 18;
+    ctx.shadowOffsetX = 3;
+    ctx.shadowOffsetY = 8;
+
+    const lobes = 16;
+    ctx.beginPath();
+    for (let i = 0; i <= 360; i += 4) {
+      const angle = (i * Math.PI) / 180;
+      const wobble =
+        radius *
+        (0.95 +
+          0.06 * Math.sin(angle * lobes + 0.4) +
+          0.03 * Math.cos(angle * 7 - 0.8));
+      const px = Math.cos(angle) * wobble;
+      const py = Math.sin(angle) * wobble;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+
+    const grad = ctx.createRadialGradient(-radius * 0.25, -radius * 0.28, radius * 0.12, 0, 0, radius * 1.05);
+    grad.addColorStop(0, sealColor.highlight);
+    grad.addColorStop(0.55, sealColor.base);
+    grad.addColorStop(1, sealColor.deep);
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.restore();
+
+    ctx.beginPath();
+    ctx.arc(0, 0, radius * 0.74, 0, Math.PI * 2);
+    ctx.fillStyle = sealColor.deep;
+    ctx.globalAlpha = 0.26;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+
+    ctx.lineWidth = Math.max(2.5, radius * 0.045);
+    ctx.strokeStyle = sealColor.highlight;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(0, 0, radius * 0.64, 0, Math.PI * 2);
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = sealColor.foil;
+    ctx.globalAlpha = 0.55;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+
+    const fontScale = monogram.length === 1 ? 0.78 : monogram.length === 2 ? 0.58 : 0.44;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `italic 700 ${Math.round(radius * fontScale)}px Georgia, "Times New Roman", serif`;
+
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+    ctx.fillText(monogram, 1.5, 2.5);
+
+    ctx.fillStyle = sealColor.foil;
+    ctx.fillText(monogram, 0, 1);
+
+    ctx.restore();
+    return;
+  }
+
+  if (state.emblemPosition === 'bottom_right' || state.emblemPosition === 'top_right') {
+    ctx.rotate(-0.08);
+  }
+  ctx.save();
+  ctx.shadowColor = 'rgba(20, 24, 34, 0.14)';
+  ctx.shadowBlur = 10;
+  ctx.shadowOffsetY = 3;
+  ctx.beginPath();
+  ctx.arc(0, 0, radius * 0.88, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255, 252, 246, 0.92)';
+  ctx.fill();
+  ctx.restore();
+
+  ctx.strokeStyle = sealColor.base;
+  ctx.lineWidth = Math.max(2.5, radius * 0.045);
+  ctx.beginPath();
+  ctx.arc(0, 0, radius * 0.88, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.setLineDash([4, 4]);
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(0, 0, radius * 0.77, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  for (let i = -2; i <= 2; i += 1) {
+    const angleTop = -Math.PI / 2 + i * 0.22;
+    const angleBot = Math.PI / 2 + i * 0.22;
+    ctx.fillStyle = sealColor.base;
+    ctx.beginPath();
+    ctx.arc(Math.cos(angleTop) * radius * 0.61, Math.sin(angleTop) * radius * 0.61, 2.4, 0, Math.PI * 2);
+    ctx.arc(Math.cos(angleBot) * radius * 0.61, Math.sin(angleBot) * radius * 0.61, 2.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const crestScale = monogram.length === 1 ? 0.72 : monogram.length === 2 ? 0.54 : 0.42;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = sealColor.base;
+  ctx.font = `700 ${Math.round(radius * crestScale)}px Georgia, "Times New Roman", serif`;
+  ctx.fillText(monogram, 0, 2);
+
+  ctx.restore();
+}
+
+function renderBirthdayCardToCanvas(canvas, state, theme, customImg, customEmblemImg) {
   if (!canvas || !theme) return;
   const isPortrait = state.orientation !== 'landscape';
   const width = isPortrait ? 1200 : 1680;
@@ -379,14 +552,21 @@ function renderBirthdayCardToCanvas(canvas, state, theme, customImg) {
   const lines = wrapParagraphs(ctx, state.message, maxTextWidth).slice(0, isPortrait ? 7 : 5);
   const hasPromo = Boolean(state.promoCode && state.promoCode.trim());
 
+  const hasTopEmblem = state.emblemType && state.emblemType !== 'none' && state.emblemPosition === 'top_center';
+  const hasBottomCenterEmblem = state.emblemType && state.emblemType !== 'none' && state.emblemPosition === 'bottom_center';
+
   // Calculate vertical text layout block
   let blockStartY = isPortrait ? 186 : 148;
-  const crestBlockH = (!isCustom || state.showAtelierHeader) ? (isPortrait ? 130 : 102) : 0;
+  const crestBlockH = hasTopEmblem
+    ? (isPortrait ? 156 : 122)
+    : (!isCustom || state.showAtelierHeader)
+      ? (isPortrait ? 130 : 102)
+      : 0;
   const headlineH = isPortrait ? 102 : 84;
   const recipientH = isPortrait ? 88 : 72;
   const msgBlockH = lines.length * lineHeight;
   const promoBlockH = hasPromo ? (isPortrait ? 166 : 136) : 0;
-  const signatureH = isPortrait ? 116 : 98;
+  const signatureH = (isPortrait ? 116 : 98) + (hasBottomCenterEmblem ? 100 : 0);
   const totalContentH = crestBlockH + headlineH + recipientH + msgBlockH + promoBlockH + signatureH;
 
   if (isCustom) {
@@ -431,7 +611,22 @@ function renderBirthdayCardToCanvas(canvas, state, theme, customImg) {
   let cursorY = blockStartY;
 
   // 3. Optional Atelier Crest & Header
-  if (!isCustom || state.showAtelierHeader) {
+  if (hasTopEmblem) {
+    cursorY += isPortrait ? 24 : 18;
+    const radiusMap = { sm: isPortrait ? 52 : 44, md: isPortrait ? 68 : 56, lg: isPortrait ? 84 : 70 };
+    const topRadius = radiusMap[state.emblemSize] || radiusMap.md;
+    drawMarkedLetterEmblem(ctx, cx, cursorY, topRadius, state, customEmblemImg);
+    cursorY += topRadius + (isPortrait ? 56 : 42);
+    if (!isCustom || state.showAtelierHeader) {
+      ctx.textAlign = 'center';
+      ctx.fillStyle = palette.muted;
+      ctx.font = `600 ${isPortrait ? 21 : 19}px Inter, system-ui, -apple-system, sans-serif`;
+      ctx.fillText('B A B Y Y G U R L L   •   T H E   C R O C H E T   A T E L I E R', cx, cursorY);
+      cursorY += isPortrait ? 84 : 68;
+    } else {
+      cursorY += isPortrait ? 46 : 36;
+    }
+  } else if (!isCustom || state.showAtelierHeader) {
     if (!isCustom) {
       drawCrochetFlower(ctx, cx, cursorY, isPortrait ? 44 : 36, theme.floralPrimary, theme.floralSecondary);
       cursorY += isPortrait ? 86 : 70;
@@ -537,6 +732,22 @@ function renderBirthdayCardToCanvas(canvas, state, theme, customImg) {
   ctx.fillText(footerTextParts.join('  •  '), cx, height - outerPad - 40);
 
   ctx.restore();
+
+  // 10. Non-top-center Emblem / Marked Letter Seal
+  if (state.emblemType && state.emblemType !== 'none' && state.emblemPosition !== 'top_center') {
+    const sizeScale = { sm: 68, md: 90, lg: 112 };
+    const radius = sizeScale[state.emblemSize] || 90;
+    let ex = width - outerPad - 138;
+    let ey = height - outerPad - 152;
+    if (state.emblemPosition === 'top_right') {
+      ex = width - outerPad - 138;
+      ey = outerPad + 138;
+    } else if (state.emblemPosition === 'bottom_center') {
+      ex = cx;
+      ey = Math.min(height - outerPad - 125, cursorY + (isPortrait ? 132 : 108));
+    }
+    drawMarkedLetterEmblem(ctx, ex, ey, radius, state, customEmblemImg);
+  }
 }
 
 export const BirthdayCardStudio = ({
@@ -545,12 +756,15 @@ export const BirthdayCardStudio = ({
   coupons = [],
   initialPreset = null,
   savedCustomTemplates = [],
+  savedCustomEmblems = [],
   onCustomTemplatesSaved,
+  onCustomEmblemsSaved,
   onShowToast,
   C
 }) => {
   const previewCanvasRef = useRef(null);
   const templateFileInputRef = useRef(null);
+  const emblemFileInputRef = useRef(null);
 
   const [customTemplates, setCustomTemplates] = useState(() => {
     if (Array.isArray(savedCustomTemplates) && savedCustomTemplates.length > 0) {
@@ -559,9 +773,18 @@ export const BirthdayCardStudio = ({
     }
     return loadLocalCustomTemplates();
   });
+  const [customEmblems, setCustomEmblems] = useState(() => {
+    if (Array.isArray(savedCustomEmblems) && savedCustomEmblems.length > 0) {
+      saveLocalCustomEmblems(savedCustomEmblems);
+      return savedCustomEmblems;
+    }
+    return loadLocalCustomEmblems();
+  });
   const [newTemplateName, setNewTemplateName] = useState('');
   const [uploadingTemplate, setUploadingTemplate] = useState(false);
+  const [uploadingEmblem, setUploadingEmblem] = useState(false);
   const [loadedTemplateImg, setLoadedTemplateImg] = useState(null);
+  const [loadedEmblemImg, setLoadedEmblemImg] = useState(null);
 
   const [cardState, setCardState] = useState(() => ({
     toName: initialPreset?.toName || '',
@@ -581,11 +804,18 @@ export const BirthdayCardStudio = ({
     textPosition: 'center',
     showBorder: true,
     showAtelierHeader: true,
+    emblemType: 'wax_seal',
+    emblemText: initialPreset?.toName ? initialPreset.toName.trim().slice(0, 1).toUpperCase() : '',
+    emblemColorId: 'crimson',
+    emblemPosition: 'bottom_right',
+    emblemSize: 'md',
+    customEmblemId: '',
     orientation: 'portrait'
   }));
 
   const activeTheme = CARD_THEMES.find(t => t.id === cardState.themeId) || CARD_THEMES[0];
   const activeCustomTemplate = customTemplates.find(t => t.id === cardState.customTemplateId) || null;
+  const activeCustomEmblem = customEmblems.find(e => e.id === cardState.customEmblemId) || null;
 
   useEffect(() => {
     if (!activeCustomTemplate?.imageDataUrl) {
@@ -606,9 +836,28 @@ export const BirthdayCardStudio = ({
   }, [activeCustomTemplate?.imageDataUrl]);
 
   useEffect(() => {
+    if (!activeCustomEmblem?.imageDataUrl) {
+      return;
+    }
+    let cancelled = false;
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      if (!cancelled) {
+        setLoadedEmblemImg(img);
+      }
+    };
+    img.src = activeCustomEmblem.imageDataUrl;
+    return () => {
+      cancelled = true;
+    };
+  }, [activeCustomEmblem?.imageDataUrl]);
+
+  useEffect(() => {
     const imgToDraw = cardState.customTemplateId ? loadedTemplateImg : null;
-    renderBirthdayCardToCanvas(previewCanvasRef.current, cardState, activeTheme, imgToDraw);
-  }, [cardState, activeTheme, loadedTemplateImg]);
+    const emblemToDraw = cardState.emblemType === 'custom_emblem' && cardState.customEmblemId ? loadedEmblemImg : null;
+    renderBirthdayCardToCanvas(previewCanvasRef.current, cardState, activeTheme, imgToDraw, emblemToDraw);
+  }, [cardState, activeTheme, loadedTemplateImg, loadedEmblemImg]);
 
   const persistCustomTemplates = async (nextList) => {
     setCustomTemplates(nextList);
@@ -651,6 +900,55 @@ export const BirthdayCardStudio = ({
       setUploadingTemplate(false);
       if (e.target) e.target.value = '';
     }
+  };
+
+  const persistCustomEmblems = async (nextList) => {
+    setCustomEmblems(nextList);
+    saveLocalCustomEmblems(nextList);
+    try {
+      await api.updateSettings({ customBirthdayEmblems: nextList });
+      onCustomEmblemsSaved?.(nextList);
+    } catch {
+      // Local storage keeps custom emblems persisted cleanly
+    }
+  };
+
+  const handleUploadEmblemFile = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingEmblem(true);
+    try {
+      const processed = await processTemplateImageFile(file, 640);
+      const rawBaseName = file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim();
+      const newEmblem = {
+        id: `emb_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        name: rawBaseName || `Emblem ${customEmblems.length + 1}`,
+        imageDataUrl: processed.dataUrl,
+        createdAt: new Date().toISOString()
+      };
+      const nextList = [newEmblem, ...customEmblems];
+      await persistCustomEmblems(nextList);
+      setCardState(prev => ({
+        ...prev,
+        emblemType: 'custom_emblem',
+        customEmblemId: newEmblem.id
+      }));
+      onShowToast?.(`Uploaded "${newEmblem.name}" emblem!`, '✓');
+    } catch (err) {
+      onShowToast?.(err.message || 'Could not upload emblem image', '!');
+    } finally {
+      setUploadingEmblem(false);
+      if (e.target) e.target.value = '';
+    }
+  };
+
+  const handleDeleteCustomEmblem = async (embId, embName) => {
+    const nextList = customEmblems.filter(item => item.id !== embId);
+    await persistCustomEmblems(nextList);
+    if (cardState.customEmblemId === embId) {
+      setCardState(prev => ({ ...prev, customEmblemId: nextList[0]?.id || '', emblemType: nextList[0] ? 'custom_emblem' : 'wax_seal' }));
+    }
+    onShowToast?.(`Removed "${embName}" emblem`, '✓');
   };
 
   const handleDeleteCustomTemplate = async (tplId, tplName) => {
@@ -1226,6 +1524,208 @@ export const BirthdayCardStudio = ({
                 );
               })}
             </div>
+          </div>
+
+          {/* Letter Emblem / Marked Letter Wax Seal */}
+          <div style={{ padding: '0.95rem', background: '#FDFBF7', borderRadius: '10px', border: `1px solid ${C.border}`, display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+            <div>
+              <label style={{ ...labelStyle, marginBottom: '2px' }}>Letter Emblem / Marked Seal</label>
+              <span style={{ fontSize: '0.72rem', color: C.textSecondary }}>
+                Seal the birthday card like a marked letter with a monogram wax seal, crest stamp, or custom emblem image
+              </span>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.45rem' }}>
+              {[
+                { id: 'none', label: 'No Emblem' },
+                { id: 'wax_seal', label: 'Wax Seal (Marked Letter)' },
+                { id: 'royal_crest', label: 'Atelier Crest Stamp' },
+                { id: 'custom_emblem', label: 'Upload Custom Emblem' }
+              ].map(opt => {
+                const active = cardState.emblemType === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setCardState(prev => ({ ...prev, emblemType: opt.id }))}
+                    style={{
+                      padding: '0.5rem 0.65rem',
+                      borderRadius: '8px',
+                      border: active ? `2px solid ${C.navy}` : `1px solid ${C.border}`,
+                      background: active ? 'rgba(38, 59, 89, 0.06)' : '#FFFFFF',
+                      color: active ? C.navy : C.textPrimary,
+                      fontSize: '0.75rem',
+                      fontWeight: 700,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {cardState.emblemType !== 'none' && (
+              <>
+                {(cardState.emblemType === 'wax_seal' || cardState.emblemType === 'royal_crest') && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: '130px 1fr', gap: '0.65rem', alignItems: 'center' }}>
+                      <div>
+                        <label style={labelStyle}>Marked Letter (1–3)</label>
+                        <input
+                          type="text"
+                          maxLength={3}
+                          placeholder={(cardState.toName.trim().slice(0, 1) || 'B').toUpperCase()}
+                          value={cardState.emblemText}
+                          onChange={e => setCardState(prev => ({ ...prev, emblemText: e.target.value.toUpperCase() }))}
+                          style={{ ...inputStyle, textTransform: 'uppercase', fontWeight: 700, textAlign: 'center', letterSpacing: '0.08em' }}
+                        />
+                      </div>
+                      <div>
+                        <label style={labelStyle}>Seal / Stamp Color</label>
+                        <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap', paddingTop: '2px' }}>
+                          {SEAL_COLORS.map(sc => {
+                            const selected = cardState.emblemColorId === sc.id;
+                            return (
+                              <button
+                                key={sc.id}
+                                type="button"
+                                title={sc.name}
+                                onClick={() => setCardState(prev => ({ ...prev, emblemColorId: sc.id }))}
+                                style={{
+                                  width: '28px',
+                                  height: '28px',
+                                  borderRadius: '50%',
+                                  background: sc.base,
+                                  border: selected ? `3px solid ${C.navy}` : '2px solid #FFFFFF',
+                                  boxShadow: '0 0 0 1px rgba(0,0,0,0.16)',
+                                  cursor: 'pointer'
+                                }}
+                              />
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {cardState.emblemType === 'custom_emblem' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+                    <input
+                      ref={emblemFileInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={handleUploadEmblemFile}
+                      style={{ display: 'none' }}
+                    />
+                    <button
+                      type="button"
+                      disabled={uploadingEmblem}
+                      onClick={() => emblemFileInputRef.current?.click()}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '0.45rem',
+                        padding: '0.55rem 0.9rem',
+                        borderRadius: '8px',
+                        border: `1px solid ${C.navy}`,
+                        background: '#FFFFFF',
+                        color: C.navy,
+                        fontSize: '0.78rem',
+                        fontWeight: 700,
+                        cursor: uploadingEmblem ? 'not-allowed' : 'pointer'
+                      }}
+                    >
+                      <IconUpload size={14} />
+                      <span>{uploadingEmblem ? 'Uploading emblem…' : 'Upload Emblem / Seal PNG'}</span>
+                    </button>
+
+                    {customEmblems.length > 0 && (
+                      <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                        {customEmblems.map(emb => {
+                          const selected = cardState.customEmblemId === emb.id;
+                          return (
+                            <div
+                              key={emb.id}
+                              style={{
+                                position: 'relative',
+                                width: '64px',
+                                height: '64px',
+                                borderRadius: '8px',
+                                border: selected ? `2px solid ${C.navy}` : `1px solid ${C.border}`,
+                                background: '#FFFFFF',
+                                overflow: 'hidden'
+                              }}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => setCardState(prev => ({ ...prev, customEmblemId: emb.id }))}
+                                title={emb.name}
+                                style={{ width: '100%', height: '100%', padding: '4px', border: 'none', background: 'none', cursor: 'pointer' }}
+                              >
+                                <img src={emb.imageDataUrl} alt={emb.name} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteCustomEmblem(emb.id, emb.name)}
+                                title={`Remove ${emb.name}`}
+                                style={{
+                                  position: 'absolute',
+                                  top: '2px',
+                                  right: '2px',
+                                  width: '18px',
+                                  height: '18px',
+                                  borderRadius: '50%',
+                                  border: 'none',
+                                  background: 'rgba(15,23,42,0.75)',
+                                  color: '#FFFFFF',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                <IconTrash size={10} />
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 120px', gap: '0.65rem', alignItems: 'end' }}>
+                  <div>
+                    <label style={labelStyle}>Emblem Placement</label>
+                    <select
+                      value={cardState.emblemPosition}
+                      onChange={e => setCardState(prev => ({ ...prev, emblemPosition: e.target.value }))}
+                      style={inputStyle}
+                    >
+                      <option value="bottom_right">Bottom Right (Letter Corner)</option>
+                      <option value="bottom_center">Bottom Center (Sealed Base)</option>
+                      <option value="top_center">Top Center (Header Crest)</option>
+                      <option value="top_right">Top Right (Corner Stamp)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label style={labelStyle}>Size</label>
+                    <select
+                      value={cardState.emblemSize}
+                      onChange={e => setCardState(prev => ({ ...prev, emblemSize: e.target.value }))}
+                      style={inputStyle}
+                    >
+                      <option value="sm">Small</option>
+                      <option value="md">Medium</option>
+                      <option value="lg">Large</option>
+                    </select>
+                  </div>
+                </div>
+              </>
+            )}
           </div>
 
           {/* Recipient & Headline */}
