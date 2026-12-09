@@ -70,7 +70,21 @@ const orderSchema = new mongoose.Schema({
   shiprocketShipmentId: { type: String, default: '' },
   shiprocketStatus: { type: String, default: '' },
   shiprocketCourier: { type: String, default: '' },
-  shiprocketAwb: { type: String, default: '' }
+  shiprocketAwb: { type: String, default: '' },
+  shiprocketCurrentLocation: { type: String, default: '' },
+  shiprocketCurrentActivity: { type: String, default: '' },
+  shiprocketLastScanAt: { type: String, default: '' },
+  shiprocketTrackUrl: { type: String, default: '' },
+  shiprocketOrigin: { type: String, default: '' },
+  shiprocketDestination: { type: String, default: '' },
+  shiprocketScans: [
+    {
+      date: { type: String, default: '' },
+      status: { type: String, default: '' },
+      activity: { type: String, default: '' },
+      location: { type: String, default: '' }
+    }
+  ]
 }, { timestamps: true });
 
 const MongooseOrder = mongoose.model('Order', orderSchema);

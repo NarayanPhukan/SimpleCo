@@ -274,6 +274,384 @@ const getOrderStatusDisplay = (order?: any) => {
   };
 };
 
+function PasswordInput({
+  name,
+  minLength = 6,
+  autoComplete,
+  placeholder,
+  required = true,
+}: {
+  name: string;
+  minLength?: number;
+  autoComplete?: string;
+  placeholder?: string;
+  required?: boolean;
+}) {
+  const [visible, setVisible] = useState(false);
+  return (
+    <div style={{ position: "relative", display: "flex", alignItems: "center", width: "100%" }}>
+      <input
+        type={visible ? "text" : "password"}
+        name={name}
+        minLength={minLength}
+        autoComplete={autoComplete}
+        placeholder={placeholder}
+        required={required}
+        style={{ width: "100%", paddingRight: "44px" }}
+      />
+      <button
+        type="button"
+        onClick={() => setVisible((v) => !v)}
+        aria-label={visible ? "Hide password" : "Show password"}
+        title={visible ? "Hide password" : "Show password"}
+        style={{
+          position: "absolute",
+          right: "8px",
+          top: "50%",
+          transform: "translateY(-50%)",
+          border: "none",
+          background: "transparent",
+          color: "#66615b",
+          cursor: "pointer",
+          padding: "4px 6px",
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontSize: "11.5px",
+          fontWeight: 600,
+        }}
+      >
+        {visible ? (
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+            <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+            <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
+            <line x1="1" y1="1" x2="23" y2="23" />
+          </svg>
+        ) : (
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+            <circle cx="12" cy="12" r="3" />
+          </svg>
+        )}
+      </button>
+    </div>
+  );
+}
+
+function ShiprocketTransitPanel({
+  order,
+  showHorizontalSteps = false,
+  onRefresh,
+  refreshing = false,
+}: {
+  order: any;
+  showHorizontalSteps?: boolean;
+  onRefresh?: () => void;
+  refreshing?: boolean;
+}) {
+  const statusMeta = getOrderStatusDisplay(order);
+  const shipLabels = getOrderShippingLabels(order);
+  const rawTimeline =
+    order?.timeline && order.timeline.length > 0
+      ? order.timeline
+      : [
+          { stage: "received", title: "Order Placed", time: order?.dateFormatted || "", completed: true, current: (order?.statusStage || 0) === 0 },
+          { stage: "crafted", title: "Handcrafting", time: "", completed: (order?.statusStage || 0) >= 1, current: order?.statusStage === 1 },
+          { stage: "packed", title: "Packed", time: "", completed: (order?.statusStage || 0) >= 2, current: order?.statusStage === 2 },
+          { stage: "shipped", title: "In Transit", time: "", completed: (order?.statusStage || 0) >= 3, current: order?.statusStage === 3 },
+          { stage: "delivered", title: "Delivered", time: "", completed: (order?.statusStage || 0) >= 4, current: order?.statusStage === 4 },
+        ];
+  const shortStageNames: Record<string, string> = {
+    received: "Placed",
+    crafted: "Handcrafting",
+    packed: "Packed",
+    shipped: "In Transit",
+    delivered: "Delivered",
+    cancelled: "Cancelled",
+  };
+  const scans = Array.isArray(order?.shiprocketScans) ? order.shiprocketScans : [];
+  const currentLocation =
+    order?.shiprocketCurrentLocation ||
+    (statusMeta.isCancelled
+      ? "Order Cancelled"
+      : (order?.statusStage || 0) >= 3
+        ? order?.shiprocketDestination || `${order?.shippingAddress?.city || "In Transit"}`
+        : "Studio Atelier · North Lakhimpur, Assam");
+  const currentActivity =
+    order?.shiprocketCurrentActivity ||
+    order?.shiprocketStatus ||
+    statusMeta.label;
+  const originText = order?.shiprocketOrigin || "North Lakhimpur, Assam";
+  const destText =
+    order?.shiprocketDestination ||
+    [order?.shippingAddress?.city, order?.shippingAddress?.state].filter(Boolean).join(", ") ||
+    "Destination";
+
+  return (
+    <div
+      style={{
+        marginTop: showHorizontalSteps ? "14px" : "0",
+        marginBottom: showHorizontalSteps ? "0" : "24px",
+        padding: "16px",
+        background: "#faf9f5",
+        border: "1px solid #e4ddd3",
+        borderRadius: "8px",
+      }}
+    >
+      {showHorizontalSteps && (
+        <div style={{ marginBottom: "16px", paddingBottom: "14px", borderBottom: "1px solid #e7e0d6" }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "8px",
+              marginBottom: "12px",
+              flexWrap: "wrap",
+            }}
+          >
+            <span className="eyebrow" style={{ margin: 0 }}>
+              LIVE PACKAGE TRACKING
+            </span>
+            {onRefresh && (
+              <button
+                type="button"
+                onClick={onRefresh}
+                disabled={refreshing}
+                style={{
+                  padding: "4px 10px",
+                  fontSize: "11px",
+                  fontWeight: 600,
+                  borderRadius: "4px",
+                  border: "1px solid #dcd7ce",
+                  background: "#ffffff",
+                  color: "#202020",
+                  cursor: refreshing ? "wait" : "pointer",
+                }}
+              >
+                {refreshing ? "Syncing Shiprocket…" : "Refresh live status"}
+              </button>
+            )}
+          </div>
+
+          {statusMeta.isCancelled ? (
+            <div
+              style={{
+                padding: "10px 12px",
+                background: "#fff1f2",
+                border: "1px solid #fecdd3",
+                borderRadius: "6px",
+                color: "#be123c",
+                fontSize: "12.5px",
+                fontWeight: 600,
+              }}
+            >
+              {statusMeta.label}
+              {order?.cancelReason ? ` — ${order.cancelReason}` : ""}
+            </div>
+          ) : (
+            <div style={{ overflowX: "auto", paddingBottom: "4px" }}>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "flex-start",
+                  justifyContent: "space-between",
+                  gap: "6px",
+                  minWidth: "500px",
+                  position: "relative",
+                }}
+              >
+                {rawTimeline.map((step: any, idx: number) => {
+                  const isDone = Boolean(step.completed || idx < (order?.statusStage || 0));
+                  const isCurrent = Boolean(step.current || idx === (order?.statusStage || 0));
+                  const isNextDone =
+                    idx < rawTimeline.length - 1 &&
+                    Boolean(rawTimeline[idx + 1]?.completed || idx + 1 <= (order?.statusStage || 0));
+                  const stepLabel = shortStageNames[step.stage] || step.title;
+                  const stepTime = formatOrderTimelineTime(step, order);
+                  return (
+                    <div
+                      key={step.stage || idx}
+                      style={{
+                        flex: 1,
+                        display: "flex",
+                        flexDirection: "column",
+                        alignItems: "center",
+                        textAlign: "center",
+                        position: "relative",
+                        padding: "0 4px",
+                      }}
+                    >
+                      {idx < rawTimeline.length - 1 && (
+                        <div
+                          style={{
+                            position: "absolute",
+                            top: "12px",
+                            left: "50%",
+                            width: "100%",
+                            height: "2px",
+                            background: isDone && isNextDone ? "#4b6748" : "#dcd7ce",
+                            zIndex: 0,
+                          }}
+                        />
+                      )}
+                      <span
+                        style={{
+                          position: "relative",
+                          zIndex: 1,
+                          width: "26px",
+                          height: "26px",
+                          borderRadius: "50%",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          fontSize: "11px",
+                          fontWeight: 700,
+                          background: isDone ? "#4b6748" : isCurrent ? "#202020" : "#ffffff",
+                          color: isDone || isCurrent ? "#ffffff" : "#8c8479",
+                          border: isDone || isCurrent ? "none" : "1.5px solid #c9c0b1",
+                        }}
+                      >
+                        {isDone ? "✓" : idx + 1}
+                      </span>
+                      <span
+                        style={{
+                          marginTop: "6px",
+                          fontSize: "11.5px",
+                          fontWeight: isCurrent || isDone ? 600 : 500,
+                          color: isCurrent ? "#202020" : isDone ? "#3e4f3c" : "#8c8479",
+                          lineHeight: 1.25,
+                        }}
+                      >
+                        {stepLabel}
+                      </span>
+                      {stepTime && (
+                        <span style={{ marginTop: "2px", fontSize: "10px", color: "#77736e", lineHeight: 1.2 }}>
+                          {stepTime}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Live Shiprocket Transit Hub / Reached Location */}
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+          gap: "12px",
+          background: "#ffffff",
+          border: "1px solid #e4ddd3",
+          borderRadius: "6px",
+          padding: "12px 14px",
+        }}
+      >
+        <div>
+          <span style={{ fontSize: "10px", textTransform: "uppercase", letterSpacing: "0.06em", color: "#8c8479", display: "block" }}>
+            Current Reached Location
+          </span>
+          <strong style={{ fontSize: "13px", color: "#202020" }}>{currentLocation}</strong>
+          {order?.shiprocketLastScanAt && (
+            <div style={{ fontSize: "11px", color: "#66615b", marginTop: "2px" }}>
+              Updated: {order.shiprocketLastScanAt}
+            </div>
+          )}
+        </div>
+        <div>
+          <span style={{ fontSize: "10px", textTransform: "uppercase", letterSpacing: "0.06em", color: "#8c8479", display: "block" }}>
+            Transit Activity (Shiprocket)
+          </span>
+          <strong style={{ fontSize: "12.5px", color: "#263B59" }}>{currentActivity}</strong>
+          <div style={{ fontSize: "11px", color: "#66615b", marginTop: "2px" }}>
+            {originText} → {destText}
+          </div>
+        </div>
+        <div>
+          <span style={{ fontSize: "10px", textTransform: "uppercase", letterSpacing: "0.06em", color: "#8c8479", display: "block" }}>
+            Courier &amp; ETA
+          </span>
+          <strong style={{ fontSize: "12.5px", color: "#202020" }}>{shipLabels.courier}</strong>
+          <div style={{ fontSize: "11px", color: "#66615b", marginTop: "2px" }}>
+            AWB: {shipLabels.awb} · Est. {order?.estimatedDelivery || "4–5 Business Days"}
+          </div>
+        </div>
+      </div>
+
+      {/* Live Scan Checkpoints from Shiprocket */}
+      {scans.length > 0 ? (
+        <div style={{ marginTop: "12px" }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "8px",
+              marginBottom: "8px",
+              flexWrap: "wrap",
+            }}
+          >
+            <span style={{ fontSize: "11px", fontWeight: 700, color: "#555047", textTransform: "uppercase", letterSpacing: "0.05em" }}>
+              Live Courier Checkpoints ({scans.length})
+            </span>
+            {order?.shiprocketTrackUrl && (
+              <a
+                href={order.shiprocketTrackUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ fontSize: "11.5px", color: "#263B59", fontWeight: 600, textDecoration: "underline" }}
+              >
+                Open Shiprocket Tracking ↗
+              </a>
+            )}
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: "6px", maxHeight: "200px", overflowY: "auto" }}>
+            {scans.map((scan: any, sIdx: number) => (
+              <div
+                key={`${scan.date || ""}-${sIdx}`}
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "flex-start",
+                  gap: "12px",
+                  padding: "8px 10px",
+                  background: sIdx === 0 ? "#ffffff" : "#f7f4ee",
+                  border: sIdx === 0 ? "1px solid #cfc7ba" : "1px solid #e7e0d6",
+                  borderRadius: "5px",
+                  fontSize: "12px",
+                }}
+              >
+                <div>
+                  <strong style={{ color: "#202020", display: "block" }}>
+                    {scan.location || currentLocation}
+                  </strong>
+                  <span style={{ color: "#555047" }}>{scan.activity || scan.status}</span>
+                </div>
+                {scan.date && (
+                  <span style={{ fontSize: "11px", color: "#77736e", whiteSpace: "nowrap" }}>
+                    {scan.date}
+                  </span>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <div style={{ marginTop: "10px", fontSize: "11.5px", color: "#77736e" }}>
+          {shipLabels.hasRealAwb
+            ? `Live transit scan history from ${shipLabels.courier} will appear here as soon as the first hub scan is recorded.`
+            : "Detailed transit checkpoints will appear here automatically once Shiprocket picks up the parcel."}
+        </div>
+      )}
+    </div>
+  );
+}
+
 const getProductCode = (product?: Product | null): string => {
   if (!product) return "";
   const rawSku = product.sku ? String(product.sku).trim() : "";
@@ -785,6 +1163,9 @@ function App() {
   const [trackOtpInput, setTrackOtpInput] = useState("");
   const [trackOtpHint, setTrackOtpHint] = useState("");
   const [trackOtpCooldown, setTrackOtpCooldown] = useState(0);
+  const [trackVerifiedEmail, setTrackVerifiedEmail] = useState("");
+  const [expandedAccountOrderId, setExpandedAccountOrderId] = useState<string | null>(null);
+  const [refreshingAccountTrackId, setRefreshingAccountTrackId] = useState<string | null>(null);
   const [userMatchedOrders, setUserMatchedOrders] = useState<any[]>([]);
   const [cancelModalOrder, setCancelModalOrder] = useState<any | null>(null);
   const [cancelReasonInput, setCancelReasonInput] = useState("");
@@ -1790,6 +2171,7 @@ function App() {
       setTrackOtpInput("");
       setTrackOtpHint("");
       setTrackOtpCooldown(0);
+      setTrackVerifiedEmail("");
     }
     if (typeof window !== "undefined" && !opts?.skipHistory) {
       let targetPath = opts?.path;
@@ -1888,16 +2270,26 @@ function App() {
       });
 
       const found = verifiedRes?.data || verifiedRes;
-      if (!found || !(found.orderId || found._id)) {
+      if (!found || !(found.orderId || found._id) || !doesOrderMatchEmail(found, cleanEmail)) {
         setTrackedOrder(null);
         setUserMatchedOrders([]);
         setTracking(false);
-        setTrackError("No matching order found.");
+        setTrackVerifiedEmail("");
+        setTrackError(
+          cleanOrderNo
+            ? `No orders found matching Order #${cleanOrderNo} and ${cleanEmail}.`
+            : `No orders found matching ${cleanEmail}.`,
+        );
         return;
       }
 
       setTrackedOrder(found);
-      setUserMatchedOrders(Array.isArray(verifiedRes?.otherOrders) ? verifiedRes.otherOrders : []);
+      setTrackVerifiedEmail(cleanEmail);
+      setUserMatchedOrders(
+        Array.isArray(verifiedRes?.otherOrders)
+          ? verifiedRes.otherOrders.filter((o: any) => doesOrderMatchEmail(o, cleanEmail))
+          : [],
+      );
       setTrackError("");
       setTracking(true);
       setTrackOtpSent(false);
@@ -3224,8 +3616,7 @@ function App() {
           {loginMode !== "forgot" && !(loginMode === "login" && authUseOtpOnly) && (
             <label>
               Password
-              <input
-                type="password"
+              <PasswordInput
                 name="password"
                 minLength={6}
                 autoComplete={loginMode === "register" ? "new-password" : "current-password"}
@@ -3258,7 +3649,7 @@ function App() {
               <button
                 type="button"
                 className="switch-login"
-                style={{ fontSize: "12px" }}
+                style={{ fontSize: "12px", fontWeight: 600 }}
                 onClick={() => {
                   setLoginMode("forgot");
                   setAuthStep("credentials");
@@ -3317,8 +3708,7 @@ function App() {
           {loginMode === "forgot" && (
             <label>
               New password
-              <input
-                type="password"
+              <PasswordInput
                 name="newPassword"
                 minLength={6}
                 autoComplete="new-password"
@@ -3408,7 +3798,9 @@ function App() {
       >
         {loginMode === "login"
           ? "New here? Create an account"
-          : "Already part of our world? Sign in"}
+          : loginMode === "forgot"
+            ? "Remembered your password? Back to sign in"
+            : "Already part of our world? Sign in"}
       </button>
     </form>
   );
@@ -3724,11 +4116,9 @@ function App() {
             <button
               className="button button-dark"
               onClick={() => {
-                setTrackOrderNumber(placedOrder.orderId);
-                setTrackEmail(placedOrder.shippingAddress?.email || user?.email || "");
-                setTrackedOrder(placedOrder);
-                setTracking(true);
-                navigate("tracking", { orderId: placedOrder.orderId, preserveTracking: true });
+                setAccountTab("My orders");
+                setExpandedAccountOrderId(placedOrder.orderId);
+                navigate("account");
               }}
             >
               Track package live
@@ -4677,8 +5067,28 @@ function App() {
               <div className="account-orders-list">
                 {userOrders.map((ord: any) => {
                   const statusMeta = getOrderStatusDisplay(ord);
+                  const orderKey = String(ord.orderId || ord._id || "");
+                  const isExpanded = expandedAccountOrderId === orderKey;
+                  const refreshInlineOrder = async () => {
+                    if (!ord.orderId) return;
+                    setRefreshingAccountTrackId(orderKey);
+                    try {
+                      const freshRes = await api.getOrderById(ord.orderId);
+                      const fresh = freshRes?.data || freshRes;
+                      if (fresh && fresh.orderId) {
+                        setUserOrders((prev) =>
+                          prev.map((item) =>
+                            item.orderId === fresh.orderId ? fresh : item,
+                          ),
+                        );
+                      }
+                    } catch (_) {
+                    } finally {
+                      setRefreshingAccountTrackId(null);
+                    }
+                  };
                   return (
-                  <div className="account-order-card" key={ord.orderId || ord._id}>
+                  <div className="account-order-card" key={orderKey}>
                     <div className="account-order-header">
                       <div>
                         <span className="account-order-id">Order #{ord.orderId}</span>
@@ -4751,29 +5161,31 @@ function App() {
                           </button>
                         )}
                         <button
-                          className="button button-dark"
+                          type="button"
+                          className={isExpanded ? "button button-outline" : "button button-dark"}
                           style={{ padding: "7px 14px", fontSize: "11.5px" }}
                           onClick={() => {
-                            setTrackOrderNumber(stripOrderPrefix(ord.orderId));
-                            setTrackEmail(user?.email || ord.userEmail || "");
-                            setTrackedOrder(ord);
-                            setUserMatchedOrders([]);
-                            setTrackError("");
-                            setTracking(true);
-                            navigate("tracking", { orderId: ord.orderId, preserveTracking: true });
-                            if (ord.orderId) {
-                              api.getOrderById(ord.orderId).then((freshRes: any) => {
-                                const fresh = freshRes?.data || freshRes;
-                                if (fresh && fresh.orderId) setTrackedOrder(fresh);
-                              }).catch(() => {});
+                            if (isExpanded) {
+                              setExpandedAccountOrderId(null);
+                            } else {
+                              setExpandedAccountOrderId(orderKey);
+                              refreshInlineOrder();
                             }
                           }}
                         >
-                          Track package live
-                          <Icon name="arrow" size={14} />
+                          {isExpanded ? "Hide tracking" : "Track package live"}
+                          <Icon name={isExpanded ? "close" : "arrow"} size={14} />
                         </button>
                       </div>
                     </div>
+                    {isExpanded && (
+                      <ShiprocketTransitPanel
+                        order={ord}
+                        showHorizontalSteps={true}
+                        onRefresh={refreshInlineOrder}
+                        refreshing={refreshingAccountTrackId === orderKey}
+                      />
+                    )}
                   </div>
                   );
                 })}
@@ -5271,6 +5683,9 @@ function App() {
                     setTrackOrderNumber(stripOrderPrefix(e.target.value));
                     setTrackOtpSent(false);
                     setTrackOtpInput("");
+                    setTrackVerifiedEmail("");
+                    setTracking(false);
+                    setTrackedOrder(null);
                   }}
                   style={{
                     border: "none",
@@ -5299,6 +5714,9 @@ function App() {
                   setTrackEmail(e.target.value);
                   setTrackOtpSent(false);
                   setTrackOtpInput("");
+                  setTrackVerifiedEmail("");
+                  setTracking(false);
+                  setTrackedOrder(null);
                 }}
               />
             </label>
@@ -5434,7 +5852,7 @@ function App() {
             </div>
           )}
 
-          {tracking && trackedOrder && !trackingLoading && (() => {
+          {tracking && trackedOrder && !trackingLoading && trackVerifiedEmail && doesOrderMatchEmail(trackedOrder, trackVerifiedEmail) && (() => {
             const trackedStatusMeta = getOrderStatusDisplay(trackedOrder);
             const rawTimeline =
               trackedOrder.timeline && trackedOrder.timeline.length > 0
@@ -5554,6 +5972,9 @@ function App() {
                   </div>
                 </div>
               </div>
+
+              {/* Live Shiprocket Transit Hub Location & Scan Checkpoints */}
+              <ShiprocketTransitPanel order={trackedOrder} showHorizontalSteps={false} />
 
               {/* Live Timeline Stepper */}
               <div style={{ marginBottom: "24px" }}>

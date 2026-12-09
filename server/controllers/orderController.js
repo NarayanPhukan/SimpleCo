@@ -79,6 +79,46 @@ function applyShiprocketAssignment(order, srInfo) {
       updated = true;
     }
   }
+  const strFields = [
+    ['shiprocketCurrentLocation', srInfo.currentLocation],
+    ['shiprocketCurrentActivity', srInfo.currentActivity],
+    ['shiprocketLastScanAt', srInfo.lastScanAt],
+    ['shiprocketTrackUrl', srInfo.trackUrl],
+    ['shiprocketOrigin', srInfo.origin],
+    ['shiprocketDestination', srInfo.destination]
+  ];
+  for (const [key, val] of strFields) {
+    const clean = String(val || '').trim();
+    if (clean && order[key] !== clean) {
+      order[key] = clean;
+      updated = true;
+    }
+  }
+  if (Array.isArray(srInfo.scans) && srInfo.scans.length > 0) {
+    const prevJson = JSON.stringify(order.shiprocketScans || []);
+    const nextJson = JSON.stringify(srInfo.scans);
+    if (prevJson !== nextJson) {
+      order.shiprocketScans = srInfo.scans;
+      updated = true;
+    }
+  }
+  if (srStatus && order.statusCode !== 'cancelled') {
+    const lowerStatus = String(srStatus).toLowerCase();
+    if (/delivered/i.test(lowerStatus) && order.statusCode !== 'delivered') {
+      order.statusCode = 'delivered';
+      order.statusStage = 4;
+      order.statusLabel = 'Delivered to Doorstep';
+      updated = true;
+    } else if (
+      (/in transit|out for delivery|picked up|shipped|dispatched|reached at destination/i.test(lowerStatus)) &&
+      (order.statusStage || 0) < 3
+    ) {
+      order.statusCode = 'shipped';
+      order.statusStage = 3;
+      order.statusLabel = /out for delivery/i.test(lowerStatus) ? 'Out for Delivery' : 'In Transit with Courier';
+      updated = true;
+    }
+  }
   return updated;
 }
 
@@ -758,11 +798,11 @@ exports.getOrderById = async (req, res) => {
       return res.status(404).json({ success: false, message: `Order #${rawId} not found in the atelier` });
     }
 
-    // Pull live Shiprocket courier, AWB assignment & status if active
+    // Pull live Shiprocket courier, AWB, and live transit scans if active
     if (
       !order.shiprocketCourier ||
       isFakePlaceholderAwb(order.trackingNumber) ||
-      (order.shiprocketOrderId && order.statusCode !== 'cancelled' && order.statusCode !== 'delivered')
+      ((order.shiprocketOrderId || order.trackingNumber) && order.statusCode !== 'cancelled' && order.statusCode !== 'delivered')
     ) {
       try {
         const srLive = await shiprocketService.getShipmentAssignment(order);
@@ -1110,7 +1150,7 @@ exports.trackOrderWithOtp = async (req, res) => {
       if (
         !exact.shiprocketCourier ||
         isFakePlaceholderAwb(exact.trackingNumber) ||
-        (exact.shiprocketOrderId && exact.statusCode !== 'cancelled' && exact.statusCode !== 'delivered')
+        ((exact.shiprocketOrderId || exact.trackingNumber) && exact.statusCode !== 'cancelled' && exact.statusCode !== 'delivered')
       ) {
         try {
           const srLive = await shiprocketService.getShipmentAssignment(exact);
