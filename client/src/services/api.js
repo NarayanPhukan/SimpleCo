@@ -272,7 +272,7 @@ export const api = {
     return res.json();
   },
 
-  async trackOrderWithOtp({ email, orderId, otp, verificationToken }) {
+  async trackOrderWithOtp({ email = '', orderId = '', otp = '', verificationToken = '' } = {}) {
     const clean = String(orderId || '').trim().replace(/^#/, '');
     const res = await requestWithFallback('/orders/track-verified', {
       method: 'POST',

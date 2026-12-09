@@ -561,7 +561,7 @@ function ProductCardItem({
         {product.tag && <span className="product-tag">{product.tag}</span>}
         <button
           className={`wish-button ${isSaved ? "is-saved" : ""}`}
-          onClick={() => onToggleWish(product.id)}
+          onClick={() => onToggleWish(String(product.id))}
           aria-label={`${isSaved ? "Remove from" : "Add to"} wishlist`}
         >
           <Icon name="heart" size={19} />
@@ -6331,7 +6331,7 @@ function App() {
           }
         }}
         onShowToast={(msg: string) => setToast(msg)}
-        onProductCatalogUpdated={() => fetchProducts()}
+        onProductCatalogUpdated={() => window.dispatchEvent(new Event("focus"))}
         onSettingsUpdated={fetchStoreSettings}
       />
       {cancelModalOrder && (
