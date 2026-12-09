@@ -371,22 +371,81 @@ function ShiprocketTransitPanel({
     cancelled: "Cancelled",
   };
   const scans = Array.isArray(order?.shiprocketScans) ? order.shiprocketScans : [];
-  const currentLocation =
-    order?.shiprocketCurrentLocation ||
-    (statusMeta.isCancelled
-      ? "Order Cancelled"
-      : (order?.statusStage || 0) >= 3
-        ? order?.shiprocketDestination || `${order?.shippingAddress?.city || "In Transit"}`
-        : "Studio Atelier · North Lakhimpur, Assam");
-  const currentActivity =
-    order?.shiprocketCurrentActivity ||
-    order?.shiprocketStatus ||
-    statusMeta.label;
+  const combinedStatus = `${order?.shiprocketStatus || ""} ${order?.shiprocketCurrentActivity || ""}`.trim();
+  const isPrePickupStatus =
+    /pickup\s*(generated|scheduled|queued|pending)|awb\s*assigned|ready\s*to\s*ship|\bnew\b|manifest\s*generated/i.test(
+      combinedStatus,
+    ) && !/picked\s*up|shipped|in\s*transit|out\s*for\s*delivery|delivered/i.test(combinedStatus);
+  const isDelivered =
+    statusMeta.isDelivered || Boolean(order?.shiprocketDeliveredAt) || /delivered/i.test(combinedStatus);
+  const isPickedUp = Boolean(
+    !statusMeta.isCancelled &&
+      (order?.shiprocketPickedUp ||
+        scans.length > 0 ||
+        order?.shiprocketPickedAt ||
+        isDelivered ||
+        (/picked\s*up|shipped|in\s*transit|dispatched|out\s*for\s*delivery|reached/i.test(combinedStatus) &&
+          !isPrePickupStatus)),
+  );
+  const pickupScheduledDate = String(order?.shiprocketPickupScheduledDate || "").trim();
+  const pickedAt = String(order?.shiprocketPickedAt || "").trim();
   const originText = order?.shiprocketOrigin || "North Lakhimpur, Assam";
   const destText =
     order?.shiprocketDestination ||
     [order?.shippingAddress?.city, order?.shippingAddress?.state].filter(Boolean).join(", ") ||
     "Destination";
+  const rawCurrentLoc = String(order?.shiprocketCurrentLocation || "").trim();
+  const hasGenuineTransitLocation = Boolean(
+    isPickedUp &&
+      rawCurrentLoc &&
+      (scans.length > 0 ||
+        isDelivered ||
+        rawCurrentLoc.toLowerCase() !== String(order?.shiprocketDestination || "").trim().toLowerCase()),
+  );
+
+  let statusBoxLabel = "ATELIER STATUS";
+  let statusBoxValue = "Preparing at Studio";
+  let statusBoxSub = `Origin: ${originText}`;
+
+  if (statusMeta.isCancelled) {
+    statusBoxLabel = "SHIPMENT STATUS";
+    statusBoxValue = "Order Cancelled";
+    statusBoxSub = order?.cancelledAt ? `Cancelled on ${order.cancelledAt}` : "";
+  } else if (isDelivered) {
+    statusBoxLabel = "DELIVERY STATUS";
+    statusBoxValue = `Delivered · ${destText}`;
+    statusBoxSub = order?.shiprocketDeliveredAt
+      ? `Delivered on ${order.shiprocketDeliveredAt}`
+      : order?.shiprocketLastScanAt || "";
+  } else if (hasGenuineTransitLocation) {
+    statusBoxLabel = "CURRENT REACHED LOCATION";
+    statusBoxValue = rawCurrentLoc;
+    statusBoxSub = order?.shiprocketLastScanAt ? `Updated: ${order.shiprocketLastScanAt}` : "";
+  } else if (isPickedUp) {
+    statusBoxLabel = "PICKUP & TRANSIT STATUS";
+    statusBoxValue = "Package Picked Up";
+    statusBoxSub = pickedAt
+      ? `Picked on ${pickedAt} · ${originText}`
+      : `Collected from ${originText} · Awaiting next hub scan`;
+  } else if (
+    pickupScheduledDate ||
+    /pickup\s*(scheduled|generated|queued)/i.test(combinedStatus) ||
+    shipLabels.hasRealAwb
+  ) {
+    statusBoxLabel = "PICKUP STATUS";
+    statusBoxValue = "Pickup Scheduled";
+    statusBoxSub = pickupScheduledDate
+      ? `Scheduled Date: ${pickupScheduledDate} · ${originText}`
+      : `Scheduled for pickup at ${originText}`;
+  }
+
+  const transitActivityText =
+    !isPickedUp && (pickupScheduledDate || /pickup\s*(scheduled|generated|queued)/i.test(combinedStatus))
+      ? order?.shiprocketStatus || "Pickup Scheduled"
+      : isPickedUp && scans.length === 0 && !isDelivered
+        ? "Package Picked Up · In Transit"
+        : order?.shiprocketCurrentActivity || order?.shiprocketStatus || statusMeta.label;
+  const currentLocation = rawCurrentLoc || originText;
 
   return (
     <div
@@ -540,7 +599,7 @@ function ShiprocketTransitPanel({
         </div>
       )}
 
-      {/* Live Shiprocket Transit Hub / Reached Location */}
+      {/* Live Shiprocket Pickup / Picked / Transit Hub Location */}
       <div
         style={{
           display: "grid",
@@ -554,20 +613,20 @@ function ShiprocketTransitPanel({
       >
         <div>
           <span style={{ fontSize: "10px", textTransform: "uppercase", letterSpacing: "0.06em", color: "#8c8479", display: "block" }}>
-            Current Reached Location
+            {statusBoxLabel}
           </span>
-          <strong style={{ fontSize: "13px", color: "#202020" }}>{currentLocation}</strong>
-          {order?.shiprocketLastScanAt && (
+          <strong style={{ fontSize: "13px", color: "#202020" }}>{statusBoxValue}</strong>
+          {statusBoxSub && (
             <div style={{ fontSize: "11px", color: "#66615b", marginTop: "2px" }}>
-              Updated: {order.shiprocketLastScanAt}
+              {statusBoxSub}
             </div>
           )}
         </div>
         <div>
           <span style={{ fontSize: "10px", textTransform: "uppercase", letterSpacing: "0.06em", color: "#8c8479", display: "block" }}>
-            Transit Activity (Shiprocket)
+            Shiprocket Status &amp; Route
           </span>
-          <strong style={{ fontSize: "12.5px", color: "#263B59" }}>{currentActivity}</strong>
+          <strong style={{ fontSize: "12.5px", color: "#263B59" }}>{transitActivityText}</strong>
           <div style={{ fontSize: "11px", color: "#66615b", marginTop: "2px" }}>
             {originText} → {destText}
           </div>
@@ -643,9 +702,15 @@ function ShiprocketTransitPanel({
         </div>
       ) : (
         <div style={{ marginTop: "10px", fontSize: "11.5px", color: "#77736e" }}>
-          {shipLabels.hasRealAwb
-            ? `Live transit scan history from ${shipLabels.courier} will appear here as soon as the first hub scan is recorded.`
-            : "Detailed transit checkpoints will appear here automatically once Shiprocket picks up the parcel."}
+          {statusMeta.isCancelled
+            ? "Shipment updates stopped as this order has been cancelled."
+            : isPickedUp
+              ? `Package picked up from ${originText}. Live hub-to-hub scan history from ${shipLabels.courier} will appear here as it travels toward ${destText}.`
+              : pickupScheduledDate
+                ? `Pickup is scheduled with ${shipLabels.courier} for ${pickupScheduledDate} from ${originText}. Live hub tracking starts right after pickup.`
+                : shipLabels.hasRealAwb
+                  ? `Pickup generated with ${shipLabels.courier}. Live transit checkpoints will appear here once the courier picks up the package.`
+                  : "Detailed transit checkpoints will appear here automatically once Shiprocket pickup is scheduled and picked up."}
         </div>
       )}
     </div>

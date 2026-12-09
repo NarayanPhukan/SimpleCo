@@ -77,6 +77,10 @@ const orderSchema = new mongoose.Schema({
   shiprocketTrackUrl: { type: String, default: '' },
   shiprocketOrigin: { type: String, default: '' },
   shiprocketDestination: { type: String, default: '' },
+  shiprocketPickupScheduledDate: { type: String, default: '' },
+  shiprocketPickedAt: { type: String, default: '' },
+  shiprocketDeliveredAt: { type: String, default: '' },
+  shiprocketPickedUp: { type: Boolean, default: false },
   shiprocketScans: [
     {
       date: { type: String, default: '' },

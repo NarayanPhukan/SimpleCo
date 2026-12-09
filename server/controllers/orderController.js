@@ -80,12 +80,14 @@ function applyShiprocketAssignment(order, srInfo) {
     }
   }
   const strFields = [
-    ['shiprocketCurrentLocation', srInfo.currentLocation],
     ['shiprocketCurrentActivity', srInfo.currentActivity],
     ['shiprocketLastScanAt', srInfo.lastScanAt],
     ['shiprocketTrackUrl', srInfo.trackUrl],
     ['shiprocketOrigin', srInfo.origin],
-    ['shiprocketDestination', srInfo.destination]
+    ['shiprocketDestination', srInfo.destination],
+    ['shiprocketPickupScheduledDate', srInfo.pickupScheduledDate],
+    ['shiprocketPickedAt', srInfo.pickedAt],
+    ['shiprocketDeliveredAt', srInfo.deliveredAt]
   ];
   for (const [key, val] of strFields) {
     const clean = String(val || '').trim();
@@ -93,6 +95,16 @@ function applyShiprocketAssignment(order, srInfo) {
       order[key] = clean;
       updated = true;
     }
+  }
+  const pickedFlag = Boolean(srInfo.pickedUp);
+  if (Boolean(order.shiprocketPickedUp) !== pickedFlag) {
+    order.shiprocketPickedUp = pickedFlag;
+    updated = true;
+  }
+  const nextLocation = pickedFlag ? String(srInfo.currentLocation || '').trim() : '';
+  if ((order.shiprocketCurrentLocation || '') !== nextLocation) {
+    order.shiprocketCurrentLocation = nextLocation;
+    updated = true;
   }
   if (Array.isArray(srInfo.scans) && srInfo.scans.length > 0) {
     const prevJson = JSON.stringify(order.shiprocketScans || []);
@@ -104,18 +116,27 @@ function applyShiprocketAssignment(order, srInfo) {
   }
   if (srStatus && order.statusCode !== 'cancelled') {
     const lowerStatus = String(srStatus).toLowerCase();
+    const isPrePickupStatus =
+      /pickup\s*(generated|scheduled|queued|pending)|awb\s*assigned|ready\s*to\s*ship|\bnew\b|manifest\s*generated/i.test(lowerStatus) &&
+      !pickedFlag;
     if (/delivered/i.test(lowerStatus) && order.statusCode !== 'delivered') {
       order.statusCode = 'delivered';
       order.statusStage = 4;
       order.statusLabel = 'Delivered to Doorstep';
       updated = true;
     } else if (
+      !isPrePickupStatus &&
+      pickedFlag &&
       (/in transit|out for delivery|picked up|shipped|dispatched|reached at destination/i.test(lowerStatus)) &&
       (order.statusStage || 0) < 3
     ) {
       order.statusCode = 'shipped';
       order.statusStage = 3;
-      order.statusLabel = /out for delivery/i.test(lowerStatus) ? 'Out for Delivery' : 'In Transit with Courier';
+      order.statusLabel = /out for delivery/i.test(lowerStatus)
+        ? 'Out for Delivery'
+        : /picked\s*up/i.test(lowerStatus) && !(srInfo.scans && srInfo.scans.length > 0)
+          ? 'Package Picked Up'
+          : 'In Transit with Courier';
       updated = true;
     }
   }

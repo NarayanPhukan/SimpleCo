@@ -316,6 +316,7 @@ class ShiprocketService {
     let awbCode = '';
     let courierName = '';
     let srStatus = '';
+    let srOrderStatus = '';
     let shipmentId = '';
     let srOrderId = shiprocketOrderId ? String(shiprocketOrderId) : '';
     let etd = '';
@@ -325,6 +326,9 @@ class ShiprocketService {
     let trackUrl = '';
     let origin = '';
     let destination = '';
+    let pickupScheduledDate = '';
+    let pickedAt = '';
+    let deliveredAt = '';
     let scans = [];
 
     const extractTrackingDetails = (td) => {
@@ -338,6 +342,8 @@ class ShiprocketService {
       if (td.track_url) trackUrl = String(td.track_url).trim();
       if (firstTrack.origin) origin = String(firstTrack.origin).trim();
       if (firstTrack.destination) destination = String(firstTrack.destination).trim();
+      if (!pickedAt && firstTrack.pickup_date) pickedAt = String(firstTrack.pickup_date).trim();
+      if (!deliveredAt && firstTrack.delivered_date) deliveredAt = String(firstTrack.delivered_date).trim();
 
       const rawActivities = Array.isArray(td.shipment_track_activities)
         ? td.shipment_track_activities
@@ -361,13 +367,8 @@ class ShiprocketService {
         }
       }
 
-      if (!currentLocation) {
-        currentLocation = String(
-          firstTrack.current_location ||
-          firstTrack.destination ||
-          firstTrack.origin ||
-          ''
-        ).trim();
+      if (!currentLocation && firstTrack.current_location) {
+        currentLocation = String(firstTrack.current_location).trim();
       }
       if (!currentActivity && firstTrack.current_status) {
         currentActivity = String(firstTrack.current_status).trim();
@@ -388,7 +389,13 @@ class ShiprocketService {
         });
         const orderData = res.data?.data;
         if (orderData) {
-          if (orderData.status) srStatus = String(orderData.status);
+          if (orderData.status) {
+            srOrderStatus = String(orderData.status).trim();
+            srStatus = srOrderStatus;
+          }
+          if (orderData.pickup_scheduled_date) {
+            pickupScheduledDate = String(orderData.pickup_scheduled_date).trim();
+          }
           const rawShipments = Array.isArray(orderData.shipments)
             ? orderData.shipments
             : orderData.shipments
@@ -399,8 +406,13 @@ class ShiprocketService {
             shipmentId = String(activeShip.id || activeShip.shipment_id || shipmentId || '');
             awbCode = String(activeShip.awb || activeShip.awb_code || '').trim();
             courierName = String(activeShip.courier_name || activeShip.courier || '').trim();
-            if (activeShip.status) srStatus = String(activeShip.status);
+            if (activeShip.status) srStatus = String(activeShip.status).trim();
             if (activeShip.etd) etd = String(activeShip.etd).trim();
+            if (!pickupScheduledDate && (activeShip.pickup_scheduled_date || activeShip.pickup_generated_date)) {
+              pickupScheduledDate = String(activeShip.pickup_scheduled_date || activeShip.pickup_generated_date).trim();
+            }
+            if (!pickedAt && activeShip.shipped_date) pickedAt = String(activeShip.shipped_date).trim();
+            if (!deliveredAt && activeShip.delivered_date) deliveredAt = String(activeShip.delivered_date).trim();
           }
         }
       } catch (err) {
@@ -409,7 +421,7 @@ class ShiprocketService {
     }
 
     // 2. Fallback / enrich from /courier/track?order_id=...
-    if (orderId && (!awbCode || !courierName || scans.length === 0)) {
+    if (orderId) {
       try {
         const trackRes = await this.trackByOrderId(orderId);
         const root = Array.isArray(trackRes) ? trackRes[0] : trackRes;
@@ -418,7 +430,7 @@ class ShiprocketService {
       } catch (_) {}
     }
 
-    // 3. Always enrich live transit checkpoints from /courier/track/awb/:awb when real AWB exists
+    // 3. Also enrich live transit checkpoints from /courier/track/awb/:awb when real AWB exists
     const candidateAwb = awbCode || (trackingNumber && !/^TRK-.*-IN$/i.test(trackingNumber) && !/^AWB-BGC-/i.test(trackingNumber) ? trackingNumber : '');
     if (candidateAwb) {
       try {
@@ -427,14 +439,39 @@ class ShiprocketService {
       } catch (_) {}
     }
 
-    if (!awbCode && !courierName && !srStatus && !shipmentId && scans.length === 0) return null;
+    const combinedStatus = `${srOrderStatus} ${srStatus} ${currentActivity}`.trim();
+    const isPrePickupStatus =
+      /pickup\s*(generated|scheduled|queued|pending)|awb\s*assigned|ready\s*to\s*ship|\bnew\b|manifest\s*generated/i.test(combinedStatus) &&
+      !/picked\s*up|shipped|in\s*transit|out\s*for\s*delivery|delivered/i.test(combinedStatus);
+    const pickedUp = Boolean(
+      scans.length > 0 ||
+      pickedAt ||
+      deliveredAt ||
+      (/picked\s*up|shipped|in\s*transit|dispatched|out\s*for\s*delivery|reached|delivered/i.test(combinedStatus) && !isPrePickupStatus)
+    );
+
+    if (!pickedUp) {
+      // Never show the customer's destination city when the package is still awaiting pickup
+      currentLocation = '';
+      if (!currentActivity && srOrderStatus) {
+        currentActivity = srOrderStatus;
+      }
+    } else if (!currentLocation && (deliveredAt || /delivered/i.test(combinedStatus)) && destination) {
+      currentLocation = destination;
+    }
+
+    if (!awbCode && !courierName && !srStatus && !shipmentId && scans.length === 0 && !pickupScheduledDate) return null;
     return {
       shiprocketOrderId: srOrderId,
       shiprocketShipmentId: shipmentId,
       awbCode,
       courierName,
-      shiprocketStatus: srStatus,
+      shiprocketStatus: srStatus || srOrderStatus,
       etd,
+      pickupScheduledDate,
+      pickedAt,
+      deliveredAt,
+      pickedUp,
       currentLocation,
       currentActivity,
       lastScanAt,
