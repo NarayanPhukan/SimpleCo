@@ -357,6 +357,63 @@ function PasswordInput({
   );
 }
 
+function SellerEmailErrorBox({
+  message,
+  sellerEmail = "babygurlcrochet@gmail.com",
+  contextSubject,
+  contextBody,
+}: {
+  message: string;
+  sellerEmail?: string;
+  contextSubject?: string;
+  contextBody?: string;
+}) {
+  const cleanSeller = sellerEmail || "babygurlcrochet@gmail.com";
+  const mailtoHref = `mailto:${cleanSeller}?subject=${encodeURIComponent(
+    contextSubject || "Verification Email Assistance — BabyyGurll Crochet",
+  )}&body=${encodeURIComponent(
+    contextBody || "Hello BabyyGurll Crochet,\n\nI was unable to receive my verification email. Please assist.\n",
+  )}`;
+  return (
+    <div
+      role="alert"
+      style={{
+        marginTop: "12px",
+        marginBottom: "12px",
+        padding: "12px 14px",
+        background: "#fff5f5",
+        border: "1px solid #f5c2c0",
+        borderRadius: "6px",
+        color: "#8a221b",
+        fontSize: "12.5px",
+        lineHeight: 1.5,
+        textAlign: "left",
+      }}
+    >
+      <div style={{ fontWeight: 600, marginBottom: "8px" }}>
+        {message || "Unable to send email. Please contact the seller."}
+      </div>
+      <a
+        href={mailtoHref}
+        style={{
+          display: "inline-flex",
+          alignItems: "center",
+          gap: "6px",
+          padding: "7px 14px",
+          background: "#202020",
+          color: "#ffffff",
+          borderRadius: "4px",
+          fontSize: "12px",
+          fontWeight: 500,
+          textDecoration: "none",
+        }}
+      >
+        Contact Seller ({cleanSeller}) →
+      </a>
+    </div>
+  );
+}
+
 function ShiprocketTransitPanel({
   order,
   showHorizontalSteps = false,
@@ -1175,7 +1232,7 @@ function App() {
     otpOnly?: boolean;
   } | null>(null);
   const [authOtpInput, setAuthOtpInput] = useState("");
-  const [authOtpHint, setAuthOtpHint] = useState("");
+  const [authEmailFailed, setAuthEmailFailed] = useState<{ message: string; sellerEmail?: string } | null>(null);
   const [authOtpCooldown, setAuthOtpCooldown] = useState(0);
 
   // Real order and checkout states
@@ -1226,7 +1283,7 @@ function App() {
   const [checkoutOtpToken, setCheckoutOtpToken] = useState("");
   const [checkoutOtpVerifiedEmail, setCheckoutOtpVerifiedEmail] = useState("");
   const [checkoutOtpError, setCheckoutOtpError] = useState("");
-  const [checkoutOtpHint, setCheckoutOtpHint] = useState("");
+  const [checkoutEmailFailed, setCheckoutEmailFailed] = useState<{ message: string; sellerEmail?: string } | null>(null);
   const [checkoutOtpCooldown, setCheckoutOtpCooldown] = useState(0);
 
   const [accountTab, setAccountTab] = useState("Overview");
@@ -1244,7 +1301,7 @@ function App() {
   const [trackError, setTrackError] = useState("");
   const [trackOtpSent, setTrackOtpSent] = useState(false);
   const [trackOtpInput, setTrackOtpInput] = useState("");
-  const [trackOtpHint, setTrackOtpHint] = useState("");
+  const [trackEmailFailed, setTrackEmailFailed] = useState<{ message: string; sellerEmail?: string } | null>(null);
   const [trackOtpCooldown, setTrackOtpCooldown] = useState(0);
   const [trackVerifiedEmail, setTrackVerifiedEmail] = useState("");
   const [expandedAccountOrderId, setExpandedAccountOrderId] = useState<string | null>(null);
@@ -2215,7 +2272,7 @@ function App() {
       setCheckoutOtpVerifiedEmail("");
       setCheckoutOtpSent(false);
       setCheckoutOtpInput("");
-      setCheckoutOtpHint("");
+      setCheckoutEmailFailed(null);
       setCheckoutOtpError("");
     }
   }, [checkoutEmail, user?.email, checkoutOtpVerifiedEmail]);
@@ -2252,7 +2309,7 @@ function App() {
       setTracking(false);
       setTrackOtpSent(false);
       setTrackOtpInput("");
-      setTrackOtpHint("");
+      setTrackEmailFailed(null);
       setTrackOtpCooldown(0);
       setTrackVerifiedEmail("");
     }
@@ -2322,6 +2379,7 @@ function App() {
     try {
       // Step 1: Verify order exists for email (and optional orderId) & send tracking OTP
       if (!trackOtpSent) {
+        setTrackEmailFailed(null);
         const otpRes = await api.sendOtp({
           email: cleanEmail,
           purpose: "tracking",
@@ -2330,11 +2388,6 @@ function App() {
         setTrackOtpSent(true);
         setTrackOtpInput("");
         setTrackOtpCooldown(30);
-        setTrackOtpHint(
-          !otpRes.emailSent && otpRes.previewOtp
-            ? `Email preview OTP (add SMTP/Resend keys in .env for live inbox delivery): ${otpRes.previewOtp}`
-            : "",
-        );
         setToast(otpRes.message || `Verification OTP sent to ${cleanEmail}`);
         return;
       }
@@ -2377,12 +2430,21 @@ function App() {
       setTracking(true);
       setTrackOtpSent(false);
       setTrackOtpInput("");
-      setTrackOtpHint("");
+      setTrackEmailFailed(null);
       if (typeof window !== "undefined" && found.orderId) {
         window.history.replaceState(null, "", `/track/${encodeURIComponent(found.orderId)}`);
       }
     } catch (err: any) {
-      setTrackError(err.message || "Could not verify tracking details. Please try again.");
+      if (err?.emailFailed) {
+        setTrackEmailFailed({
+          message: err.message || "Unable to send verification email. Please contact the seller.",
+          sellerEmail: err.sellerEmail,
+        });
+        setTrackError("");
+      } else {
+        setTrackEmailFailed(null);
+        setTrackError(err.message || "Could not verify tracking details. Please try again.");
+      }
       if (!trackOtpSent) {
         setTrackedOrder(null);
         setTracking(false);
@@ -2421,6 +2483,7 @@ function App() {
         const phone = String(data.get("phone") || "").trim();
 
         const purpose = loginMode === "register" ? "register" : loginMode === "forgot" ? "reset" : "login";
+        setAuthEmailFailed(null);
         const otpRes = await api.sendOtp({
           email,
           purpose,
@@ -2438,11 +2501,6 @@ function App() {
         setAuthStep("otp");
         setAuthOtpInput("");
         setAuthOtpCooldown(30);
-        setAuthOtpHint(
-          !otpRes.emailSent && otpRes.previewOtp
-            ? `Email preview OTP (add SMTP/Resend keys in .env for live inbox delivery): ${otpRes.previewOtp}`
-            : "",
-        );
         setToast(otpRes.message || `Verification OTP sent to ${email}`);
         return;
       }
@@ -2473,7 +2531,7 @@ function App() {
         setAuthStep("credentials");
         setPendingAuthData(null);
         setAuthOtpInput("");
-        setAuthOtpHint("");
+        setAuthEmailFailed(null);
         setLoginMode("login");
         setToast("Password updated! Please sign in with your new password.");
         return;
@@ -2524,7 +2582,7 @@ function App() {
       setAuthStep("credentials");
       setPendingAuthData(null);
       setAuthOtpInput("");
-      setAuthOtpHint("");
+      setAuthEmailFailed(null);
       setUser(loggedInUser);
       setCustomer(loggedInUser.name || loggedInUser.email);
       localStorage.setItem("bgc_auth_user_v2", JSON.stringify(loggedInUser));
@@ -2540,7 +2598,16 @@ function App() {
         setPage("account");
       }
     } catch (err: any) {
-      setAuthError(err.message || "Authentication failed. Please check your details and try again.");
+      if (err?.emailFailed) {
+        setAuthEmailFailed({
+          message: err.message || "Unable to send email. Please contact the seller.",
+          sellerEmail: err.sellerEmail,
+        });
+        setAuthError("");
+      } else {
+        setAuthEmailFailed(null);
+        setAuthError(err.message || "Authentication failed. Please check your details and try again.");
+      }
     } finally {
       setAuthLoading(false);
     }
@@ -2870,7 +2937,7 @@ function App() {
             setCheckoutOtpVerifiedEmail("");
             setCheckoutOtpSent(false);
             setCheckoutOtpInput("");
-            setCheckoutOtpHint("");
+            setCheckoutEmailFailed(null);
             setCheckoutDone(true);
             setToast("Payment verified & order confirmed with love!");
             window.scrollTo({ top: 0, behavior: "smooth" });
@@ -3654,11 +3721,18 @@ function App() {
         </div>
       )}
 
-      {authError && (
+      {authEmailFailed ? (
+        <SellerEmailErrorBox
+          message={authEmailFailed.message}
+          sellerEmail={authEmailFailed.sellerEmail}
+          contextSubject="Account Verification Email Issue — BabyyGurll Crochet"
+          contextBody={`Hello BabyyGurll Crochet,\n\nI was unable to receive my ${loginMode} verification email for ${pendingAuthData?.email || "my account"}. Please help.\n`}
+        />
+      ) : authError ? (
         <div className="auth-error-message" role="alert">
           {authError}
         </div>
-      )}
+      ) : null}
 
       {authStep === "credentials" ? (
         <>
@@ -3767,11 +3841,6 @@ function App() {
             }}
           >
             Code sent to <strong style={{ color: "#202020" }}>{pendingAuthData?.email}</strong>
-            {authOtpHint && (
-              <div style={{ marginTop: "6px", fontSize: "12px", color: "#263B59", fontWeight: 600 }}>
-                {authOtpHint}
-              </div>
-            )}
           </div>
           <label>
             6-digit verification code (OTP)
@@ -3826,7 +3895,7 @@ function App() {
               onClick={() => {
                 setAuthStep("credentials");
                 setAuthOtpInput("");
-                setAuthOtpHint("");
+                setAuthEmailFailed(null);
                 setAuthError("");
               }}
             >
@@ -3840,6 +3909,7 @@ function App() {
               onClick={async () => {
                 if (!pendingAuthData?.email) return;
                 setAuthError("");
+                setAuthEmailFailed(null);
                 try {
                   const purpose =
                     loginMode === "register" ? "register" : loginMode === "forgot" ? "reset" : "login";
@@ -3850,14 +3920,16 @@ function App() {
                     password: loginMode === "login" && !pendingAuthData.otpOnly ? pendingAuthData.password : "",
                   });
                   setAuthOtpCooldown(30);
-                  setAuthOtpHint(
-                    !res.emailSent && res.previewOtp
-                      ? `Email preview OTP (add SMTP/Resend keys in .env for live inbox delivery): ${res.previewOtp}`
-                      : "",
-                  );
                   setToast(res.message || "A new verification code has been sent!");
                 } catch (e: any) {
-                  setAuthError(e.message || "Could not resend OTP");
+                  if (e?.emailFailed) {
+                    setAuthEmailFailed({
+                      message: e.message || "Unable to send email. Please contact the seller.",
+                      sellerEmail: e.sellerEmail,
+                    });
+                  } else {
+                    setAuthError(e.message || "Could not resend OTP");
+                  }
                 }
               }}
             >
@@ -3875,7 +3947,7 @@ function App() {
           setAuthStep("credentials");
           setPendingAuthData(null);
           setAuthOtpInput("");
-          setAuthOtpHint("");
+          setAuthEmailFailed(null);
           setAuthError("");
         }}
       >
@@ -4758,6 +4830,7 @@ function App() {
                     return;
                   }
                   setCheckoutOtpError("");
+                  setCheckoutEmailFailed(null);
                   setCheckoutOtpSending(true);
                   try {
                     const recipientFullName =
@@ -4770,14 +4843,16 @@ function App() {
                     setCheckoutOtpSent(true);
                     setCheckoutOtpInput("");
                     setCheckoutOtpCooldown(30);
-                    setCheckoutOtpHint(
-                      !res.emailSent && res.previewOtp
-                        ? `Email preview OTP (configure SMTP/Resend in .env for live inbox delivery): ${res.previewOtp}`
-                        : "",
-                    );
                     setToast(res.message || `Checkout verification OTP sent to ${targetEmail}`);
                   } catch (err: any) {
-                    setCheckoutOtpError(err.message || "Could not send verification OTP.");
+                    if (err?.emailFailed) {
+                      setCheckoutEmailFailed({
+                        message: err.message || "Unable to send verification email. Please contact the seller.",
+                        sellerEmail: err.sellerEmail,
+                      });
+                    } else {
+                      setCheckoutOtpError(err.message || "Could not send verification OTP.");
+                    }
                   } finally {
                     setCheckoutOtpSending(false);
                   }
@@ -4800,7 +4875,7 @@ function App() {
                     setCheckoutOtpVerified(true);
                     setCheckoutOtpToken(res.verificationToken || "verified");
                     setCheckoutOtpVerifiedEmail(targetEmail);
-                    setCheckoutOtpHint("");
+                    setCheckoutEmailFailed(null);
                     setOrderError("");
                     setToast("Checkout email verified!");
                   } catch (err: any) {
@@ -4854,7 +4929,14 @@ function App() {
                           : `Verify ${targetEmail || "your contact email"} with a 6-digit OTP to confirm your order.`}
                       </p>
 
-                      {checkoutOtpError && (
+                      {checkoutEmailFailed && !isVerifiedForEmail ? (
+                        <SellerEmailErrorBox
+                          message={checkoutEmailFailed.message}
+                          sellerEmail={checkoutEmailFailed.sellerEmail}
+                          contextSubject="Checkout Email Verification Issue — BabyyGurll Crochet"
+                          contextBody={`Hello BabyyGurll Crochet,\n\nI was unable to receive my checkout OTP for ${targetEmail}. Please assist.\n`}
+                        />
+                      ) : checkoutOtpError ? (
                         <div
                           className="auth-error-message"
                           role="alert"
@@ -4862,20 +4944,7 @@ function App() {
                         >
                           {checkoutOtpError}
                         </div>
-                      )}
-
-                      {checkoutOtpHint && !isVerifiedForEmail && (
-                        <div
-                          style={{
-                            marginBottom: "10px",
-                            fontSize: "12px",
-                            color: "#263B59",
-                            fontWeight: 600,
-                          }}
-                        >
-                          {checkoutOtpHint}
-                        </div>
-                      )}
+                      ) : null}
 
                       {!isVerifiedForEmail && (
                         !checkoutOtpSent ? (
@@ -5839,11 +5908,6 @@ function App() {
                   }}
                 >
                   6-digit verification code sent to <strong style={{ color: "#202020" }}>{trackEmail.trim().toLowerCase()}</strong>.
-                  {trackOtpHint && (
-                    <div style={{ marginTop: "6px", fontSize: "12px", color: "#263B59", fontWeight: 600 }}>
-                      {trackOtpHint}
-                    </div>
-                  )}
                 </div>
                 <label>
                   6-digit verification code (OTP)
@@ -5891,7 +5955,7 @@ function App() {
                   onClick={() => {
                     setTrackOtpSent(false);
                     setTrackOtpInput("");
-                    setTrackOtpHint("");
+                    setTrackEmailFailed(null);
                     setTrackError("");
                   }}
                 >
@@ -5906,6 +5970,7 @@ function App() {
                     const cleanEmail = trackEmail.trim().toLowerCase();
                     const cleanOrderNo = formatFullOrderId(trackOrderNumber.trim());
                     setTrackError("");
+                    setTrackEmailFailed(null);
                     try {
                       const res = await api.sendOtp({
                         email: cleanEmail,
@@ -5913,14 +5978,16 @@ function App() {
                         orderId: cleanOrderNo,
                       });
                       setTrackOtpCooldown(30);
-                      setTrackOtpHint(
-                        !res.emailSent && res.previewOtp
-                          ? `Email preview OTP (add SMTP/Resend keys in .env for live inbox delivery): ${res.previewOtp}`
-                          : "",
-                      );
                       setToast(res.message || "A new tracking OTP has been sent!");
                     } catch (e: any) {
-                      setTrackError(e.message || "Could not resend tracking OTP");
+                      if (e?.emailFailed) {
+                        setTrackEmailFailed({
+                          message: e.message || "Unable to send email. Please contact the seller.",
+                          sellerEmail: e.sellerEmail,
+                        });
+                      } else {
+                        setTrackError(e.message || "Could not resend tracking OTP");
+                      }
                     }
                   }}
                 >
@@ -5930,7 +5997,16 @@ function App() {
             )}
           </form>
 
-          {trackError && (
+          {trackEmailFailed ? (
+            <div style={{ marginTop: "18px" }}>
+              <SellerEmailErrorBox
+                message={trackEmailFailed.message}
+                sellerEmail={trackEmailFailed.sellerEmail}
+                contextSubject={`Order Tracking OTP Issue${trackOrderNumber ? ` (#${formatFullOrderId(trackOrderNumber)})` : ""}`}
+                contextBody={`Hello BabyyGurll Crochet,\n\nI was unable to receive my order tracking OTP for ${trackEmail}${trackOrderNumber ? ` (Order #${formatFullOrderId(trackOrderNumber)})` : ""}. Please help.\n`}
+              />
+            </div>
+          ) : trackError ? (
             <div
               className="auth-error-message"
               role="alert"
@@ -5938,7 +6014,7 @@ function App() {
             >
               {trackError}
             </div>
-          )}
+          ) : null}
 
           {trackingLoading && (
             <div

@@ -11,7 +11,8 @@ const {
   normalizePurpose,
   createOrUpdateOtp,
   verifyOtpCode,
-  consumeVerifiedOtp
+  consumeVerifiedOtp,
+  deleteOtpRecord
 } = require('../models/OtpVerification');
 
 function isValidEmail(email) {
@@ -520,18 +521,26 @@ exports.sendOtp = async (req, res) => {
       `[AUTH OTP] (${cleanPurpose}) -> ${targetEmail} | delivered=${Boolean(emailResult.sent)} provider=${emailResult.provider}`
     );
 
+    if (!emailResult.sent) {
+      await deleteOtpRecord(`${cleanPurpose}:${targetEmail}`);
+      return res.status(503).json({
+        success: false,
+        emailSent: false,
+        emailFailed: true,
+        sellerEmail: (process.env.EMAIL_FROM || 'babygurlcrochet@gmail.com').trim(),
+        message: 'Unable to send email. Please contact the seller.',
+        ...(emailResult.error ? { emailError: emailResult.error } : {})
+      });
+    }
+
     res.json({
       success: true,
       email: targetEmail,
       purpose: cleanPurpose,
-      emailSent: Boolean(emailResult.sent),
-      emailConfigured: Boolean(emailResult.configured),
+      emailSent: true,
+      emailConfigured: true,
       provider: emailResult.provider,
-      ...(emailResult.error ? { emailError: emailResult.error } : {}),
-      message: emailResult.sent
-        ? `6-digit verification code sent to ${targetEmail}`
-        : `Verification code ready for ${targetEmail} (${emailResult.error || 'configure HTTPS email or SMTP in .env for live inbox delivery'})`,
-      ...(emailResult.sent ? {} : { previewOtp: otp, otp })
+      message: `6-digit verification code sent to ${targetEmail}`
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });

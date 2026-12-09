@@ -116,8 +116,15 @@ export const api = {
       body: JSON.stringify(payload || {})
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      throw new Error(data.message || 'Failed to send verification code');
+    if (!res.ok || data.emailFailed || data.emailSent === false) {
+      const err = new Error(
+        data.message || 'Unable to send email. Please contact the seller.',
+      );
+      err.emailFailed = Boolean(
+        data.emailFailed || res.status === 503 || data.emailSent === false,
+      );
+      err.sellerEmail = data.sellerEmail || 'babygurlcrochet@gmail.com';
+      throw err;
     }
     return data;
   },
