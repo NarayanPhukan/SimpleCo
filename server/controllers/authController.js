@@ -1,5 +1,31 @@
 const User = require('../models/User');
 
+function ensureSingleDefaultAddress(user) {
+  if (!user || !Array.isArray(user.savedAddresses) || user.savedAddresses.length === 0) {
+    return false;
+  }
+  const defaultIndices = [];
+  user.savedAddresses.forEach((addr, idx) => {
+    if (addr && addr.isDefault) {
+      defaultIndices.push(idx);
+    }
+  });
+  const keepIdx = defaultIndices.length > 0 ? defaultIndices[defaultIndices.length - 1] : 0;
+  let changed = false;
+  user.savedAddresses.forEach((addr, idx) => {
+    if (!addr) return;
+    const shouldBeDefault = idx === keepIdx;
+    if (Boolean(addr.isDefault) !== shouldBeDefault) {
+      addr.isDefault = shouldBeDefault;
+      changed = true;
+    }
+  });
+  if (changed && typeof user.markModified === 'function') {
+    user.markModified('savedAddresses');
+  }
+  return changed;
+}
+
 // @desc    Register a new user
 // @route   POST /api/auth/register
 exports.register = async (req, res) => {
@@ -75,6 +101,10 @@ exports.login = async (req, res) => {
         }
       }
 
+      if (ensureSingleDefaultAddress(user) && typeof user.save === 'function') {
+        await user.save();
+      }
+
       return res.json({
         success: true,
         message: 'Logged in successfully as Administrator',
@@ -90,6 +120,10 @@ exports.login = async (req, res) => {
 
     if (user.password !== password) {
       return res.status(401).json({ success: false, message: 'Incorrect password' });
+    }
+
+    if (ensureSingleDefaultAddress(user) && typeof user.save === 'function') {
+      await user.save();
     }
 
     res.json({
@@ -124,6 +158,9 @@ exports.getMe = async (req, res) => {
         savedAddresses: []
       });
     }
+    if (ensureSingleDefaultAddress(user) && typeof user.save === 'function') {
+      await user.save();
+    }
     res.json({
       success: true,
       data: user,
@@ -148,12 +185,17 @@ exports.addAddress = async (req, res) => {
       return res.status(404).json({ success: false, message: 'User not found' });
     }
 
-    if (address.isDefault || user.savedAddresses.length === 0) {
-      user.savedAddresses.forEach(a => { a.isDefault = false; });
-      address.isDefault = true;
+    const nextAddress = { ...(address || {}) };
+    if (nextAddress.isDefault || user.savedAddresses.length === 0) {
+      user.savedAddresses.forEach((a) => { a.isDefault = false; });
+      nextAddress.isDefault = true;
     }
 
-    user.savedAddresses.push(address);
+    user.savedAddresses.push(nextAddress);
+    ensureSingleDefaultAddress(user);
+    if (typeof user.markModified === 'function') {
+      user.markModified('savedAddresses');
+    }
     await user.save();
 
     res.status(201).json({ success: true, data: user.savedAddresses });
@@ -176,16 +218,22 @@ exports.updateAddress = async (req, res) => {
       return res.status(404).json({ success: false, message: 'User not found' });
     }
 
-    const addr = user.savedAddresses.id(req.params.id);
+    const addr = typeof user.savedAddresses.id === 'function'
+      ? user.savedAddresses.id(req.params.id)
+      : user.savedAddresses.find((a) => String(a._id) === String(req.params.id));
     if (!addr) {
       return res.status(404).json({ success: false, message: 'Address not found' });
     }
 
-    if (address.isDefault) {
-      user.savedAddresses.forEach(a => { a.isDefault = false; });
+    if (address && address.isDefault) {
+      user.savedAddresses.forEach((a) => { a.isDefault = false; });
     }
 
     Object.assign(addr, address);
+    ensureSingleDefaultAddress(user);
+    if (typeof user.markModified === 'function') {
+      user.markModified('savedAddresses');
+    }
     await user.save();
 
     res.json({ success: true, data: user.savedAddresses });
@@ -207,11 +255,22 @@ exports.deleteAddress = async (req, res) => {
       return res.status(404).json({ success: false, message: 'User not found' });
     }
 
-    const wasDefault = user.savedAddresses.id(req.params.id)?.isDefault;
-    user.savedAddresses.pull({ _id: req.params.id });
+    const target = typeof user.savedAddresses.id === 'function'
+      ? user.savedAddresses.id(req.params.id)
+      : user.savedAddresses.find((a) => String(a._id) === String(req.params.id));
+    const wasDefault = target?.isDefault;
+    if (typeof user.savedAddresses.pull === 'function') {
+      user.savedAddresses.pull({ _id: req.params.id });
+    } else {
+      user.savedAddresses = user.savedAddresses.filter((a) => String(a._id) !== String(req.params.id));
+    }
 
     if (wasDefault && user.savedAddresses.length > 0) {
       user.savedAddresses[0].isDefault = true;
+    }
+    ensureSingleDefaultAddress(user);
+    if (typeof user.markModified === 'function') {
+      user.markModified('savedAddresses');
     }
 
     await user.save();
@@ -235,9 +294,18 @@ exports.setDefaultAddress = async (req, res) => {
       return res.status(404).json({ success: false, message: 'User not found' });
     }
 
-    user.savedAddresses.forEach(a => {
-      a.isDefault = (a._id.toString() === req.params.id);
+    const targetExists = user.savedAddresses.some((a) => String(a._id) === String(req.params.id));
+    if (!targetExists) {
+      return res.status(404).json({ success: false, message: 'Address not found' });
+    }
+
+    user.savedAddresses.forEach((a) => {
+      a.isDefault = (String(a._id) === String(req.params.id));
     });
+    ensureSingleDefaultAddress(user);
+    if (typeof user.markModified === 'function') {
+      user.markModified('savedAddresses');
+    }
 
     await user.save();
     res.json({ success: true, data: user.savedAddresses });

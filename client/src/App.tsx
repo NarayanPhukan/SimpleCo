@@ -477,6 +477,21 @@ interface UserProfile {
   isAdmin?: boolean;
 }
 
+function normalizeSavedAddresses(addresses?: SavedAddress[] | null): SavedAddress[] {
+  if (!Array.isArray(addresses) || addresses.length === 0) return [];
+  const cleaned = addresses.filter((a) => a && (a.street || a.zip || a.city));
+  if (cleaned.length === 0) return [];
+  let defaultIdx = -1;
+  cleaned.forEach((a, idx) => {
+    if (a.isDefault) defaultIdx = idx;
+  });
+  if (defaultIdx === -1) defaultIdx = 0;
+  return cleaned.map((a, idx) => ({
+    ...a,
+    isDefault: idx === defaultIdx,
+  }));
+}
+
 type CartItem = { product: Product; quantity: number; color: string };
 type Panel = "bag" | "search" | "account" | "menu" | null;
 
@@ -662,7 +677,12 @@ function App() {
   const [user, setUser] = useState<UserProfile | null>(() => {
     try {
       const stored = localStorage.getItem("bgc_auth_user_v2");
-      return stored ? JSON.parse(stored) : null;
+      if (!stored) return null;
+      const parsed = JSON.parse(stored);
+      if (parsed && Array.isArray(parsed.savedAddresses)) {
+        parsed.savedAddresses = normalizeSavedAddresses(parsed.savedAddresses);
+      }
+      return parsed;
     } catch {
       return null;
     }
@@ -722,8 +742,13 @@ function App() {
   const [checkoutPin, setCheckoutPin] = useState("787001");
   const [checkoutState, setCheckoutState] = useState("Assam");
   const [checkoutPhone, setCheckoutPhone] = useState("");
+  const [checkoutAddressMode, setCheckoutAddressMode] = useState<"saved" | "new">("saved");
+  const [selectedSavedAddressKey, setSelectedSavedAddressKey] = useState("");
+  const [saveNewCheckoutAddress, setSaveNewCheckoutAddress] = useState(false);
 
   const [accountTab, setAccountTab] = useState("Overview");
+  const [showNewAddressForm, setShowNewAddressForm] = useState(false);
+  const [addressActionId, setAddressActionId] = useState<string | null>(null);
   const [studioFlowers, setStudioFlowers] = useState("Roses");
   const [studioPalette, setStudioPalette] = useState("Ivory & sage");
   const [studioSize, setStudioSize] = useState("Classic · 5 stems");
@@ -1557,26 +1582,87 @@ function App() {
     };
   }, [panel]);
 
-  // Prefill checkout fields from authenticated user profile and saved address
+  // Sync fresh savedAddresses from backend when viewing Account or Checkout
   useEffect(() => {
-    if (user) {
-      if (user.email) setCheckoutEmail(user.email);
-      if (user.name) {
-        const parts = user.name.trim().split(" ");
-        setCheckoutFirstName(parts[0] || "");
-        setCheckoutLastName(parts.slice(1).join(" ") || "");
-      }
-      if (user.phone) setCheckoutPhone(user.phone);
-      if (user.savedAddresses && user.savedAddresses.length > 0) {
-        const defaultAddr = user.savedAddresses.find((a) => a.isDefault) || user.savedAddresses[0];
-        if (defaultAddr.street) setCheckoutStreet(defaultAddr.street);
-        if (defaultAddr.city) setCheckoutCity(defaultAddr.city);
-        if (defaultAddr.zip) setCheckoutPin(defaultAddr.zip);
-        if (defaultAddr.state) setCheckoutState(defaultAddr.state);
-        if (defaultAddr.phone && !checkoutPhone) setCheckoutPhone(defaultAddr.phone);
+    if (!user?.email || (page !== "account" && page !== "checkout")) return;
+    let active = true;
+    api
+      .getMe(user.email)
+      .then((res: any) => {
+        if (!active) return;
+        const fresh = res?.user || res?.data;
+        if (!fresh) return;
+        const normalized = normalizeSavedAddresses(fresh.savedAddresses);
+        setUser((prev) => {
+          if (!prev) return prev;
+          const updated: UserProfile = {
+            ...prev,
+            name: fresh.name || prev.name,
+            phone: fresh.phone || prev.phone,
+            memberTier: fresh.memberTier || prev.memberTier,
+            memberSince: fresh.memberSince || prev.memberSince,
+            savedAddresses: normalized,
+            isAdmin: prev.isAdmin,
+          };
+          try {
+            localStorage.setItem("bgc_auth_user_v2", JSON.stringify(updated));
+          } catch {}
+          return updated;
+        });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [user?.email, page]);
+
+  // Reset checkout address selection mode when entering checkout page
+  useEffect(() => {
+    if (page === "checkout") {
+      const savedList = normalizeSavedAddresses(user?.savedAddresses);
+      setCheckoutAddressMode(savedList.length > 0 ? "saved" : "new");
+      setSaveNewCheckoutAddress(savedList.length === 0);
+      if (savedList.length > 0) {
+        const defaultIdx = savedList.findIndex((a) => a.isDefault);
+        const pickedIdx = defaultIdx >= 0 ? defaultIdx : 0;
+        const picked = savedList[pickedIdx];
+        setSelectedSavedAddressKey(picked._id || String(pickedIdx));
+      } else {
+        setSelectedSavedAddressKey("");
       }
     }
-  }, [user]);
+  }, [page]);
+
+  // Prefill checkout fields from authenticated user profile and selected saved address
+  useEffect(() => {
+    if (!user) return;
+    if (user.email) setCheckoutEmail(user.email);
+    if (user.name) {
+      const parts = user.name.trim().split(" ");
+      setCheckoutFirstName(parts[0] || "");
+      setCheckoutLastName(parts.slice(1).join(" ") || "");
+    }
+    const savedList = normalizeSavedAddresses(user.savedAddresses);
+    if (savedList.length > 0 && checkoutAddressMode === "saved") {
+      const matchedIdx = savedList.findIndex(
+        (a, idx) => (a._id || String(idx)) === selectedSavedAddressKey,
+      );
+      const defaultIdx = savedList.findIndex((a) => a.isDefault);
+      const targetIdx = matchedIdx >= 0 ? matchedIdx : defaultIdx >= 0 ? defaultIdx : 0;
+      const chosen = savedList[targetIdx];
+      const chosenKey = chosen._id || String(targetIdx);
+      if (selectedSavedAddressKey !== chosenKey) {
+        setSelectedSavedAddressKey(chosenKey);
+      }
+      setCheckoutStreet(chosen.street || "");
+      setCheckoutCity(chosen.city || "North Lakhimpur");
+      setCheckoutPin(chosen.zip || "787001");
+      setCheckoutState(chosen.state || "Assam");
+      setCheckoutPhone(chosen.phone || user.phone || "");
+    } else if (savedList.length === 0 && user.phone && !checkoutPhone) {
+      setCheckoutPhone(user.phone);
+    }
+  }, [user, checkoutAddressMode, selectedSavedAddressKey]);
 
   // Route guard: checkout requires customer authentication
   useEffect(() => {
@@ -1874,6 +1960,10 @@ function App() {
         setToast(`Welcome back, ${loggedInUser.name || "lovely"}!`);
       }
 
+      if (Array.isArray(loggedInUser.savedAddresses)) {
+        loggedInUser.savedAddresses = normalizeSavedAddresses(loggedInUser.savedAddresses);
+      }
+
       setUser(loggedInUser);
       setCustomer(loggedInUser.name || loggedInUser.email);
       localStorage.setItem("bgc_auth_user_v2", JSON.stringify(loggedInUser));
@@ -2157,6 +2247,36 @@ function App() {
 
             const res = await api.createOrder(orderPayload);
             const created = res.order || res.data || orderPayload;
+            const currentSaved = normalizeSavedAddresses(user.savedAddresses);
+            if (
+              saveNewCheckoutAddress &&
+              user.email &&
+              orderPayload.shippingAddress.street &&
+              (currentSaved.length === 0 || checkoutAddressMode === "new")
+            ) {
+              api
+                .addAddress(user.email, {
+                  ...orderPayload.shippingAddress,
+                  isDefault: currentSaved.length === 0,
+                })
+                .then((addrRes: any) => {
+                  const list = normalizeSavedAddresses(
+                    addrRes?.data || addrRes?.savedAddresses || [
+                      ...currentSaved,
+                      { ...orderPayload.shippingAddress, isDefault: currentSaved.length === 0 },
+                    ],
+                  );
+                  setUser((prev) => {
+                    if (!prev) return prev;
+                    const updated = { ...prev, savedAddresses: list };
+                    try {
+                      localStorage.setItem("bgc_auth_user_v2", JSON.stringify(updated));
+                    } catch {}
+                    return updated;
+                  });
+                })
+                .catch(() => {});
+            }
             const now = new Date();
             const dateCode = now.getFullYear().toString().slice(-2) +
               String(now.getMonth() + 1).padStart(2, "0") +
@@ -3401,69 +3521,307 @@ function App() {
                 </label>
               </div>
               <h3>02 · A place to call home</h3>
-              <label>
-                Street address
-                <input
-                  required
-                  autoComplete="street-address"
-                  value={checkoutStreet}
-                  onChange={(e) => setCheckoutStreet(e.target.value)}
-                  placeholder="House / Flat / Street / Landmark"
-                />
-              </label>
-              <div className="form-row">
-                <label>
-                  City
-                  <input
-                    required
-                    autoComplete="address-level2"
-                    value={checkoutCity}
-                    onChange={(e) => setCheckoutCity(e.target.value)}
-                    placeholder="e.g. North Lakhimpur"
-                  />
-                </label>
-                <label>
-                  PIN code (6 digits)
-                  <input
-                    required
-                    pattern="[0-9]{6}"
-                    maxLength={6}
-                    inputMode="numeric"
-                    autoComplete="postal-code"
-                    value={checkoutPin}
-                    onChange={(e) => setCheckoutPin(e.target.value.replace(/[^0-9]/g, ""))}
-                    placeholder="787001"
-                  />
-                </label>
-              </div>
-              <div className="form-row">
-                <label>
-                  State
-                  <input
-                    required
-                    autoComplete="address-level1"
-                    value={checkoutState}
-                    onChange={(e) => setCheckoutState(e.target.value)}
-                  />
-                </label>
-                <label>
-                  Country
-                  <select defaultValue="India">
-                    <option value="India">India</option>
-                  </select>
-                </label>
-              </div>
-              <label>
-                Phone number
-                <input
-                  type="tel"
-                  required
-                  autoComplete="tel"
-                  placeholder="+91 88223 61549"
-                  value={checkoutPhone}
-                  onChange={(e) => setCheckoutPhone(e.target.value)}
-                />
-              </label>
+              {(() => {
+                const savedAddresses = normalizeSavedAddresses(user?.savedAddresses);
+                const hasSavedAddresses = savedAddresses.length > 0;
+                const defaultIdx = savedAddresses.findIndex((a) => a.isDefault);
+                const activeIdx = Math.max(
+                  0,
+                  savedAddresses.findIndex((a, idx) => (a._id || String(idx)) === selectedSavedAddressKey),
+                );
+                const effectiveSavedIdx =
+                  selectedSavedAddressKey &&
+                  savedAddresses.some((a, idx) => (a._id || String(idx)) === selectedSavedAddressKey)
+                    ? activeIdx
+                    : defaultIdx >= 0
+                      ? defaultIdx
+                      : 0;
+                const selectedSavedAddr = savedAddresses[effectiveSavedIdx];
+
+                const selectSavedCard = (addr: SavedAddress, key: string) => {
+                  setCheckoutAddressMode("saved");
+                  setSelectedSavedAddressKey(key);
+                  setCheckoutStreet(addr.street || "");
+                  setCheckoutCity(addr.city || "North Lakhimpur");
+                  setCheckoutPin(addr.zip || "787001");
+                  setCheckoutState(addr.state || "Assam");
+                  setCheckoutPhone(addr.phone || user?.phone || "");
+                };
+
+                const renderAddressInputs = (allowSaveOption: boolean) => (
+                  <div style={{ display: "flex", flexDirection: "column", gap: "14px", marginTop: hasSavedAddresses ? "12px" : 0 }}>
+                    <label>
+                      Street address
+                      <input
+                        required
+                        autoComplete="street-address"
+                        value={checkoutStreet}
+                        onChange={(e) => setCheckoutStreet(e.target.value)}
+                        placeholder="House / Flat / Street / Landmark"
+                      />
+                    </label>
+                    <div className="form-row">
+                      <label>
+                        City
+                        <input
+                          required
+                          autoComplete="address-level2"
+                          value={checkoutCity}
+                          onChange={(e) => setCheckoutCity(e.target.value)}
+                          placeholder="e.g. North Lakhimpur"
+                        />
+                      </label>
+                      <label>
+                        PIN code (6 digits)
+                        <input
+                          required
+                          pattern="[0-9]{6}"
+                          maxLength={6}
+                          inputMode="numeric"
+                          autoComplete="postal-code"
+                          value={checkoutPin}
+                          onChange={(e) => setCheckoutPin(e.target.value.replace(/[^0-9]/g, ""))}
+                          placeholder="787001"
+                        />
+                      </label>
+                    </div>
+                    <div className="form-row">
+                      <label>
+                        State
+                        <input
+                          required
+                          autoComplete="address-level1"
+                          value={checkoutState}
+                          onChange={(e) => setCheckoutState(e.target.value)}
+                        />
+                      </label>
+                      <label>
+                        Country
+                        <select defaultValue="India">
+                          <option value="India">India</option>
+                        </select>
+                      </label>
+                    </div>
+                    <label>
+                      Phone number
+                      <input
+                        type="tel"
+                        required
+                        autoComplete="tel"
+                        placeholder="+91 88223 61549"
+                        value={checkoutPhone}
+                        onChange={(e) => setCheckoutPhone(e.target.value)}
+                      />
+                    </label>
+                    {allowSaveOption && (
+                      <label
+                        style={{
+                          display: "flex",
+                          flexDirection: "row",
+                          alignItems: "center",
+                          gap: "10px",
+                          fontSize: "12.5px",
+                          color: "#555047",
+                          cursor: "pointer",
+                          marginTop: "2px",
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={saveNewCheckoutAddress}
+                          onChange={(e) => setSaveNewCheckoutAddress(e.target.checked)}
+                          style={{ width: "16px", height: "16px", accentColor: "#202020", cursor: "pointer" }}
+                        />
+                        <span>
+                          {hasSavedAddresses
+                            ? "Save this new address to my account"
+                            : "Save as my default delivery address for future orders"}
+                        </span>
+                      </label>
+                    )}
+                  </div>
+                );
+
+                if (!hasSavedAddresses) {
+                  return renderAddressInputs(true);
+                }
+
+                return (
+                  <div style={{ display: "flex", flexDirection: "column", gap: "12px", marginBottom: "8px" }}>
+                    {/* Option 1: Saved / Default address */}
+                    <div
+                      className={`payment-option-card ${checkoutAddressMode === "saved" ? "selected" : ""}`}
+                      onClick={() => {
+                        if (selectedSavedAddr) {
+                          selectSavedCard(
+                            selectedSavedAddr,
+                            selectedSavedAddr._id || String(effectiveSavedIdx),
+                          );
+                        }
+                      }}
+                      style={{
+                        padding: "16px 18px",
+                        background: checkoutAddressMode === "saved" ? "#fbf9f5" : "#ffffff",
+                        border: checkoutAddressMode === "saved" ? "1.5px solid #202020" : "1px solid #e4ddd3",
+                        borderRadius: "6px",
+                        cursor: "pointer",
+                        transition: "all 0.15s ease",
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                          <input
+                            type="radio"
+                            id="checkout-address-saved"
+                            name="checkoutAddressOption"
+                            value="saved"
+                            checked={checkoutAddressMode === "saved"}
+                            onChange={() => {
+                              if (selectedSavedAddr) {
+                                selectSavedCard(
+                                  selectedSavedAddr,
+                                  selectedSavedAddr._id || String(effectiveSavedIdx),
+                                );
+                              }
+                            }}
+                            style={{ accentColor: "#202020", width: "17px", height: "17px", cursor: "pointer" }}
+                          />
+                          <label
+                            htmlFor="checkout-address-saved"
+                            style={{ fontWeight: 600, color: "#202020", cursor: "pointer", fontSize: "13.5px" }}
+                          >
+                            {selectedSavedAddr?.recipientName || user?.name || "Saved Address"}
+                          </label>
+                        </div>
+                        {selectedSavedAddr?.isDefault && (
+                          <span
+                            style={{
+                              fontSize: "11px",
+                              fontWeight: 600,
+                              color: "#202020",
+                              background: "#ede6da",
+                              padding: "3px 8px",
+                              borderRadius: "999px",
+                              letterSpacing: "0.02em",
+                            }}
+                          >
+                            Default
+                          </span>
+                        )}
+                      </div>
+                      {selectedSavedAddr && (
+                        <div style={{ margin: "6px 0 0 27px", fontSize: "12.5px", color: "#555047", lineHeight: 1.5 }}>
+                          <div>
+                            {selectedSavedAddr.street}, {selectedSavedAddr.city}, {selectedSavedAddr.state} — {selectedSavedAddr.zip}
+                          </div>
+                          {selectedSavedAddr.phone && (
+                            <div style={{ fontSize: "11.5px", color: "#77736e", marginTop: "2px" }}>
+                              {selectedSavedAddr.phone}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                      {savedAddresses.length > 1 && (
+                        <div
+                          onClick={(e) => e.stopPropagation()}
+                          style={{
+                            display: "flex",
+                            flexWrap: "wrap",
+                            gap: "8px",
+                            marginTop: "10px",
+                            marginLeft: "27px",
+                          }}
+                        >
+                          {savedAddresses.map((addr, idx) => {
+                            const addrKey = addr._id || String(idx);
+                            const isActive =
+                              checkoutAddressMode === "saved" &&
+                              (selectedSavedAddr?._id || String(effectiveSavedIdx)) === addrKey;
+                            return (
+                              <button
+                                key={addrKey}
+                                type="button"
+                                onClick={() => selectSavedCard(addr, addrKey)}
+                                style={{
+                                  padding: "5px 10px",
+                                  borderRadius: "4px",
+                                  fontSize: "11.5px",
+                                  fontWeight: isActive ? 600 : 500,
+                                  cursor: "pointer",
+                                  border: isActive ? "1px solid #202020" : "1px solid #dcd7ce",
+                                  background: isActive ? "#202020" : "#ffffff",
+                                  color: isActive ? "#ffffff" : "#555047",
+                                }}
+                              >
+                                {addr.city || `Address ${idx + 1}`}
+                                {addr.isDefault ? " · Default" : ""}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Option 2: Add new address */}
+                    <div
+                      className={`payment-option-card ${checkoutAddressMode === "new" ? "selected" : ""}`}
+                      onClick={() => {
+                        if (checkoutAddressMode !== "new") {
+                          setCheckoutAddressMode("new");
+                          setCheckoutStreet("");
+                          setCheckoutCity("");
+                          setCheckoutPin("");
+                          setCheckoutState("Assam");
+                          setCheckoutPhone(user?.phone || "");
+                          setSaveNewCheckoutAddress(false);
+                        }
+                      }}
+                      style={{
+                        padding: "16px 18px",
+                        background: checkoutAddressMode === "new" ? "#fbf9f5" : "#ffffff",
+                        border: checkoutAddressMode === "new" ? "1.5px solid #202020" : "1px solid #e4ddd3",
+                        borderRadius: "6px",
+                        cursor: "pointer",
+                        transition: "all 0.15s ease",
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                        <input
+                          type="radio"
+                          id="checkout-address-new"
+                          name="checkoutAddressOption"
+                          value="new"
+                          checked={checkoutAddressMode === "new"}
+                          onChange={() => {
+                            setCheckoutAddressMode("new");
+                            setCheckoutStreet("");
+                            setCheckoutCity("");
+                            setCheckoutPin("");
+                            setCheckoutState("Assam");
+                            setCheckoutPhone(user?.phone || "");
+                            setSaveNewCheckoutAddress(false);
+                          }}
+                          style={{ accentColor: "#202020", width: "17px", height: "17px", cursor: "pointer" }}
+                        />
+                        <label
+                          htmlFor="checkout-address-new"
+                          style={{ fontWeight: 600, color: "#202020", cursor: "pointer", fontSize: "13.5px" }}
+                        >
+                          Add new address
+                        </label>
+                      </div>
+                      <p style={{ margin: "4px 0 0 27px", fontSize: "12px", color: "#66615b" }}>
+                        Deliver this order to a different address
+                      </p>
+                      {checkoutAddressMode === "new" && (
+                        <div onClick={(e) => e.stopPropagation()}>
+                          {renderAddressInputs(true)}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
               <h3>03 · Delivery Method</h3>
               {(() => {
                 const stdOpt = shippingInfo?.options?.standard;
@@ -3971,121 +4329,296 @@ function App() {
               </div>
             )
           ) : accountTab === "Saved addresses" ? (
-            <div>
-              {user?.savedAddresses && user.savedAddresses.length > 0 && (
-                <div style={{ marginBottom: 24 }}>
-                  <span className="eyebrow">YOUR SAVED ADDRESS</span>
-                  {user.savedAddresses.map((addr, idx) => (
-                    <div
-                      key={addr._id || idx}
-                      style={{
-                        padding: "14px 16px",
-                        border: "1px solid #e4ddd3",
-                        borderRadius: "6px",
-                        background: "#fff",
-                        marginTop: "10px",
+            (() => {
+              const savedAddresses = normalizeSavedAddresses(user?.savedAddresses);
+              const hasSaved = savedAddresses.length > 0;
+              const persistAddresses = (list: SavedAddress[]) => {
+                if (!user) return;
+                const normalized = normalizeSavedAddresses(list);
+                const updatedUser = { ...user, savedAddresses: normalized };
+                setUser(updatedUser);
+                try {
+                  localStorage.setItem("bgc_auth_user_v2", JSON.stringify(updatedUser));
+                } catch {}
+              };
+
+              return (
+                <div>
+                  {hasSaved && (
+                    <div style={{ marginBottom: showNewAddressForm ? 28 : 12 }}>
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: "12px",
+                          flexWrap: "wrap",
+                        }}
+                      >
+                        <span className="eyebrow">
+                          YOUR SAVED ADDRESS{savedAddresses.length > 1 ? "ES" : ""}
+                        </span>
+                        <button
+                          type="button"
+                          className="button button-outline"
+                          style={{ padding: "8px 14px", fontSize: "12px" }}
+                          onClick={() => setShowNewAddressForm((v) => !v)}
+                        >
+                          {showNewAddressForm ? "Cancel" : "+ Add new address"}
+                        </button>
+                      </div>
+                      {savedAddresses.map((addr, idx) => {
+                        const cardId = addr._id || String(idx);
+                        const isBusy = addressActionId === cardId;
+                        return (
+                          <div
+                            key={cardId}
+                            style={{
+                              padding: "14px 16px",
+                              border: addr.isDefault ? "1.5px solid #202020" : "1px solid #e4ddd3",
+                              borderRadius: "6px",
+                              background: "#fff",
+                              marginTop: "10px",
+                              display: "flex",
+                              justifyContent: "space-between",
+                              alignItems: "flex-start",
+                              gap: "14px",
+                              flexWrap: "wrap",
+                            }}
+                          >
+                            <div>
+                              <strong style={{ display: "inline-flex", alignItems: "center", gap: "8px", color: "#202020", fontSize: "13px" }}>
+                                <span>{addr.recipientName}</span>
+                                {addr.isDefault && (
+                                  <span
+                                    style={{
+                                      fontSize: "11px",
+                                      fontWeight: 600,
+                                      background: "#ede6da",
+                                      color: "#202020",
+                                      padding: "2px 8px",
+                                      borderRadius: "999px",
+                                    }}
+                                  >
+                                    Default
+                                  </span>
+                                )}
+                              </strong>
+                              <p style={{ margin: "4px 0", fontSize: "12.5px", color: "#555047" }}>
+                                {addr.street}, {addr.city}, {addr.state} - {addr.zip}
+                              </p>
+                              <span style={{ fontSize: "11.5px", color: "#77736e" }}>{addr.phone}</span>
+                            </div>
+                            <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                              {!addr.isDefault && (
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={async () => {
+                                    if (!user?.email) return;
+                                    setAddressActionId(cardId);
+                                    try {
+                                      if (addr._id) {
+                                        const res = await api.setDefaultAddress(user.email, addr._id);
+                                        const list = res?.data || res?.savedAddresses;
+                                        if (Array.isArray(list)) {
+                                          persistAddresses(list);
+                                        } else {
+                                          persistAddresses(
+                                            savedAddresses.map((a, i) => ({ ...a, isDefault: i === idx })),
+                                          );
+                                        }
+                                      } else {
+                                        persistAddresses(
+                                          savedAddresses.map((a, i) => ({ ...a, isDefault: i === idx })),
+                                        );
+                                      }
+                                      setToast("Default address updated!");
+                                    } catch (e: any) {
+                                      setToast(e?.message || "Could not update default address");
+                                    } finally {
+                                      setAddressActionId(null);
+                                    }
+                                  }}
+                                  style={{
+                                    padding: "6px 10px",
+                                    fontSize: "11.5px",
+                                    borderRadius: "4px",
+                                    border: "1px solid #dcd7ce",
+                                    background: "#faf9f5",
+                                    color: "#202020",
+                                    cursor: "pointer",
+                                  }}
+                                >
+                                  Set as default
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={async () => {
+                                  if (!user?.email) return;
+                                  setAddressActionId(cardId);
+                                  try {
+                                    if (addr._id) {
+                                      const res = await api.deleteAddress(user.email, addr._id);
+                                      const list = res?.data || res?.savedAddresses;
+                                      if (Array.isArray(list)) {
+                                        persistAddresses(list);
+                                      } else {
+                                        persistAddresses(savedAddresses.filter((_, i) => i !== idx));
+                                      }
+                                    } else {
+                                      persistAddresses(savedAddresses.filter((_, i) => i !== idx));
+                                    }
+                                    setToast("Address removed");
+                                  } catch (e: any) {
+                                    setToast(e?.message || "Could not remove address");
+                                  } finally {
+                                    setAddressActionId(null);
+                                  }
+                                }}
+                                style={{
+                                  padding: "6px 10px",
+                                  fontSize: "11.5px",
+                                  borderRadius: "4px",
+                                  border: "1px solid #e7d1cf",
+                                  background: "#fff",
+                                  color: "#9a342a",
+                                  cursor: "pointer",
+                                }}
+                              >
+                                Remove
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {(!hasSaved || showNewAddressForm) && (
+                    <form
+                      className="stack-form"
+                      onSubmit={async (event) => {
+                        event.preventDefault();
+                        if (!user?.email) return;
+                        const formEl = event.currentTarget;
+                        const data = new FormData(formEl);
+                        const makeDefault = hasSaved ? Boolean(data.get("makeDefault")) : true;
+                        const newAddr: SavedAddress = {
+                          recipientName: String(data.get("name")),
+                          phone: String(data.get("phone")),
+                          street: String(data.get("street")),
+                          city: String(data.get("city")),
+                          state: String(data.get("state") || "Assam"),
+                          zip: String(data.get("zip")),
+                          country: "India",
+                          isDefault: makeDefault,
+                        };
+                        try {
+                          const res = await api.addAddress(user.email, newAddr);
+                          const returnedList = Array.isArray(res?.data)
+                            ? res.data
+                            : Array.isArray(res?.savedAddresses)
+                              ? res.savedAddresses
+                              : [
+                                  ...savedAddresses.map((a) =>
+                                    makeDefault ? { ...a, isDefault: false } : a,
+                                  ),
+                                  newAddr,
+                                ];
+                          persistAddresses(returnedList);
+                          setAddressSaved(true);
+                          setShowNewAddressForm(false);
+                          formEl.reset();
+                          setToast("Address saved successfully!");
+                        } catch (e: any) {
+                          setToast(e.message || "Could not save address");
+                        }
                       }}
                     >
-                      <strong style={{ display: "block", color: "#202020", fontSize: "13px" }}>
-                        {addr.recipientName} {addr.isDefault ? "(Default)" : ""}
-                      </strong>
-                      <p style={{ margin: "4px 0", fontSize: "12.5px", color: "#555047" }}>
-                        {addr.street}, {addr.city}, {addr.state} - {addr.zip}
-                      </p>
-                      <span style={{ fontSize: "11.5px", color: "#77736e" }}>{addr.phone}</span>
-                    </div>
-                  ))}
+                      <h2>A place for lovely things.</h2>
+                      <label>
+                        Full name
+                        <input
+                          name="name"
+                          defaultValue={user?.name || customer}
+                          required
+                          autoComplete="name"
+                        />
+                      </label>
+                      <label>
+                        Street address
+                        <input name="street" required autoComplete="street-address" />
+                      </label>
+                      <div className="form-row">
+                        <label>
+                          City
+                          <input
+                            name="city"
+                            defaultValue="North Lakhimpur"
+                            required
+                            autoComplete="address-level2"
+                          />
+                        </label>
+                        <label>
+                          PIN code
+                          <input
+                            name="zip"
+                            pattern="[0-9]{6}"
+                            inputMode="numeric"
+                            defaultValue="787001"
+                            required
+                            autoComplete="postal-code"
+                          />
+                        </label>
+                      </div>
+                      <div className="form-row">
+                        <label>
+                          State
+                          <input name="state" defaultValue="Assam" required autoComplete="address-level1" />
+                        </label>
+                        <label>
+                          Phone number
+                          <input
+                            name="phone"
+                            type="tel"
+                            defaultValue={user?.phone || ""}
+                            required
+                            autoComplete="tel"
+                          />
+                        </label>
+                      </div>
+                      {hasSaved && (
+                        <label
+                          style={{
+                            display: "flex",
+                            flexDirection: "row",
+                            alignItems: "center",
+                            gap: "10px",
+                            fontSize: "12.5px",
+                            color: "#555047",
+                            cursor: "pointer",
+                          }}
+                        >
+                          <input
+                            type="checkbox"
+                            name="makeDefault"
+                            style={{ width: "16px", height: "16px", accentColor: "#202020", cursor: "pointer" }}
+                          />
+                          <span>Set as my default delivery address</span>
+                        </label>
+                      )}
+                      <button className="button button-dark" type="submit">
+                        Save delivery address
+                        <Icon name="arrow" size={17} />
+                      </button>
+                    </form>
+                  )}
                 </div>
-              )}
-              <form
-                className="stack-form"
-                onSubmit={async (event) => {
-                  event.preventDefault();
-                  if (!user?.email) return;
-                  const data = new FormData(event.currentTarget);
-                  const newAddr: SavedAddress = {
-                    recipientName: String(data.get("name")),
-                    phone: String(data.get("phone")),
-                    street: String(data.get("street")),
-                    city: String(data.get("city")),
-                    state: String(data.get("state") || "Assam"),
-                    zip: String(data.get("zip")),
-                    country: "India",
-                    isDefault: true,
-                  };
-                  try {
-                    const res = await api.addAddress(user.email, newAddr);
-                    const updatedUser = {
-                      ...user,
-                      savedAddresses: res.savedAddresses || [...(user.savedAddresses || []), newAddr],
-                    };
-                    setUser(updatedUser);
-                    localStorage.setItem("bgc_auth_user_v2", JSON.stringify(updatedUser));
-                    setAddressSaved(true);
-                    setToast("Address saved successfully!");
-                  } catch (e: any) {
-                    setToast(e.message || "Could not save address");
-                  }
-                }}
-              >
-                <h2>A place for lovely things.</h2>
-                <label>
-                  Full name
-                  <input
-                    name="name"
-                    defaultValue={user?.name || customer}
-                    required
-                    autoComplete="name"
-                  />
-                </label>
-                <label>
-                  Street address
-                  <input name="street" required autoComplete="street-address" />
-                </label>
-                <div className="form-row">
-                  <label>
-                    City
-                    <input
-                      name="city"
-                      defaultValue="North Lakhimpur"
-                      required
-                      autoComplete="address-level2"
-                    />
-                  </label>
-                  <label>
-                    PIN code
-                    <input
-                      name="zip"
-                      pattern="[0-9]{6}"
-                      inputMode="numeric"
-                      defaultValue="787001"
-                      required
-                      autoComplete="postal-code"
-                    />
-                  </label>
-                </div>
-                <div className="form-row">
-                  <label>
-                    State
-                    <input name="state" defaultValue="Assam" required autoComplete="address-level1" />
-                  </label>
-                  <label>
-                    Phone number
-                    <input
-                      name="phone"
-                      type="tel"
-                      defaultValue={user?.phone || ""}
-                      required
-                      autoComplete="tel"
-                    />
-                  </label>
-                </div>
-                <button className="button button-dark" type="submit">
-                  Save delivery address
-                  <Icon name="arrow" size={17} />
-                </button>
-              </form>
-            </div>
+              );
+            })()
           ) : (
             <div className="stack-form">
               <h2>The little details.</h2>
