@@ -250,6 +250,30 @@ const formatOrderTimelineTime = (step: any, order: any) => {
   return istTimeStr;
 };
 
+const getOrderStatusDisplay = (order?: any) => {
+  if (!order) {
+    return { isCancelled: false, isDelivered: false, canCancel: false, label: "Order Confirmed" };
+  }
+  const code = String(order.statusCode || "").toLowerCase();
+  const srStatus = String(order.shiprocketStatus || "");
+  const rawLabel = String(order.statusLabel || "");
+  const isCancelled = code === "cancelled" || /cancel/i.test(srStatus) || /cancel/i.test(rawLabel);
+  const isDelivered = code === "delivered";
+  const label = isCancelled
+    ? order.refundStatus === "processed"
+      ? "Order Cancelled • Refund Processed"
+      : /cancel/i.test(rawLabel)
+        ? rawLabel
+        : "Order Cancelled"
+    : rawLabel || order.statusCode || "Confirmed";
+  return {
+    isCancelled,
+    isDelivered,
+    canCancel: !isCancelled && !isDelivered && code !== "returned",
+    label,
+  };
+};
+
 const getProductCode = (product?: Product | null): string => {
   if (!product) return "";
   const rawSku = product.sku ? String(product.sku).trim() : "";
@@ -711,6 +735,9 @@ function App() {
   const [trackedOrder, setTrackedOrder] = useState<any | null>(null);
   const [trackError, setTrackError] = useState("");
   const [userMatchedOrders, setUserMatchedOrders] = useState<any[]>([]);
+  const [cancelModalOrder, setCancelModalOrder] = useState<any | null>(null);
+  const [cancelReasonInput, setCancelReasonInput] = useState("");
+  const [cancellingOrderId, setCancellingOrderId] = useState<string | null>(null);
   const [addressSaved, setAddressSaved] = useState(false);
   const [checkoutDone, setCheckoutDone] = useState(false);
   const [shippingInfo, setShippingInfo] = useState<{
@@ -2172,6 +2199,35 @@ function App() {
     } catch (err: any) {
       setOrderError(err.message || "Failed to initialize online payment.");
       setPlacingOrder(false);
+    }
+  };
+
+  const handleConfirmCancelOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cancelModalOrder?.orderId) return;
+    const targetId = cancelModalOrder.orderId;
+    setCancellingOrderId(targetId);
+    try {
+      const res = await api.cancelOrder(targetId, cancelReasonInput.trim() || "Cancelled by customer");
+      const updatedOrder = res?.data || {
+        ...cancelModalOrder,
+        statusCode: "cancelled",
+        statusLabel: "Order Cancelled",
+        cancelReason: cancelReasonInput.trim() || "Cancelled by customer",
+      };
+      setUserOrders((prev) =>
+        prev.map((o) => (o.orderId === targetId ? { ...o, ...updatedOrder } : o)),
+      );
+      setTrackedOrder((prev: any) =>
+        prev && prev.orderId === targetId ? { ...prev, ...updatedOrder } : prev,
+      );
+      setToast(res?.message || `Order #${targetId} has been cancelled.`);
+      setCancelModalOrder(null);
+      setCancelReasonInput("");
+    } catch (err: any) {
+      setToast(err.message || "Failed to cancel order.");
+    } finally {
+      setCancellingOrderId(null);
     }
   };
   const shop = (next = "All pieces") => {
@@ -3800,7 +3856,9 @@ function App() {
               </div>
             ) : userOrders.length > 0 ? (
               <div className="account-orders-list">
-                {userOrders.map((ord: any) => (
+                {userOrders.map((ord: any) => {
+                  const statusMeta = getOrderStatusDisplay(ord);
+                  return (
                   <div className="account-order-card" key={ord.orderId || ord._id}>
                     <div className="account-order-header">
                       <div>
@@ -3810,8 +3868,15 @@ function App() {
                             (ord.createdAt ? new Date(ord.createdAt).toLocaleDateString("en-IN") : "")}
                         </span>
                       </div>
-                      <span className="account-order-badge">
-                        {ord.statusLabel || ord.statusCode || "Confirmed"}
+                      <span
+                        className="account-order-badge"
+                        style={
+                          statusMeta.isCancelled
+                            ? { background: "#fff1f2", color: "#be123c", border: "1px solid #fecdd3" }
+                            : undefined
+                        }
+                      >
+                        {statusMeta.label}
                       </span>
                     </div>
                     <div className="account-order-items">
@@ -3844,31 +3909,55 @@ function App() {
                           </div>
                         );
                       })()}
-                      <button
-                        className="button button-dark"
-                        style={{ padding: "7px 14px", fontSize: "11.5px" }}
-                        onClick={() => {
-                          setTrackOrderNumber(stripOrderPrefix(ord.orderId));
-                          setTrackEmail(user?.email || ord.userEmail || "");
-                          setTrackedOrder(ord);
-                          setUserMatchedOrders([]);
-                          setTrackError("");
-                          setTracking(true);
-                          navigate("tracking", { orderId: ord.orderId, preserveTracking: true });
-                          if (ord.orderId) {
-                            api.getOrderById(ord.orderId).then((freshRes: any) => {
-                              const fresh = freshRes?.data || freshRes;
-                              if (fresh && fresh.orderId) setTrackedOrder(fresh);
-                            }).catch(() => {});
-                          }
-                        }}
-                      >
-                        Track package live
-                        <Icon name="arrow" size={14} />
-                      </button>
+                      <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                        {statusMeta.canCancel && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCancelModalOrder(ord);
+                              setCancelReasonInput("");
+                            }}
+                            style={{
+                              padding: "7px 12px",
+                              fontSize: "11.5px",
+                              fontWeight: 600,
+                              borderRadius: "2px",
+                              border: "1px solid #fecdd3",
+                              background: "#fff1f2",
+                              color: "#be123c",
+                              cursor: "pointer",
+                            }}
+                          >
+                            Cancel Order
+                          </button>
+                        )}
+                        <button
+                          className="button button-dark"
+                          style={{ padding: "7px 14px", fontSize: "11.5px" }}
+                          onClick={() => {
+                            setTrackOrderNumber(stripOrderPrefix(ord.orderId));
+                            setTrackEmail(user?.email || ord.userEmail || "");
+                            setTrackedOrder(ord);
+                            setUserMatchedOrders([]);
+                            setTrackError("");
+                            setTracking(true);
+                            navigate("tracking", { orderId: ord.orderId, preserveTracking: true });
+                            if (ord.orderId) {
+                              api.getOrderById(ord.orderId).then((freshRes: any) => {
+                                const fresh = freshRes?.data || freshRes;
+                                if (fresh && fresh.orderId) setTrackedOrder(fresh);
+                              }).catch(() => {});
+                            }
+                          }}
+                        >
+                          Track package live
+                          <Icon name="arrow" size={14} />
+                        </button>
+                      </div>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             ) : (
               <div className="empty-state">
@@ -4228,10 +4317,68 @@ function App() {
             </div>
           )}
 
-          {tracking && trackedOrder && !trackingLoading && (
+          {tracking && trackedOrder && !trackingLoading && (() => {
+            const trackedStatusMeta = getOrderStatusDisplay(trackedOrder);
+            const rawTimeline =
+              trackedOrder.timeline && trackedOrder.timeline.length > 0
+                ? trackedOrder.timeline
+                : [
+                    { stage: "received", title: "Order Placed & Yarn Selected", completed: true, current: false, desc: "Order confirmed! Yarn assigned." },
+                    { stage: "crafted", title: "Handmade Stitched with Love", completed: trackedOrder.statusStage >= 1, current: trackedOrder.statusStage === 1, desc: "Master crafter working on hooks." },
+                    { stage: "packed", title: "Ribbon Wrapped & Sweet Scented", completed: trackedOrder.statusStage >= 2, current: trackedOrder.statusStage === 2, desc: "Carefully wrapped with satin ribbon." },
+                    { stage: "shipped", title: "Departed Studio & In Transit", completed: trackedOrder.statusStage >= 3, current: trackedOrder.statusStage === 3, desc: "Waybill active with courier partner." },
+                    { stage: "delivered", title: "Delivered to Doorstep", completed: trackedOrder.statusStage >= 4, current: trackedOrder.statusStage === 4, desc: "Artisan package at your destination." },
+                  ];
+            const displayTimeline = trackedStatusMeta.isCancelled
+              ? rawTimeline.some((s: any) => s.stage === "cancelled")
+                ? rawTimeline.map((s: any) => ({ ...s, current: s.stage === "cancelled" }))
+                : [
+                    ...rawTimeline.map((s: any) => ({ ...s, current: false })),
+                    {
+                      stage: "cancelled",
+                      title: trackedStatusMeta.label,
+                      time: trackedOrder.cancelledAt || formatIstDateTime(trackedOrder.updatedAt || trackedOrder.createdAt),
+                      completed: true,
+                      current: true,
+                      desc: trackedOrder.cancelReason
+                        ? `Cancellation confirmed: ${trackedOrder.cancelReason}`
+                        : "This order has been cancelled.",
+                    },
+                  ]
+              : rawTimeline;
+
+            return (
             <div className="tracking-result">
-              <span className="eyebrow">LIVE WORKSHOP &amp; DISPATCH STATUS</span>
-              <h2>{trackedOrder.statusLabel || "Order confirmed in atelier."}</h2>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "12px", flexWrap: "wrap" }}>
+                <div>
+                  <span className="eyebrow">LIVE WORKSHOP &amp; DISPATCH STATUS</span>
+                  <h2 style={trackedStatusMeta.isCancelled ? { color: "#be123c" } : undefined}>
+                    {trackedStatusMeta.label}
+                  </h2>
+                </div>
+                {trackedStatusMeta.canCancel && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCancelModalOrder(trackedOrder);
+                      setCancelReasonInput("");
+                    }}
+                    style={{
+                      padding: "8px 14px",
+                      fontSize: "12px",
+                      fontWeight: 600,
+                      borderRadius: "4px",
+                      border: "1px solid #fecdd3",
+                      background: "#fff1f2",
+                      color: "#be123c",
+                      cursor: "pointer",
+                      marginTop: "6px",
+                    }}
+                  >
+                    Cancel Order
+                  </button>
+                )}
+              </div>
 
               {/* Order Metadata Box */}
               <div
@@ -4293,18 +4440,10 @@ function App() {
 
               {/* Live Timeline Stepper */}
               <div style={{ marginBottom: "24px" }}>
-                {(trackedOrder.timeline && trackedOrder.timeline.length > 0
-                  ? trackedOrder.timeline
-                  : [
-                      { stage: "received", title: "Order Placed & Yarn Selected", completed: true, current: false, desc: "Order confirmed! Yarn assigned." },
-                      { stage: "crafted", title: "Handmade Stitched with Love", completed: trackedOrder.statusStage >= 1, current: trackedOrder.statusStage === 1, desc: "Master crafter working on hooks." },
-                      { stage: "packed", title: "Ribbon Wrapped & Sweet Scented", completed: trackedOrder.statusStage >= 2, current: trackedOrder.statusStage === 2, desc: "Carefully wrapped with satin ribbon." },
-                      { stage: "shipped", title: "Departed Studio & In Transit", completed: trackedOrder.statusStage >= 3, current: trackedOrder.statusStage === 3, desc: "Waybill active with courier partner." },
-                      { stage: "delivered", title: "Delivered to Doorstep", completed: trackedOrder.statusStage >= 4, current: trackedOrder.statusStage === 4, desc: "Artisan package at your destination." },
-                    ]
-                ).map((step: any, index: number) => {
-                  const isDone = step.completed || index < trackedOrder.statusStage;
-                  const isCurrent = step.current || index === trackedOrder.statusStage;
+                {displayTimeline.map((step: any, index: number) => {
+                  const isCancelledStep = step.stage === "cancelled";
+                  const isDone = !isCancelledStep && (step.completed || index < trackedOrder.statusStage);
+                  const isCurrent = step.current || (!trackedStatusMeta.isCancelled && index === trackedOrder.statusStage);
                   return (
                     <div
                       key={step.title || index}
@@ -4313,8 +4452,8 @@ function App() {
                         alignItems: "flex-start",
                         gap: "14px",
                         padding: "12px 0",
-                        borderBottom: index < 4 ? "1px solid #e6e2d8" : "none",
-                        color: isDone ? "#3e4f3c" : isCurrent ? "#202020" : "#999285",
+                        borderBottom: index < displayTimeline.length - 1 ? "1px solid #e6e2d8" : "none",
+                        color: isCancelledStep ? "#be123c" : isDone ? "#3e4f3c" : isCurrent ? "#202020" : "#999285",
                       }}
                     >
                       <span
@@ -4328,13 +4467,13 @@ function App() {
                           flexShrink: 0,
                           fontSize: "11px",
                           fontWeight: 600,
-                          background: isDone ? "#4b6748" : isCurrent ? "#202020" : "transparent",
-                          color: isDone || isCurrent ? "#ffffff" : "#999285",
-                          border: isDone || isCurrent ? "none" : "1.5px solid #c9c0b1",
+                          background: isCancelledStep ? "#be123c" : isDone ? "#4b6748" : isCurrent ? "#202020" : "transparent",
+                          color: isCancelledStep || isDone || isCurrent ? "#ffffff" : "#999285",
+                          border: isCancelledStep || isDone || isCurrent ? "none" : "1.5px solid #c9c0b1",
                           marginTop: "2px",
                         }}
                       >
-                        {isDone ? <Icon name="check" size={13} /> : index + 1}
+                        {isCancelledStep ? <Icon name="close" size={13} /> : isDone ? <Icon name="check" size={13} /> : index + 1}
                       </span>
                       <div style={{ flex: 1 }}>
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: "6px" }}>
@@ -4495,7 +4634,8 @@ function App() {
                 Live atelier status • Handcrafted in North Lakhimpur, Assam. Wrapped with love.
               </p>
             </div>
-          )}
+            );
+          })()}
         </div>
       ) : (
         <>
@@ -5077,6 +5217,103 @@ function App() {
         onProductCatalogUpdated={() => fetchProducts()}
         onSettingsUpdated={fetchStoreSettings}
       />
+      {cancelModalOrder && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 99998,
+            background: "rgba(32, 32, 32, 0.48)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "18px",
+          }}
+        >
+          <form
+            onSubmit={handleConfirmCancelOrder}
+            style={{
+              width: "100%",
+              maxWidth: "430px",
+              background: "#faf9f5",
+              border: "1px solid #dfd8cd",
+              borderRadius: "8px",
+              padding: "24px",
+              boxShadow: "0 20px 50px rgba(0,0,0,0.18)",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
+              <strong style={{ fontSize: "15px", color: "#202020" }}>
+                Cancel Order #{cancelModalOrder.orderId}
+              </strong>
+              <button
+                type="button"
+                onClick={() => setCancelModalOrder(null)}
+                style={{ background: "none", border: "none", fontSize: "20px", cursor: "pointer", color: "#66615b" }}
+                aria-label="Close cancel order dialog"
+              >
+                &times;
+              </button>
+            </div>
+            <p style={{ fontSize: "12.5px", color: "#615c54", margin: "0 0 14px", lineHeight: 1.5 }}>
+              Are you sure you want to cancel this order? Prepaid Razorpay orders automatically initiate a full refund back to your original payment method.
+            </p>
+            <label style={{ display: "block", fontSize: "11.5px", fontWeight: 600, color: "#202020", marginBottom: "6px" }}>
+              Reason for cancellation (optional)
+            </label>
+            <textarea
+              rows={3}
+              placeholder="e.g. Ordered by mistake, need to update address..."
+              value={cancelReasonInput}
+              onChange={(e) => setCancelReasonInput(e.target.value)}
+              style={{
+                width: "100%",
+                padding: "10px 12px",
+                border: "1px solid #d5cec5",
+                borderRadius: "4px",
+                background: "#ffffff",
+                fontSize: "12.5px",
+                boxSizing: "border-box",
+                marginBottom: "16px",
+              }}
+            />
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px" }}>
+              <button
+                type="button"
+                onClick={() => setCancelModalOrder(null)}
+                style={{
+                  padding: "9px 14px",
+                  borderRadius: "4px",
+                  border: "1px solid #d5cec5",
+                  background: "#ffffff",
+                  color: "#202020",
+                  fontSize: "12px",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                Keep Order
+              </button>
+              <button
+                type="submit"
+                disabled={Boolean(cancellingOrderId)}
+                style={{
+                  padding: "9px 16px",
+                  borderRadius: "4px",
+                  border: "none",
+                  background: "#be123c",
+                  color: "#ffffff",
+                  fontSize: "12px",
+                  fontWeight: 600,
+                  cursor: cancellingOrderId ? "not-allowed" : "pointer",
+                }}
+              >
+                {cancellingOrderId ? "Cancelling…" : "Confirm Cancellation"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
       {toast && (
         <div className="toast" role="status">
           <Icon name="check" size={17} />

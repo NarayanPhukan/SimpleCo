@@ -33,6 +33,26 @@ function applyShiprocketAssignment(order, srInfo) {
     order.shiprocketStatus = String(srStatus);
     updated = true;
   }
+  if (srStatus && /cancel/i.test(String(srStatus)) && order.statusCode !== 'cancelled') {
+    order.statusCode = 'cancelled';
+    order.statusLabel = 'Order Cancelled';
+    if (Array.isArray(order.timeline)) {
+      order.timeline.forEach(step => {
+        step.current = false;
+      });
+      if (!order.timeline.some(s => s.stage === 'cancelled')) {
+        order.timeline.push({
+          stage: 'cancelled',
+          title: 'Order Cancelled',
+          time: formatIstDateTime(new Date()),
+          completed: true,
+          current: true,
+          desc: 'Order was cancelled in Shiprocket dispatch.'
+        });
+      }
+    }
+    updated = true;
+  }
   if (awbCode && !isFakePlaceholderAwb(awbCode)) {
     if (order.trackingNumber !== awbCode || order.shiprocketAwb !== awbCode) {
       order.trackingNumber = awbCode;
@@ -67,8 +87,7 @@ async function refreshShiprocketAssignmentsBatch(ordersList) {
         o &&
         o.shiprocketOrderId &&
         o.statusCode !== 'cancelled' &&
-        o.statusCode !== 'delivered' &&
-        (!o.shiprocketCourier || isFakePlaceholderAwb(o.trackingNumber))
+        o.statusCode !== 'delivered'
     )
     .slice(0, 8);
 
@@ -163,6 +182,37 @@ function sanitizeOrderShippingFields(order) {
       ...step,
       time: normalizeTimelineEntryTime(step, orderObj)
     }));
+  }
+  const isOrderCancelled =
+    orderObj.statusCode === 'cancelled' ||
+    /cancel/i.test(String(orderObj.shiprocketStatus || '')) ||
+    /cancel/i.test(String(orderObj.statusLabel || ''));
+  if (isOrderCancelled) {
+    orderObj.statusCode = 'cancelled';
+    if (!orderObj.statusLabel || !/cancel/i.test(String(orderObj.statusLabel))) {
+      orderObj.statusLabel =
+        orderObj.refundStatus === 'processed'
+          ? 'Order Cancelled • Refund Processed'
+          : 'Order Cancelled';
+    }
+    if (Array.isArray(orderObj.timeline)) {
+      orderObj.timeline = orderObj.timeline.map(step => ({
+        ...step,
+        current: step.stage === 'cancelled'
+      }));
+      if (!orderObj.timeline.some(s => s.stage === 'cancelled')) {
+        orderObj.timeline.push({
+          stage: 'cancelled',
+          title: orderObj.statusLabel || 'Order Cancelled',
+          time: orderObj.cancelledAt || formatIstDateTime(orderObj.updatedAt || orderObj.createdAt),
+          completed: true,
+          current: true,
+          desc: orderObj.cancelReason
+            ? `Cancellation confirmed: ${orderObj.cancelReason}`
+            : 'This order has been cancelled.'
+        });
+      }
+    }
   }
   return orderObj;
 }
@@ -499,9 +549,43 @@ exports.updateOrderStatus = async (req, res) => {
     const bodyPayload = typeof req.body === 'string' ? { statusCode: req.body } : (req.body || {});
     const { statusCode, statusLabel, paymentStatus, carrier, trackingNumber, estimatedDelivery } = bodyPayload;
     if (statusCode) order.statusCode = statusCode;
-    if (statusLabel) order.statusLabel = statusLabel;
-    else if (statusCode === 'returned') order.statusLabel = 'Return Scheduled';
-    else if (statusCode === 'cancelled') order.statusLabel = 'Order Cancelled';
+    if (statusCode === 'cancelled') {
+      order.statusLabel = (statusLabel && /cancel/i.test(statusLabel)) ? statusLabel : 'Order Cancelled';
+      order.cancelledAt = order.cancelledAt || formatIstDateTime(new Date());
+      if (Array.isArray(order.timeline)) {
+        order.timeline.forEach(item => {
+          item.current = false;
+        });
+        const cancelTimeStr = formatIstDateTime(new Date());
+        const existingCancel = order.timeline.find(item => item.stage === 'cancelled');
+        if (existingCancel) {
+          existingCancel.completed = true;
+          existingCancel.current = true;
+          existingCancel.time = cancelTimeStr;
+        } else {
+          order.timeline.push({
+            stage: 'cancelled',
+            title: 'Order Cancelled',
+            time: cancelTimeStr,
+            completed: true,
+            current: true,
+            desc: 'This order has been cancelled by the studio administrator.'
+          });
+        }
+      }
+      createNotificationInternal({
+        recipient: order.userEmail,
+        role: 'customer',
+        title: `Order #${order.orderId} Cancelled`,
+        message: `Your order #${order.orderId} has been marked as Cancelled.`,
+        type: 'order',
+        data: { orderId: order.orderId, statusCode: 'cancelled' }
+      });
+    } else if (statusLabel) {
+      order.statusLabel = statusLabel;
+    } else if (statusCode === 'returned') {
+      order.statusLabel = 'Return Scheduled';
+    }
     if (paymentStatus) order.paymentStatus = paymentStatus;
     if (carrier) order.carrier = carrier;
     if (trackingNumber) order.trackingNumber = trackingNumber;
@@ -585,7 +669,7 @@ exports.updateOrderStatus = async (req, res) => {
     }
 
     await order.save();
-    res.json({ success: true, data: order });
+    res.json({ success: true, data: sanitizeOrderShippingFields(order) });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -640,8 +724,12 @@ exports.getOrderById = async (req, res) => {
       return res.status(404).json({ success: false, message: `Order #${rawId} not found in the atelier` });
     }
 
-    // Pull live Shiprocket courier & AWB assignment if not yet synced
-    if (!order.shiprocketCourier || isFakePlaceholderAwb(order.trackingNumber)) {
+    // Pull live Shiprocket courier, AWB assignment & status if active
+    if (
+      !order.shiprocketCourier ||
+      isFakePlaceholderAwb(order.trackingNumber) ||
+      (order.shiprocketOrderId && order.statusCode !== 'cancelled' && order.statusCode !== 'delivered')
+    ) {
       try {
         const srLive = await shiprocketService.getShipmentAssignment(order);
         if (srLive && applyShiprocketAssignment(order, srLive)) {
@@ -724,7 +812,7 @@ exports.requestOrderReturn = async (req, res) => {
     order.returnStatus = 'Pickup Scheduled with Doorstep Courier';
 
     await order.save();
-    res.json({ success: true, data: order });
+    res.json({ success: true, data: sanitizeOrderShippingFields(order) });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -848,7 +936,7 @@ exports.cancelOrder = async (req, res) => {
     res.json({
       success: true,
       message: `Order #${cleanId} has been successfully cancelled${refundSuccess ? ' and refund processed via Razorpay' : ''}`,
-      data: order
+      data: sanitizeOrderShippingFields(order)
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
