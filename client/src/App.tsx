@@ -1831,13 +1831,18 @@ function App() {
           phone,
         });
         loggedInUser = res.user || res.data || { name, email, phone };
+        loggedInUser.isAdmin = false;
+        sessionStorage.removeItem("bgc_admin_auth");
         setToast("Account created successfully! Welcome to BabyyGurll.");
       } else {
         const res = await api.login(email, password);
         loggedInUser = res.user || res.data || { email, name: email.split("@")[0] };
-        if (res.isAdmin || res.user?.memberTier === "Master Artisan & Admin") {
+        if (res.isAdmin === true || res.user?.memberTier === "Master Artisan & Admin") {
           loggedInUser.isAdmin = true;
           sessionStorage.setItem("bgc_admin_auth", "true");
+        } else {
+          loggedInUser.isAdmin = false;
+          sessionStorage.removeItem("bgc_admin_auth");
         }
         setToast(`Welcome back, ${loggedInUser.name || "lovely"}!`);
       }
@@ -3733,7 +3738,7 @@ function App() {
               <Icon name="arrow" size={15} />
             </button>
           ))}
-          {(user?.isAdmin || sessionStorage.getItem("bgc_admin_auth") === "true") && (
+          {Boolean(user?.isAdmin) && (
             <button
               onClick={() => setShowAdminPanel(true)}
               style={{
@@ -3757,6 +3762,7 @@ function App() {
               setUser(null);
               setCustomer("");
               localStorage.removeItem("bgc_auth_user_v2");
+              sessionStorage.removeItem("bgc_admin_auth");
               navigate("home");
               setToast("You have been signed out.");
             }}
@@ -5018,7 +5024,7 @@ function App() {
                     </span>
                     <Icon name="arrow" size={15} />
                   </button>
-                  {(user?.isAdmin || sessionStorage.getItem("bgc_admin_auth") === "true") && (
+                  {Boolean(user?.isAdmin) && (
                     <button
                       className="mobile-nav-link"
                       onClick={() => {
