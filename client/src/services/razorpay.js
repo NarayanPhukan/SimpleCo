@@ -78,7 +78,7 @@ export const openRazorpayStandardCheckout = async ({
     if (onOrderCreated) {
       try {
         await onOrderCreated(orderId);
-      } catch (_) {}
+      } catch (_) { }
     }
 
     // 4. Configure Razorpay Standard Checkout Options

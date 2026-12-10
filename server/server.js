@@ -139,13 +139,13 @@ if (require.main === module) {
       syncRecentPendingCheckoutsJob
     } = require('./controllers/orderController');
     const firstRunTimer = setTimeout(() => {
-      syncActiveShiprocketOrdersJob().catch(() => {});
-      syncRecentPendingCheckoutsJob().catch(() => {});
+      syncActiveShiprocketOrdersJob().catch(() => { });
+      syncRecentPendingCheckoutsJob().catch(() => { });
     }, 20000);
     if (typeof firstRunTimer.unref === 'function') firstRunTimer.unref();
     const syncTimer = setInterval(() => {
-      syncActiveShiprocketOrdersJob().catch(() => {});
-      syncRecentPendingCheckoutsJob().catch(() => {});
+      syncActiveShiprocketOrdersJob().catch(() => { });
+      syncRecentPendingCheckoutsJob().catch(() => { });
     }, 10 * 60 * 1000);
     if (typeof syncTimer.unref === 'function') syncTimer.unref();
   });
