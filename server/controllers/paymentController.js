@@ -223,7 +223,7 @@ exports.issueRefund = async (paymentId, amountInPaise, notes = {}) => {
   if (!razorpay) {
     throw new Error('Razorpay credentials not configured');
   }
-  const refundOptions = { 
+  const refundOptions = {
     notes,
     speed: 'optimum' // Attempt instant refund if supported by customer's bank/UPI, fallback to normal
   };
@@ -244,7 +244,7 @@ exports.fetchCapturedPaymentDetails = async (orderId, paymentId = '') => {
       if (p && (p.status === 'captured' || p.captured)) {
         return p;
       }
-    } catch (_) {}
+    } catch (_) { }
   }
 
   if (orderId && /^order_[A-Za-z0-9]{8,}$/.test(String(orderId).trim())) {
@@ -254,10 +254,39 @@ exports.fetchCapturedPaymentDetails = async (orderId, paymentId = '') => {
         const captured = payments.items.find(p => p.status === 'captured' || p.captured);
         if (captured) return captured;
       }
-    } catch (_) {}
+    } catch (_) { }
   }
 
   return null;
+};
+
+// @desc    List recent captured Razorpay payments for reconciliation
+exports.fetchRecentCapturedPayments = async ({ count = 50 } = {}) => {
+  const razorpay = getRazorpayInstance();
+  if (!razorpay) return [];
+  try {
+    const response = await razorpay.payments.all({ count });
+    const items = Array.isArray(response?.items) ? response.items : [];
+    return items
+      .filter((p) => p && (p.status === 'captured' || p.captured))
+      .map((p) => ({
+        id: p.id,
+        orderId: p.order_id || '',
+        amount: p.amount || 0,
+        amountRupees: Math.round((p.amount || 0) / 100),
+        currency: p.currency || 'INR',
+        method: p.method || '',
+        vpa: p.vpa || p.upi?.vpa || '',
+        rrn: p.acquirer_data?.rrn || '',
+        email: String(p.email || '').trim().toLowerCase(),
+        contact: String(p.contact || '').trim(),
+        createdAt: p.created_at ? new Date(p.created_at * 1000).toISOString() : '',
+        notes: p.notes && typeof p.notes === 'object' ? p.notes : {}
+      }));
+  } catch (err) {
+    console.warn('[Razorpay] Could not fetch recent captured payments:', err.message);
+    return [];
+  }
 };
 
 // @desc    Fetch successful payment ID for an order ID from Razorpay
@@ -270,6 +299,35 @@ exports.fetchPaymentForOrder = async (orderId) => {
     return successful ? successful.id : null;
   }
   return null;
+};
+
+// @desc    List recent captured Razorpay payments for reconciliation
+exports.fetchRecentCapturedPayments = async ({ count = 50 } = {}) => {
+  const razorpay = getRazorpayInstance();
+  if (!razorpay) return [];
+  try {
+    const response = await razorpay.payments.all({ count });
+    const items = Array.isArray(response?.items) ? response.items : [];
+    return items
+      .filter((p) => p && (p.status === 'captured' || p.captured))
+      .map((p) => ({
+        id: p.id,
+        orderId: p.order_id || '',
+        amount: p.amount || 0,
+        amountRupees: Math.round((p.amount || 0) / 100),
+        currency: p.currency || 'INR',
+        method: p.method || '',
+        vpa: p.vpa || p.upi?.vpa || '',
+        rrn: p.acquirer_data?.rrn || '',
+        email: String(p.email || '').trim().toLowerCase(),
+        contact: String(p.contact || '').trim(),
+        createdAt: p.created_at ? new Date(p.created_at * 1000).toISOString() : '',
+        notes: p.notes && typeof p.notes === 'object' ? p.notes : {}
+      }));
+  } catch (err) {
+    console.warn('[Razorpay] Could not fetch recent captured payments:', err.message);
+    return [];
+  }
 };
 
 // @desc    Razorpay Webhook to guarantee paid orders are recorded even if browser closes during UPI intent
@@ -342,7 +400,7 @@ exports.getAllRefunds = async (req, res) => {
     let orderRefunds = [];
     try {
       const orders = await Order.find({});
-      orderRefunds = (orders || []).filter(o => 
+      orderRefunds = (orders || []).filter(o =>
         (o.razorpayRefundId && o.razorpayRefundId.trim() !== '') ||
         (o.refundStatus && o.refundStatus.trim() !== '') ||
         o.paymentStatus === 'refunded' ||
@@ -422,9 +480,9 @@ exports.issueOrderRefund = async (req, res) => {
     }
 
     if (!paymentId) {
-      return res.status(400).json({ 
-        success: false, 
-        message: 'No Razorpay payment ID recorded for this order. It might be COD or unpaid.' 
+      return res.status(400).json({
+        success: false,
+        message: 'No Razorpay payment ID recorded for this order. It might be COD or unpaid.'
       });
     }
 

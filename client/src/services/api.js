@@ -284,6 +284,25 @@ export const api = {
     return res.json().catch(() => ({ success: false, recovered: false }));
   },
 
+  async getUnlinkedRazorpayPayments() {
+    const res = await requestWithFallback('/orders/unlinked-payments');
+    if (!res.ok) return { success: false, data: [] };
+    return res.json().catch(() => ({ success: false, data: [] }));
+  },
+
+  async recordUnlinkedRazorpayPayment(payload) {
+    const res = await requestWithFallback('/orders/record-razorpay-payment', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload || {})
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.message || 'Failed to record Razorpay payment as order');
+    }
+    return data;
+  },
+
   async createOrder(orderData) {
     const res = await requestWithFallback('/orders', {
       method: 'POST',

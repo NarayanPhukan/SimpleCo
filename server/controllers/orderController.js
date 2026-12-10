@@ -1,5 +1,6 @@
 const Order = require('../models/Order');
 const Product = require('../models/Product');
+const User = require('../models/User');
 const PendingCheckout = require('../models/PendingCheckout');
 const shiprocketService = require('../services/shiprocketService');
 const { calculateShipping } = require('../services/shippingService');
@@ -304,7 +305,7 @@ async function refreshShiprocketAssignmentsBatch(ordersList) {
           await ord.save();
           emitShiprocketMilestoneUpdates(ord, beforeSnap);
         }
-      } catch (_) {}
+      } catch (_) { }
     })
   );
 }
@@ -547,7 +548,7 @@ async function createOrderInternal(payload = {}) {
         { sku: { $in: itemIdsAndSkus } }
       ]
     });
-  } catch (_) {}
+  } catch (_) { }
 
   const normalizedItems = (items || []).map((it, idx) => {
     const itemNum = it.itemNumber || it.itemCode || `ITEM-${(idx + 1).toString().padStart(3, '0')}`;
@@ -895,6 +896,136 @@ exports.recoverPendingOrder = async (req, res) => {
   }
 };
 
+exports.getUnlinkedRazorpayPayments = async (req, res) => {
+  try {
+    await exports.syncRecentPendingCheckoutsJob().catch(() => {});
+
+    if (typeof paymentController.fetchRecentCapturedPayments !== 'function') {
+      return res.status(200).json({ success: true, data: [] });
+    }
+
+    const recentCaptured = await paymentController.fetchRecentCapturedPayments({ count: 50 });
+    if (!recentCaptured.length) {
+      return res.status(200).json({ success: true, data: [] });
+    }
+
+    const lookbackDays = Math.max(1, Math.min(90, Number(req.query?.days || 7)));
+    const cutoffTs = Date.now() - lookbackDays * 24 * 60 * 60 * 1000;
+
+    const allOrders = (await Order.find({})) || [];
+    const allUsers = (await User.find({})) || [];
+    const pendingDrafts = (await PendingCheckout.find({ status: 'pending' })) || [];
+
+    const unlinked = [];
+    for (const pay of recentCaptured) {
+      const payTs = pay.createdAt ? new Date(pay.createdAt).getTime() : 0;
+      if (payTs && payTs < cutoffTs) continue;
+      if (pay.email === 'void@razorpay.com') continue;
+
+      const matchedByIds = allOrders.find(
+        (o) =>
+          (pay.id && o.razorpayPaymentId && o.razorpayPaymentId === pay.id) ||
+          (pay.orderId && o.razorpayOrderId && o.razorpayOrderId === pay.orderId)
+      );
+      if (matchedByIds) continue;
+
+      // Avoid flagging legacy orders created before razorpayPaymentId was stored properly
+      const matchedLegacy = allOrders.find((o) => {
+        if (o.razorpayPaymentId && isRealRazorpayPaymentId(o.razorpayPaymentId)) return false;
+        const sameEmail = pay.email && String(o.userEmail || '').trim().toLowerCase() === pay.email;
+        const sameAmount = Math.round(Number(o.total || 0)) === pay.amountRupees;
+        const ordTs = o.createdAt ? new Date(o.createdAt).getTime() : 0;
+        const closeInTime = payTs && ordTs ? Math.abs(payTs - ordTs) < 24 * 60 * 60 * 1000 : false;
+        return sameEmail && sameAmount && closeInTime;
+      });
+      if (matchedLegacy) continue;
+
+      const userDoc = allUsers.find(
+        (u) => pay.email && String(u.email || '').trim().toLowerCase() === pay.email
+      );
+      const draftDoc = pendingDrafts.find(
+        (d) =>
+          (pay.orderId && d.razorpayOrderId === pay.orderId) ||
+          (pay.notes?.draftId && d.draftId === pay.notes.draftId)
+      );
+
+      unlinked.push({
+        ...pay,
+        customerName: userDoc?.name || pay.notes?.customerName || (pay.email ? pay.email.split('@')[0] : 'Customer'),
+        savedAddresses: Array.isArray(userDoc?.savedAddresses) ? userDoc.savedAddresses : [],
+        pendingDraft: draftDoc || null
+      });
+    }
+
+    return res.status(200).json({ success: true, data: unlinked });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+exports.recordUnlinkedRazorpayPayment = async (req, res) => {
+  try {
+    const {
+      razorpayPaymentId,
+      razorpayOrderId,
+      userEmail,
+      shippingAddress,
+      items,
+      shippingMethod = 'standard',
+      totals,
+      estimatedDelivery = '',
+      couponCode = ''
+    } = req.body || {};
+
+    if (!isRealRazorpayPaymentId(razorpayPaymentId)) {
+      return res.status(400).json({ success: false, message: 'Valid Razorpay payment ID is required.' });
+    }
+    if (!Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({ success: false, message: 'At least one item is required to record this order.' });
+    }
+    if (!shippingAddress?.street || !shippingAddress?.city || !shippingAddress?.zip) {
+      return res.status(400).json({ success: false, message: 'Complete delivery address (street, city, PIN code) is required.' });
+    }
+
+    const existing = await findExistingOrderByPayment({ razorpayPaymentId, razorpayOrderId });
+    if (existing) {
+      return res.status(200).json({ success: true, alreadyExists: true, data: existing });
+    }
+
+    const captured = await paymentController.fetchCapturedPaymentDetails?.(razorpayOrderId, razorpayPaymentId);
+    if (!captured) {
+      return res.status(400).json({
+        success: false,
+        message: 'Could not verify a captured payment in Razorpay for this ID.'
+      });
+    }
+
+    const { order } = await createOrderInternal({
+      userEmail: userEmail || captured.email || 'guest@babyygurll.in',
+      shippingMethod,
+      estimatedDelivery,
+      shippingAddress,
+      paymentMethod: 'Online Payment',
+      paymentStatus: 'Paid',
+      razorpayPaymentId: captured.id,
+      razorpayOrderId: captured.order_id || razorpayOrderId || '',
+      items,
+      totals: totals || {
+        subtotal: Math.round((captured.amount || 0) / 100),
+        shipping: 0,
+        handling: 0,
+        discount: 0,
+        total: Math.round((captured.amount || 0) / 100)
+      },
+      couponCode
+    });
+
+    return res.status(201).json({ success: true, data: order });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
 // @desc    Create new crochet order
 // @route   POST /api/orders
 exports.createOrder = async (req, res) => {
@@ -971,7 +1102,7 @@ exports.createOrder = async (req, res) => {
         if (captured?.id) {
           resolvedRzpPaymentId = captured.id;
         }
-      } catch (_) {}
+      } catch (_) { }
     }
 
     const { order, duplicate } = await createOrderInternal({
@@ -1270,7 +1401,7 @@ exports.getOrderById = async (req, res) => {
           await order.save();
           emitShiprocketMilestoneUpdates(order, beforeSnap);
         }
-      } catch (_) {}
+      } catch (_) { }
     }
 
     res.json({ success: true, data: sanitizeOrderShippingFields(order) });
@@ -1444,7 +1575,7 @@ exports.cancelOrder = async (req, res) => {
     const cancelReason = (reason && reason.trim()) ? reason.trim() : 'Customer requested order cancellation';
     const now = new Date();
     const cancelDateFormatted = now.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric', year: 'numeric' });
-    const isPrepaid = order.paymentStatus === 'paid' || 
+    const isPrepaid = order.paymentStatus === 'paid' ||
       (!order.paymentMethod?.toLowerCase().includes('cod') && order.paymentStatus !== 'failed');
 
     let refundSuccess = false;
@@ -1680,7 +1811,7 @@ exports.trackOrderWithOtp = async (req, res) => {
             await exact.save();
             emitShiprocketMilestoneUpdates(exact, beforeSnap);
           }
-        } catch (_) {}
+        } catch (_) { }
       }
 
       const sanitizedPrimary = sanitizeOrderShippingFields(exact);
@@ -1736,7 +1867,7 @@ exports.syncActiveShiprocketOrdersJob = async () => {
           emitShiprocketMilestoneUpdates(ord, beforeSnap);
           updatedCount += 1;
         }
-      } catch (_) {}
+      } catch (_) { }
     }
     return { checked: slice.length, updated: updatedCount };
   } catch (err) {
@@ -1768,7 +1899,7 @@ exports.syncRecentPendingCheckoutsJob = async () => {
         if (res.recovered && !res.alreadyExists) {
           recoveredCount += 1;
         }
-      } catch (_) {}
+      } catch (_) { }
     }
     return { checked: recent.length, recovered: recoveredCount };
   } catch (err) {

@@ -5,6 +5,8 @@ const {
   preparePendingCheckout,
   attachPaymentToPendingCheckout,
   recoverPendingOrder,
+  getUnlinkedRazorpayPayments,
+  recordUnlinkedRazorpayPayment,
   getOrders,
   getOrderById,
   advanceOrderStage,
@@ -19,6 +21,8 @@ const {
 router.post('/prepare', preparePendingCheckout);
 router.post('/attach-payment', attachPaymentToPendingCheckout);
 router.post('/recover-pending', recoverPendingOrder);
+router.get('/unlinked-payments', getUnlinkedRazorpayPayments);
+router.post('/record-razorpay-payment', recordUnlinkedRazorpayPayment);
 router.post('/track-verified', trackOrderWithOtp);
 router.post('/', createOrder);
 router.get('/', getOrders);

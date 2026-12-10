@@ -93,6 +93,22 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
   const [orderSortBy, setOrderSortBy] = useState('newest');
   const [syncingOrderId, setSyncingOrderId] = useState(null);
   const [selectedOrderDetails, setSelectedOrderDetails] = useState(null);
+  const [unlinkedPayments, setUnlinkedPayments] = useState([]);
+  const [recoverPaymentModal, setRecoverPaymentModal] = useState(null);
+  const [recoverOrderForm, setRecoverOrderForm] = useState({
+    recipientName: '',
+    email: '',
+    phone: '',
+    street: '',
+    city: '',
+    state: 'Assam',
+    zip: '',
+    productId: '',
+    quantity: 1,
+    color: 'Default',
+    shippingCost: 0
+  });
+  const [recordingPayment, setRecordingPayment] = useState(false);
 
   // Order Tracking Modal State
   const [trackingModalOrder, setTrackingModalOrder] = useState(null);
@@ -184,11 +200,99 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
   const fetchOrders = async () => {
     try {
       setLoadingOrders(true);
-      const res = await api.getOrders();
+      const [res, unlinkedRes] = await Promise.all([
+        api.getOrders(),
+        api.getUnlinkedRazorpayPayments().catch(() => ({ data: [] }))
+      ]);
       setOrders(res.data || []);
+      setUnlinkedPayments(Array.isArray(unlinkedRes?.data) ? unlinkedRes.data : []);
       setLoadingOrders(false);
     } catch (err) {
       setLoadingOrders(false);
+    }
+  };
+
+  const openRecoverPaymentModal = (pay) => {
+    const exactMatch = products.find((p) => Math.round(Number(p.price || 0)) === Math.round(Number(pay.amountRupees || 0)));
+    const defaultProd = exactMatch || products[0] || null;
+    const savedAddr = Array.isArray(pay.savedAddresses) && pay.savedAddresses.length > 0
+      ? (pay.savedAddresses.find((a) => a.isDefault) || pay.savedAddresses[0])
+      : null;
+
+    setRecoverOrderForm({
+      recipientName: savedAddr?.recipientName || pay.customerName || '',
+      email: pay.email || '',
+      phone: savedAddr?.phone || pay.contact || '',
+      street: savedAddr?.street || '',
+      city: savedAddr?.city || '',
+      state: savedAddr?.state || 'Assam',
+      zip: savedAddr?.zip || '',
+      productId: defaultProd ? String(defaultProd.id) : '',
+      quantity: 1,
+      color: (Array.isArray(defaultProd?.colors) && defaultProd.colors[0]?.name) || 'Default',
+      shippingCost: exactMatch ? Math.max(0, Number(pay.amountRupees || 0) - Number(exactMatch.price || 0)) : 0
+    });
+    setRecoverPaymentModal(pay);
+  };
+
+  const handleRecordUnlinkedPayment = async (e) => {
+    e.preventDefault();
+    if (!recoverPaymentModal) return;
+    const prod = products.find((p) => String(p.id) === String(recoverOrderForm.productId));
+    if (!prod) {
+      onShowToast('Please select a catalog product', '⚠');
+      return;
+    }
+
+    const qty = Math.max(1, Number(recoverOrderForm.quantity) || 1);
+    const paidTotal = Number(recoverPaymentModal.amountRupees || 0);
+    const itemSubtotal = Number(prod.price || 0) * qty;
+    const shippingVal = Math.max(0, Number(recoverOrderForm.shippingCost) || 0);
+
+    try {
+      setRecordingPayment(true);
+      await api.recordUnlinkedRazorpayPayment({
+        razorpayPaymentId: recoverPaymentModal.id,
+        razorpayOrderId: recoverPaymentModal.orderId || '',
+        userEmail: recoverOrderForm.email.trim().toLowerCase(),
+        shippingMethod: 'standard',
+        shippingAddress: {
+          recipientName: recoverOrderForm.recipientName.trim() || 'Customer',
+          phone: recoverOrderForm.phone.trim(),
+          street: recoverOrderForm.street.trim(),
+          city: recoverOrderForm.city.trim(),
+          state: recoverOrderForm.state.trim() || 'India',
+          zip: recoverOrderForm.zip.trim(),
+          country: 'India'
+        },
+        items: [
+          {
+            id: String(prod.id),
+            itemNumber: prod.sku || `ITEM-001`,
+            sku: prod.sku || `SKU-${String(prod.id)}`,
+            name: prod.name,
+            color: recoverOrderForm.color || 'Default',
+            quantity: qty,
+            price: Number(prod.price || 0),
+            costPrice: Number(prod.costPrice || 0),
+            image: prod.image || '/assets/images/strawberry-cow.jpg'
+          }
+        ],
+        totals: {
+          subtotal: itemSubtotal,
+          shipping: shippingVal,
+          handling: 0,
+          discount: Math.max(0, itemSubtotal + shippingVal - paidTotal),
+          total: paidTotal
+        }
+      });
+      setRecoverPaymentModal(null);
+      onShowToast(`Payment ${recoverPaymentModal.id} recorded as an order!`, '✓');
+      await fetchOrders();
+    } catch (err) {
+      onShowToast(err.message || 'Could not record payment as order', '⚠');
+    } finally {
+      setRecordingPayment(false);
     }
   };
 
@@ -2755,6 +2859,124 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                     ))}
                   </div>
 
+                  {/* Unlinked Captured Razorpay Payments Alert */}
+                  {unlinkedPayments.length > 0 && (
+                    <div
+                      style={{
+                        background: '#FFFBEB',
+                        border: '1px solid #FDE68A',
+                        borderRadius: '14px',
+                        padding: '1.15rem 1.35rem',
+                        marginBottom: '1.25rem'
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.75rem' }}>
+                        <div>
+                          <strong style={{ color: '#92400E', fontSize: '0.96rem' }}>
+                            Captured Razorpay Payments Missing From Orders ({unlinkedPayments.length})
+                          </strong>
+                          <p style={{ margin: '0.2rem 0 0', fontSize: '0.8rem', color: '#78350F' }}>
+                            These online payments were captured by Razorpay before an Order record was saved (for example, when a customer&apos;s browser closed during UPI app switch). Confirm the customer&apos;s item/address and click Record as Order.
+                          </p>
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                        {unlinkedPayments.map((pay) => {
+                          const rawPhone = String(pay.contact || '').replace(/[^0-9]/g, '');
+                          const waPhone = rawPhone ? (rawPhone.startsWith('91') ? rawPhone : `91${rawPhone}`) : '';
+                          const waText = encodeURIComponent(
+                            `Hi ${pay.customerName || 'there'}! This is BabyyGurll Crochet Studio. We received your ₹${pay.amountRupees} UPI payment (${pay.id}), and wanted to confirm your item selection & delivery address so we can ship your order right away.`
+                          );
+                          const paidDate = pay.createdAt
+                            ? new Date(pay.createdAt).toLocaleString('en-IN', {
+                                timeZone: 'Asia/Kolkata',
+                                day: 'numeric',
+                                month: 'short',
+                                year: 'numeric',
+                                hour: '2-digit',
+                                minute: '2-digit'
+                              })
+                            : '';
+
+                          return (
+                            <div
+                              key={pay.id}
+                              style={{
+                                background: '#FFFFFF',
+                                border: '1px solid #FCD34D',
+                                borderRadius: '10px',
+                                padding: '0.9rem 1.1rem',
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                flexWrap: 'wrap',
+                                gap: '0.75rem'
+                              }}
+                            >
+                              <div style={{ fontSize: '0.82rem', color: C.textSecondary }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.25rem' }}>
+                                  <strong style={{ fontSize: '1rem', color: C.navy }}>₹{Number(pay.amountRupees || 0).toLocaleString('en-IN')}</strong>
+                                  <span style={{ background: C.successBg, color: C.success, padding: '2px 7px', borderRadius: '4px', fontSize: '0.7rem', fontWeight: 700 }}>
+                                    CAPTURED • {String(pay.method || 'ONLINE').toUpperCase()}
+                                  </span>
+                                  <span style={{ fontSize: '0.74rem', color: C.textSecondary }}>
+                                    {pay.id} {pay.orderId ? `· ${pay.orderId}` : ''} {pay.rrn ? `· RRN: ${pay.rrn}` : ''}
+                                  </span>
+                                </div>
+                                <div>
+                                  Customer: <strong style={{ color: C.textPrimary }}>{pay.customerName || 'Customer'}</strong>
+                                  {pay.email ? ` • ${pay.email}` : ''}
+                                  {pay.contact ? ` • ${pay.contact}` : ''}
+                                  {pay.vpa ? ` • VPA: ${pay.vpa}` : ''}
+                                  {paidDate ? ` • ${paidDate}` : ''}
+                                </div>
+                              </div>
+
+                              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                                {waPhone && (
+                                  <a
+                                    href={`https://wa.me/${waPhone}?text=${waText}`}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    style={{
+                                      background: C.successBg,
+                                      color: C.success,
+                                      border: '1px solid #BBF7D0',
+                                      padding: '0.45rem 0.8rem',
+                                      borderRadius: '6px',
+                                      fontSize: '0.78rem',
+                                      fontWeight: 700,
+                                      textDecoration: 'none'
+                                    }}
+                                  >
+                                    WhatsApp Customer
+                                  </a>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => openRecoverPaymentModal(pay)}
+                                  style={{
+                                    background: C.navy,
+                                    color: '#FFFFFF',
+                                    border: 'none',
+                                    padding: '0.45rem 0.9rem',
+                                    borderRadius: '6px',
+                                    fontSize: '0.78rem',
+                                    fontWeight: 700,
+                                    cursor: 'pointer'
+                                  }}
+                                >
+                                  Record as Order
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
                   {/* Orders Cards Stack */}
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
                     {filteredOrders.length === 0 ? (
@@ -3020,6 +3242,158 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                       })
                     )}
                   </div>
+
+                  {/* --------------------------------------------------------- */}
+                  {/* RECORD UNLINKED RAZORPAY PAYMENT MODAL */}
+                  {/* --------------------------------------------------------- */}
+                  {recoverPaymentModal && (
+                    <div style={{ position: 'fixed', inset: 0, zIndex: 100000, background: 'rgba(34,37,43,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1.5rem' }}>
+                      <div style={{ width: '100%', maxWidth: '520px', maxHeight: '90vh', overflowY: 'auto', background: C.surface, borderRadius: '14px', border: `1px solid ${C.border}`, padding: '1.75rem', boxShadow: '0 20px 40px rgba(0,0,0,0.2)' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+                          <div>
+                            <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800, color: C.navy }}>
+                              Record Razorpay Payment (₹{recoverPaymentModal.amountRupees})
+                            </h3>
+                            <p style={{ margin: '0.2rem 0 0', fontSize: '0.76rem', color: C.textSecondary }}>
+                              Payment: {recoverPaymentModal.id} · Order: {recoverPaymentModal.orderId}
+                            </p>
+                          </div>
+                          <button type="button" onClick={() => setRecoverPaymentModal(null)} style={{ background: 'none', border: 'none', fontSize: '1.25rem', cursor: 'pointer', color: C.textSecondary }}>&times;</button>
+                        </div>
+
+                        <form onSubmit={handleRecordUnlinkedPayment} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                            <div>
+                              <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, marginBottom: '0.25rem' }}>Customer Name *</label>
+                              <input
+                                type="text"
+                                required
+                                value={recoverOrderForm.recipientName}
+                                onChange={(e) => setRecoverOrderForm({ ...recoverOrderForm, recipientName: e.target.value })}
+                                style={{ width: '100%', padding: '0.55rem', borderRadius: '6px', border: `1px solid ${C.border}` }}
+                              />
+                            </div>
+                            <div>
+                              <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, marginBottom: '0.25rem' }}>Phone *</label>
+                              <input
+                                type="text"
+                                required
+                                value={recoverOrderForm.phone}
+                                onChange={(e) => setRecoverOrderForm({ ...recoverOrderForm, phone: e.target.value })}
+                                style={{ width: '100%', padding: '0.55rem', borderRadius: '6px', border: `1px solid ${C.border}` }}
+                              />
+                            </div>
+                          </div>
+
+                          <div>
+                            <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, marginBottom: '0.25rem' }}>Email *</label>
+                            <input
+                              type="email"
+                              required
+                              value={recoverOrderForm.email}
+                              onChange={(e) => setRecoverOrderForm({ ...recoverOrderForm, email: e.target.value })}
+                              style={{ width: '100%', padding: '0.55rem', borderRadius: '6px', border: `1px solid ${C.border}` }}
+                            />
+                          </div>
+
+                          <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '0.75rem' }}>
+                            <div>
+                              <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, marginBottom: '0.25rem' }}>Product *</label>
+                              <select
+                                required
+                                value={recoverOrderForm.productId}
+                                onChange={(e) => {
+                                  const selected = products.find((p) => String(p.id) === e.target.value);
+                                  setRecoverOrderForm({
+                                    ...recoverOrderForm,
+                                    productId: e.target.value,
+                                    color: (Array.isArray(selected?.colors) && selected.colors[0]?.name) || 'Default'
+                                  });
+                                }}
+                                style={{ width: '100%', padding: '0.55rem', borderRadius: '6px', border: `1px solid ${C.border}` }}
+                              >
+                                <option value="">Select item...</option>
+                                {products.map((p) => (
+                                  <option key={p.id} value={String(p.id)}>
+                                    {p.name} — ₹{p.price}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                            <div>
+                              <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, marginBottom: '0.25rem' }}>Qty *</label>
+                              <input
+                                type="number"
+                                min={1}
+                                required
+                                value={recoverOrderForm.quantity}
+                                onChange={(e) => setRecoverOrderForm({ ...recoverOrderForm, quantity: Math.max(1, Number(e.target.value) || 1) })}
+                                style={{ width: '100%', padding: '0.55rem', borderRadius: '6px', border: `1px solid ${C.border}` }}
+                              />
+                            </div>
+                          </div>
+
+                          <div>
+                            <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, marginBottom: '0.25rem' }}>Street Delivery Address *</label>
+                            <input
+                              type="text"
+                              required
+                              placeholder="House / Street / Landmark"
+                              value={recoverOrderForm.street}
+                              onChange={(e) => setRecoverOrderForm({ ...recoverOrderForm, street: e.target.value })}
+                              style={{ width: '100%', padding: '0.55rem', borderRadius: '6px', border: `1px solid ${C.border}` }}
+                            />
+                          </div>
+
+                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.75rem' }}>
+                            <div>
+                              <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, marginBottom: '0.25rem' }}>City *</label>
+                              <input
+                                type="text"
+                                required
+                                value={recoverOrderForm.city}
+                                onChange={(e) => setRecoverOrderForm({ ...recoverOrderForm, city: e.target.value })}
+                                style={{ width: '100%', padding: '0.55rem', borderRadius: '6px', border: `1px solid ${C.border}` }}
+                              />
+                            </div>
+                            <div>
+                              <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, marginBottom: '0.25rem' }}>State *</label>
+                              <input
+                                type="text"
+                                required
+                                value={recoverOrderForm.state}
+                                onChange={(e) => setRecoverOrderForm({ ...recoverOrderForm, state: e.target.value })}
+                                style={{ width: '100%', padding: '0.55rem', borderRadius: '6px', border: `1px solid ${C.border}` }}
+                              />
+                            </div>
+                            <div>
+                              <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, marginBottom: '0.25rem' }}>PIN Code *</label>
+                              <input
+                                type="text"
+                                required
+                                value={recoverOrderForm.zip}
+                                onChange={(e) => setRecoverOrderForm({ ...recoverOrderForm, zip: e.target.value })}
+                                style={{ width: '100%', padding: '0.55rem', borderRadius: '6px', border: `1px solid ${C.border}` }}
+                              />
+                            </div>
+                          </div>
+
+                          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.5rem' }}>
+                            <button type="button" onClick={() => setRecoverPaymentModal(null)} style={{ padding: '0.55rem 1rem', borderRadius: '6px', border: `1px solid ${C.border}`, background: C.surface }}>
+                              Cancel
+                            </button>
+                            <button
+                              type="submit"
+                              disabled={recordingPayment}
+                              style={{ padding: '0.55rem 1.2rem', borderRadius: '6px', border: 'none', background: C.navy, color: '#FFFFFF', fontWeight: 700, cursor: recordingPayment ? 'wait' : 'pointer' }}
+                            >
+                              {recordingPayment ? 'Recording...' : 'Save Order & Sync'}
+                            </button>
+                          </div>
+                        </form>
+                      </div>
+                    </div>
+                  )}
 
                   {/* --------------------------------------------------------- */}
                   {/* COURIER / AWB MODAL */}
