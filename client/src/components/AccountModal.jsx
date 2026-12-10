@@ -435,9 +435,15 @@ export const AccountModal = ({ isOpen, onClose, onOpenAddressModal, onShowToast 
                             </div>
 
                             <div className="order-meta-footer">
-                              <div className="est-delivery-text">
-                                Est. Delivery: <strong>{ord.estimatedDelivery}</strong>
-                              </div>
+                              {ord.trackingNumber &&
+                                !/^TRK-.*-IN$/i.test(String(ord.trackingNumber).trim()) &&
+                                !/^AWB-BGC-/i.test(String(ord.trackingNumber).trim()) &&
+                                (ord.shiprocketCourier || ord.carrier) &&
+                                ord.estimatedDelivery && (
+                                  <div className="est-delivery-text">
+                                    Est. Delivery: <strong>{ord.estimatedDelivery}</strong>
+                                  </div>
+                                )}
                               <div className="order-grand-total">
                                 Total: <strong>{formatPrice(ord.total)}</strong>
                               </div>
@@ -628,7 +634,11 @@ export const AccountModal = ({ isOpen, onClose, onOpenAddressModal, onShowToast 
                           <div className="order-header-meta">
                             <div>
                               <span className="order-number-badge">Order #{ord.orderId}</span>
-                              <span className="order-placed-date">{ord.estimatedDelivery || `Delivered ${ord.dateFormatted}`}</span>
+                              <span className="order-placed-date">
+                                {ord.trackingNumber && (ord.shiprocketCourier || ord.carrier) && ord.estimatedDelivery
+                                  ? ord.estimatedDelivery
+                                  : `Delivered ${ord.dateFormatted}`}
+                              </span>
                             </div>
                             <span className="delivered-status-badge">
                               Delivered to Doorstep

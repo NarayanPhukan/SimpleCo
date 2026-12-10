@@ -707,13 +707,25 @@ function ShiprocketTransitPanel({
           </div>
         </div>
         <div>
-          <span style={{ fontSize: "10px", textTransform: "uppercase", letterSpacing: "0.06em", color: "#8c8479", display: "block" }}>
-            Courier &amp; ETA
-          </span>
-          <strong style={{ fontSize: "12.5px", color: "#202020" }}>{shipLabels.courier}</strong>
-          <div style={{ fontSize: "11px", color: "#66615b", marginTop: "2px" }}>
-            AWB: {shipLabels.awb} · Est. {order?.estimatedDelivery || "4–5 Business Days"}
-          </div>
+          {(() => {
+            const hasAssignedEta = Boolean(
+              shipLabels.hasRealAwb &&
+                shipLabels.courier !== "Not assigned yet" &&
+                order?.estimatedDelivery,
+            );
+            return (
+              <>
+                <span style={{ fontSize: "10px", textTransform: "uppercase", letterSpacing: "0.06em", color: "#8c8479", display: "block" }}>
+                  {hasAssignedEta ? "Courier & ETA" : "Courier & AWB"}
+                </span>
+                <strong style={{ fontSize: "12.5px", color: "#202020" }}>{shipLabels.courier}</strong>
+                <div style={{ fontSize: "11px", color: "#66615b", marginTop: "2px" }}>
+                  AWB: {shipLabels.awb}
+                  {hasAssignedEta ? ` · Est. ${order.estimatedDelivery}` : ""}
+                </div>
+              </>
+            );
+          })()}
         </div>
       </div>
 
@@ -4414,10 +4426,15 @@ function App() {
                 {placedOrder.shippingAddress?.state} - {placedOrder.shippingAddress?.zip}
               </strong>
             </div>
-            <div>
-              <span>Estimated Delivery</span>
-              <strong>{placedOrder.estimatedDelivery}</strong>
-            </div>
+            {isRealAwbNumber(placedOrder.trackingNumber) &&
+              placedOrder.carrier &&
+              !/^not assigned/i.test(String(placedOrder.carrier).trim()) &&
+              placedOrder.estimatedDelivery && (
+                <div>
+                  <span>Estimated Delivery</span>
+                  <strong>{placedOrder.estimatedDelivery}</strong>
+                </div>
+              )}
             <div>
               <span>{placedOrder.paymentMethod === "Cash on Delivery" ? "Total Due on Delivery" : "Total Paid"}</span>
               <strong>
@@ -6523,28 +6540,37 @@ function App() {
                 </div>
                 {(() => {
                   const shipLabels = getOrderShippingLabels(trackedOrder);
+                  const hasAssignedEta = Boolean(
+                    shipLabels.hasRealAwb &&
+                      shipLabels.courier !== "Not assigned yet" &&
+                      trackedOrder.estimatedDelivery,
+                  );
                   return (
-                    <div>
-                      <span style={{ fontSize: "10.5px", color: "#8c8479", textTransform: "uppercase", letterSpacing: "0.05em", display: "block" }}>
-                        Courier &amp; AWB
-                      </span>
-                      <strong style={{ fontSize: "13px", color: shipLabels.courier === "Not assigned yet" ? "#8c8479" : "#202020", fontWeight: 600 }}>
-                        {shipLabels.courier}
-                      </strong>
-                      <div style={{ fontSize: "11px", color: shipLabels.hasRealAwb ? "#202020" : "#8c8479", fontWeight: shipLabels.hasRealAwb ? 600 : 400, marginTop: "2px" }}>
-                        AWB: {shipLabels.awb}
+                    <>
+                      <div>
+                        <span style={{ fontSize: "10.5px", color: "#8c8479", textTransform: "uppercase", letterSpacing: "0.05em", display: "block" }}>
+                          Courier &amp; AWB
+                        </span>
+                        <strong style={{ fontSize: "13px", color: shipLabels.courier === "Not assigned yet" ? "#8c8479" : "#202020", fontWeight: 600 }}>
+                          {shipLabels.courier}
+                        </strong>
+                        <div style={{ fontSize: "11px", color: shipLabels.hasRealAwb ? "#202020" : "#8c8479", fontWeight: shipLabels.hasRealAwb ? 600 : 400, marginTop: "2px" }}>
+                          AWB: {shipLabels.awb}
+                        </div>
                       </div>
-                    </div>
+                      {hasAssignedEta && (
+                        <div>
+                          <span style={{ fontSize: "10.5px", color: "#8c8479", textTransform: "uppercase", letterSpacing: "0.05em", display: "block" }}>
+                            Estimated Delivery
+                          </span>
+                          <strong style={{ fontSize: "13px", color: "#202020", fontWeight: 600 }}>
+                            {trackedOrder.estimatedDelivery}
+                          </strong>
+                        </div>
+                      )}
+                    </>
                   );
                 })()}
-                <div>
-                  <span style={{ fontSize: "10.5px", color: "#8c8479", textTransform: "uppercase", letterSpacing: "0.05em", display: "block" }}>
-                    Estimated Delivery
-                  </span>
-                  <strong style={{ fontSize: "13px", color: "#202020", fontWeight: 600 }}>
-                    {trackedOrder.estimatedDelivery || "4-5 Business Days"}
-                  </strong>
-                </div>
                 <div>
                   <span style={{ fontSize: "10.5px", color: "#8c8479", textTransform: "uppercase", letterSpacing: "0.05em", display: "block" }}>
                     Payment &amp; Total

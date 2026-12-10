@@ -79,7 +79,14 @@ export const OrderTracker = ({ trackOrderId, onShowToast }) => {
                 <div className="tracker-order-meta">
                   <h3>Order #{order.orderId}</h3>
                   <p>
-                    Placed on {order.dateFormatted} • Est. Delivery: <strong>{order.estimatedDelivery}</strong>
+                    Placed on {order.dateFormatted}
+                    {order.trackingNumber &&
+                      !/^TRK-.*-IN$/i.test(String(order.trackingNumber).trim()) &&
+                      !/^AWB-BGC-/i.test(String(order.trackingNumber).trim()) &&
+                      (order.shiprocketCourier || order.carrier) &&
+                      order.estimatedDelivery
+                      ? <> • Est. Delivery: <strong>{order.estimatedDelivery}</strong></>
+                      : null}
                   </p>
                   <p>
                     Waybill / Tracking: <code>{order.trackingNumber}</code>

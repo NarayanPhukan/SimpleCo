@@ -429,6 +429,20 @@ async function sendWelcomeEmail({ to, name }) {
   });
 }
 
+function hasCourierAndAwbAssigned(order) {
+  if (!order) return false;
+  const courier = String(order.shiprocketCourier || order.carrier || '').trim();
+  const awb = String(order.trackingNumber || order.shiprocketAwb || '').trim();
+  const hasCourier = Boolean(courier && !/^not assigned/i.test(courier));
+  const hasAwb = Boolean(
+    awb &&
+    !/^not assigned/i.test(awb) &&
+    !/^TRK-.*-IN$/i.test(awb) &&
+    !/^AWB-BGC-/i.test(awb)
+  );
+  return hasCourier && hasAwb;
+}
+
 async function sendOrderConfirmationEmail({ order }) {
   if (!order || !order.userEmail) return { sent: false, skipped: true };
   const addr = order.shippingAddress || {};
@@ -452,16 +466,18 @@ async function sendOrderConfirmationEmail({ order }) {
     )
     .join('');
 
+  const showEtaOnConfirmation = Boolean(hasCourierAndAwbAssigned(order) && order.estimatedDelivery);
+
   const bodyHtml = `
     <div style="padding:16px 18px;background:#faf9f5;border:1px solid #e4ddd3;border-radius:8px;margin-bottom:20px;">
       <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="font-size:13px;">
         <tr>
           <td style="color:#77736e;padding-bottom:4px;">ORDER NUMBER</td>
-          <td align="right" style="color:#77736e;padding-bottom:4px;">ESTIMATED DELIVERY</td>
+          <td align="right" style="color:#77736e;padding-bottom:4px;">${showEtaOnConfirmation ? 'ESTIMATED DELIVERY' : 'SHIPPING STATUS'}</td>
         </tr>
         <tr>
           <td style="color:#202020;font-weight:700;">#${escapeHtml(order.orderId)}</td>
-          <td align="right" style="color:#202020;font-weight:600;">${escapeHtml(order.estimatedDelivery || '4–5 Business Days')}</td>
+          <td align="right" style="color:#202020;font-weight:600;">${escapeHtml(showEtaOnConfirmation ? order.estimatedDelivery : 'Courier Pending Assignment')}</td>
         </tr>
       </table>
     </div>
@@ -524,6 +540,7 @@ async function sendOrderStatusEmail({ order, title, note }) {
   const isCancelled = order.statusCode === 'cancelled';
   const courierText = order.shiprocketCourier || order.carrier || 'Not assigned yet';
   const awbText = order.trackingNumber || 'Not assigned yet';
+  const hasDispatchEta = Boolean(hasCourierAndAwbAssigned(order) && order.estimatedDelivery);
   const pickupOrLocationRow = !isCancelled
     ? order.shiprocketPickedUp && order.shiprocketCurrentLocation
       ? `<tr><td style="color:#77736e;padding:4px 0;">Current Location</td><td align="right" style="color:#202020;font-weight:600;padding:4px 0;">${escapeHtml(order.shiprocketCurrentLocation)}</td></tr>`
@@ -554,10 +571,11 @@ async function sendOrderStatusEmail({ order, title, note }) {
         <td align="right" style="color:#202020;font-weight:600;padding:4px 0;">${escapeHtml(awbText)}</td>
       </tr>
       ${pickupOrLocationRow}
+      ${hasDispatchEta ? `
       <tr>
         <td style="color:#77736e;padding:4px 0;">Estimated Delivery</td>
-        <td align="right" style="color:#202020;font-weight:600;padding:4px 0;">${escapeHtml(order.estimatedDelivery || '4–5 Business Days')}</td>
-      </tr>
+        <td align="right" style="color:#202020;font-weight:600;padding:4px 0;">${escapeHtml(order.estimatedDelivery)}</td>
+      </tr>` : ''}
     </table>` : ''}
 
     <div style="text-align:center;">
@@ -576,9 +594,14 @@ async function sendOrderStatusEmail({ order, title, note }) {
 
   const text = `Order #${order.orderId} Update: ${order.statusLabel || title}\n${note ? `${note}\n` : ''}Courier: ${courierText}\nAWB: ${awbText}\nTrack online: ${trackUrl}`;
 
+  const baseSubject = title || order.statusLabel || 'Order Update';
+  const subjectWithOrder = baseSubject.includes(String(order.orderId || ''))
+    ? `${baseSubject} — ${BRAND_NAME}`
+    : `${baseSubject} (#${order.orderId}) — ${BRAND_NAME}`;
+
   return sendEmail({
     to: order.userEmail,
-    subject: `${title || order.statusLabel || 'Order Update'} (#${order.orderId}) — ${BRAND_NAME}`,
+    subject: subjectWithOrder,
     html,
     text
   });

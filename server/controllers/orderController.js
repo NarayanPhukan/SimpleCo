@@ -370,6 +370,15 @@ function normalizeTimelineEntryTime(step, order) {
   return istTimeStr;
 }
 
+function hasRealCourierAndAwb(orderObj) {
+  if (!orderObj) return false;
+  const courier = String(orderObj.shiprocketCourier || orderObj.carrier || '').trim();
+  const awb = String(orderObj.trackingNumber || orderObj.shiprocketAwb || '').trim();
+  const hasCourier = Boolean(courier && !/^not assigned/i.test(courier));
+  const hasAwb = Boolean(awb && !isFakePlaceholderAwb(awb) && !/^not assigned/i.test(awb));
+  return hasCourier && hasAwb;
+}
+
 function sanitizeOrderShippingFields(order) {
   const orderObj = typeof order?.toObject === 'function' ? order.toObject() : { ...order };
   const hasFakeAwb = isFakePlaceholderAwb(orderObj.trackingNumber);
@@ -383,11 +392,26 @@ function sanitizeOrderShippingFields(order) {
   } else if (orderObj.carrier) {
     orderObj.carrier = String(orderObj.carrier).replace(/\s*\(\d+\s*km\)\s*$/i, '').trim();
   }
+  const hasAssignedDispatch = hasRealCourierAndAwb(orderObj);
+  if (!hasAssignedDispatch && orderObj.statusCode !== 'delivered') {
+    orderObj.estimatedDelivery = '';
+  }
   if (Array.isArray(orderObj.timeline)) {
-    orderObj.timeline = orderObj.timeline.map(step => ({
-      ...step,
-      time: normalizeTimelineEntryTime(step, orderObj)
-    }));
+    orderObj.timeline = orderObj.timeline.map(step => {
+      const normalizedTime = normalizeTimelineEntryTime(step, orderObj);
+      if (
+        !hasAssignedDispatch &&
+        step?.stage === 'delivered' &&
+        !step?.completed &&
+        /^Est\./i.test(String(normalizedTime || ''))
+      ) {
+        return { ...step, time: 'Pending Dispatch' };
+      }
+      return {
+        ...step,
+        time: normalizedTime
+      };
+    });
   }
   const isOrderCancelled =
     orderObj.statusCode === 'cancelled' ||
@@ -898,7 +922,7 @@ exports.recoverPendingOrder = async (req, res) => {
 
 exports.getUnlinkedRazorpayPayments = async (req, res) => {
   try {
-    await exports.syncRecentPendingCheckoutsJob().catch(() => {});
+    await exports.syncRecentPendingCheckoutsJob().catch(() => { });
 
     if (typeof paymentController.fetchRecentCapturedPayments !== 'function') {
       return res.status(200).json({ success: true, data: [] });
@@ -1315,36 +1339,64 @@ exports.updateOrderStatus = async (req, res) => {
     }
 
     await order.save();
-    const sanitizedReturn = sanitizeOrderShippingFields(order);
-    const returnNote = `Return pickup scheduled for Order #${order.orderId} (${order.returnReason}).`;
+    const sanitizedUpdated = sanitizeOrderShippingFields(order);
 
-    createNotificationInternal({
-      recipient: order.userEmail,
-      role: 'customer',
-      title: `Return Scheduled — #${order.orderId}`,
-      message: returnNote,
-      type: 'order',
-      data: { orderId: order.orderId, statusCode: 'returned' }
-    });
+    let emailTitle = `Order #${order.orderId} — ${sanitizedUpdated.statusLabel || 'Status Updated'}`;
+    let emailNote = `Your order #${order.orderId} status has been updated to "${sanitizedUpdated.statusLabel}".`;
 
-    createNotificationInternal({
-      recipient: 'admin',
-      role: 'admin',
-      title: `Return Requested (#${order.orderId})`,
-      message: returnNote,
-      type: 'order',
-      data: { orderId: order.orderId, statusCode: 'returned' }
-    });
+    if (order.statusCode === 'returned') {
+      const reasonSuffix = order.returnReason ? ` (${order.returnReason})` : '';
+      emailTitle = `Order #${order.orderId} — Return Requested`;
+      emailNote = `Return pickup scheduled for Order #${order.orderId}${reasonSuffix}.`;
+
+      createNotificationInternal({
+        recipient: order.userEmail,
+        role: 'customer',
+        title: `Return Scheduled — #${order.orderId}`,
+        message: emailNote,
+        type: 'order',
+        data: { orderId: order.orderId, statusCode: 'returned' }
+      });
+
+      createNotificationInternal({
+        recipient: 'admin',
+        role: 'admin',
+        title: `Return Requested (#${order.orderId})`,
+        message: emailNote,
+        type: 'order',
+        data: { orderId: order.orderId, statusCode: 'returned' }
+      });
+    } else if (order.statusCode === 'cancelled') {
+      emailTitle = `Order #${order.orderId} Cancelled`;
+      emailNote = order.cancelReason
+        ? `Your order #${order.orderId} has been cancelled (${order.cancelReason}).`
+        : `Your order #${order.orderId} has been marked as Cancelled.`;
+    } else if (order.statusCode === 'received') {
+      emailTitle = `Order #${order.orderId} Confirmed`;
+      emailNote = `Thank you for your order! Artisans at BabyyGurll have selected your yarn and are preparing to craft your piece.`;
+    } else if (order.statusCode === 'crafted') {
+      emailTitle = `Handcrafting in Progress — #${order.orderId}`;
+      emailNote = `Artisans at BabyyGurll have begun crafting your order #${order.orderId} stitch by stitch with love.`;
+    } else if (order.statusCode === 'packed') {
+      emailTitle = `Ribbon Wrapped & Scented — #${order.orderId}`;
+      emailNote = `Your order #${order.orderId} has been carefully inspected, tied with satin ribbon, and scented with floral mist.`;
+    } else if (order.statusCode === 'shipped') {
+      emailTitle = `Order #${order.orderId} Dispatched!`;
+      emailNote = `Your package has left our atelier${sanitizedUpdated.shiprocketCourier || sanitizedUpdated.carrier ? ` via ${sanitizedUpdated.shiprocketCourier || sanitizedUpdated.carrier}` : ''}${sanitizedUpdated.trackingNumber ? ` (AWB: ${sanitizedUpdated.trackingNumber})` : ''}.`;
+    } else if (order.statusCode === 'delivered') {
+      emailTitle = `Order #${order.orderId} Delivered!`;
+      emailNote = `Order #${order.orderId} has arrived! We hope your handmade crochet piece brings you endless warmth and joy.`;
+    }
 
     sendOrderStatusEmail({
-      order: sanitizedReturn,
-      title: `Order #${order.orderId} — Return Requested`,
-      note: returnNote
+      order: sanitizedUpdated,
+      title: emailTitle,
+      note: emailNote
     }).catch((err) => {
-      console.warn('[Email] Return update email skipped:', err.message);
+      console.warn('[Email] Status update email skipped:', err.message);
     });
 
-    res.json({ success: true, data: sanitizedReturn });
+    res.json({ success: true, data: sanitizedUpdated });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -1523,36 +1575,64 @@ exports.requestOrderReturn = async (req, res) => {
     order.returnStatus = 'Pickup Scheduled with Doorstep Courier';
 
     await order.save();
-    const sanitizedReturn = sanitizeOrderShippingFields(order);
-    const returnNote = `Return pickup scheduled for Order #${order.orderId} (${order.returnReason}).`;
+    const sanitizedUpdated = sanitizeOrderShippingFields(order);
 
-    createNotificationInternal({
-      recipient: order.userEmail,
-      role: 'customer',
-      title: `Return Scheduled — #${order.orderId}`,
-      message: returnNote,
-      type: 'order',
-      data: { orderId: order.orderId, statusCode: 'returned' }
-    });
+    let emailTitle = `Order #${order.orderId} — ${sanitizedUpdated.statusLabel || 'Status Updated'}`;
+    let emailNote = `Your order #${order.orderId} status has been updated to "${sanitizedUpdated.statusLabel}".`;
 
-    createNotificationInternal({
-      recipient: 'admin',
-      role: 'admin',
-      title: `Return Requested (#${order.orderId})`,
-      message: returnNote,
-      type: 'order',
-      data: { orderId: order.orderId, statusCode: 'returned' }
-    });
+    if (order.statusCode === 'returned') {
+      const reasonSuffix = order.returnReason ? ` (${order.returnReason})` : '';
+      emailTitle = `Order #${order.orderId} — Return Requested`;
+      emailNote = `Return pickup scheduled for Order #${order.orderId}${reasonSuffix}.`;
+
+      createNotificationInternal({
+        recipient: order.userEmail,
+        role: 'customer',
+        title: `Return Scheduled — #${order.orderId}`,
+        message: emailNote,
+        type: 'order',
+        data: { orderId: order.orderId, statusCode: 'returned' }
+      });
+
+      createNotificationInternal({
+        recipient: 'admin',
+        role: 'admin',
+        title: `Return Requested (#${order.orderId})`,
+        message: emailNote,
+        type: 'order',
+        data: { orderId: order.orderId, statusCode: 'returned' }
+      });
+    } else if (order.statusCode === 'cancelled') {
+      emailTitle = `Order #${order.orderId} Cancelled`;
+      emailNote = order.cancelReason
+        ? `Your order #${order.orderId} has been cancelled (${order.cancelReason}).`
+        : `Your order #${order.orderId} has been marked as Cancelled.`;
+    } else if (order.statusCode === 'received') {
+      emailTitle = `Order #${order.orderId} Confirmed`;
+      emailNote = `Thank you for your order! Artisans at BabyyGurll have selected your yarn and are preparing to craft your piece.`;
+    } else if (order.statusCode === 'crafted') {
+      emailTitle = `Handcrafting in Progress — #${order.orderId}`;
+      emailNote = `Artisans at BabyyGurll have begun crafting your order #${order.orderId} stitch by stitch with love.`;
+    } else if (order.statusCode === 'packed') {
+      emailTitle = `Ribbon Wrapped & Scented — #${order.orderId}`;
+      emailNote = `Your order #${order.orderId} has been carefully inspected, tied with satin ribbon, and scented with floral mist.`;
+    } else if (order.statusCode === 'shipped') {
+      emailTitle = `Order #${order.orderId} Dispatched!`;
+      emailNote = `Your package has left our atelier${sanitizedUpdated.shiprocketCourier || sanitizedUpdated.carrier ? ` via ${sanitizedUpdated.shiprocketCourier || sanitizedUpdated.carrier}` : ''}${sanitizedUpdated.trackingNumber ? ` (AWB: ${sanitizedUpdated.trackingNumber})` : ''}.`;
+    } else if (order.statusCode === 'delivered') {
+      emailTitle = `Order #${order.orderId} Delivered!`;
+      emailNote = `Order #${order.orderId} has arrived! We hope your handmade crochet piece brings you endless warmth and joy.`;
+    }
 
     sendOrderStatusEmail({
-      order: sanitizedReturn,
-      title: `Order #${order.orderId} — Return Requested`,
-      note: returnNote
+      order: sanitizedUpdated,
+      title: emailTitle,
+      note: emailNote
     }).catch((err) => {
-      console.warn('[Email] Return update email skipped:', err.message);
+      console.warn('[Email] Status update email skipped:', err.message);
     });
 
-    res.json({ success: true, data: sanitizedReturn });
+    res.json({ success: true, data: sanitizedUpdated });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
