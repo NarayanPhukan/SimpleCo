@@ -148,6 +148,49 @@ async function verifyOtpCode({ email, otp, purpose = 'reset' }) {
   };
 }
 
+async function isOtpTokenValid({ email, purpose = 'reset', token = '', otp = '' }) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const cleanPurpose = normalizePurpose(purpose);
+  const key = makeKey(cleanEmail, cleanPurpose);
+  const record = await getRecord(key);
+
+  if (!record || new Date(record.expiresAt).getTime() <= Date.now()) {
+    return {
+      valid: false,
+      message: 'Verification has expired. Please request and verify a new OTP.'
+    };
+  }
+
+  if (token) {
+    if (!record.verified || !record.verificationToken || record.verificationToken !== String(token).trim()) {
+      return {
+        valid: false,
+        message: 'Verification token is invalid. Please verify your email OTP again.'
+      };
+    }
+    return { valid: true, email: record.email, purpose: cleanPurpose, orderId: record.orderId || '' };
+  }
+
+  if (otp) {
+    if (String(record.otp).trim() !== String(otp).trim() && !record.verified) {
+      return {
+        valid: false,
+        message: 'Invalid verification code. Please check and try again.'
+      };
+    }
+    return { valid: true, email: record.email, purpose: cleanPurpose, orderId: record.orderId || '' };
+  }
+
+  if (record.verified) {
+    return { valid: true, email: record.email, purpose: cleanPurpose, orderId: record.orderId || '' };
+  }
+
+  return {
+    valid: false,
+    message: 'Please complete email OTP verification first.'
+  };
+}
+
 async function consumeVerifiedOtp({ email, purpose = 'reset', token = '', otp = '' }) {
   const cleanEmail = String(email || '').trim().toLowerCase();
   const cleanPurpose = normalizePurpose(purpose);
@@ -199,6 +242,7 @@ module.exports = {
   normalizePurpose,
   createOrUpdateOtp,
   verifyOtpCode,
+  isOtpTokenValid,
   consumeVerifiedOtp,
   deleteOtpRecord: deleteRecord
 };

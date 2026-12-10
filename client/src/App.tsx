@@ -1400,6 +1400,17 @@ function App() {
 
   useEffect(() => {
     fetchStoreSettings();
+    // Auto-recover paid order if customer switched back from UPI app (GPay/PhonePe/Paytm) or reloaded tab
+    const rawPending = (() => {
+      try {
+        return localStorage.getItem("bgc_pending_paid_checkout");
+      } catch {
+        return null;
+      }
+    })();
+    if (rawPending) {
+      recoverPendingCheckoutSession().catch(() => {});
+    }
   }, []);
 
   useEffect(() => {
@@ -2830,6 +2841,106 @@ function App() {
       </div>
     );
 
+  const applyConfirmedOrderSuccess = (created: any, fallbackPayload: any, toastMsg = "Payment verified & order confirmed with love!") => {
+    try {
+      localStorage.removeItem("bgc_pending_paid_checkout");
+    } catch {}
+
+    const currentSaved = normalizeSavedAddresses(user?.savedAddresses);
+    if (
+      saveNewCheckoutAddress &&
+      user?.email &&
+      fallbackPayload?.shippingAddress?.street &&
+      (currentSaved.length === 0 || checkoutAddressMode === "new")
+    ) {
+      api
+        .addAddress(user.email, {
+          ...fallbackPayload.shippingAddress,
+          isDefault: currentSaved.length === 0,
+        })
+        .then((addrRes: any) => {
+          const list = normalizeSavedAddresses(
+            addrRes?.data || addrRes?.savedAddresses || [
+              ...currentSaved,
+              { ...fallbackPayload.shippingAddress, isDefault: currentSaved.length === 0 },
+            ],
+          );
+          setUser((prev) => {
+            if (!prev) return prev;
+            const updated = { ...prev, savedAddresses: list };
+            try {
+              localStorage.setItem("bgc_auth_user_v2", JSON.stringify(updated));
+            } catch {}
+            return updated;
+          });
+        })
+        .catch(() => {});
+    }
+
+    const now = new Date();
+    const dateCode =
+      now.getFullYear().toString().slice(-2) +
+      String(now.getMonth() + 1).padStart(2, "0") +
+      String(now.getDate()).padStart(2, "0");
+    const fallbackOrderId = `BGC-ORD-${dateCode}-${Math.floor(10000 + Math.random() * 90000)}`;
+
+    setPlacedOrder({
+      orderId: created?.orderId || fallbackOrderId,
+      trackingNumber: isRealAwbNumber(created?.trackingNumber) ? created.trackingNumber : "",
+      carrier: created?.shiprocketCourier || (isRealAwbNumber(created?.trackingNumber) ? created.carrier : "") || "",
+      estimatedDelivery: created?.estimatedDelivery || fallbackPayload?.estimatedDelivery || "",
+      total: Number(created?.total ?? fallbackPayload?.totals?.total ?? 0),
+      paymentMethod: "Online Payment",
+      shippingAddress: created?.shippingAddress || fallbackPayload?.shippingAddress,
+      items: created?.items || fallbackPayload?.items || [],
+    });
+    setCart([]);
+    setAppliedCoupon(null);
+    setCouponInput("");
+    setCouponError("");
+    setCheckoutOtpVerified(false);
+    setCheckoutOtpToken("");
+    setCheckoutOtpVerifiedEmail("");
+    setCheckoutOtpSent(false);
+    setCheckoutOtpInput("");
+    setCheckoutEmailFailed(null);
+    setOrderError("");
+    setCheckoutDone(true);
+    setPage("checkout");
+    setToast(toastMsg);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const recoverPendingCheckoutSession = async (overrideRazorpayOrderId = "") => {
+    try {
+      const raw = localStorage.getItem("bgc_pending_paid_checkout");
+      if (!raw) return false;
+      const saved = JSON.parse(raw);
+      if (!saved || Date.now() - Number(saved.createdAt || 0) > 24 * 60 * 60 * 1000) {
+        localStorage.removeItem("bgc_pending_paid_checkout");
+        return false;
+      }
+
+      const rec = await api.recoverPendingOrder({
+        draftId: saved.draftId || "",
+        razorpayOrderId: overrideRazorpayOrderId || saved.razorpayOrderId || "",
+        orderPayload: saved.orderPayload || null,
+      });
+
+      if (rec?.recovered && rec?.data) {
+        applyConfirmedOrderSuccess(
+          rec.data,
+          saved.orderPayload,
+          "Your paid order has been confirmed!"
+        );
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  };
+
   const handleCheckoutSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!cart.length) return;
@@ -2851,7 +2962,6 @@ function App() {
     setOrderError("");
 
     const {
-      partnerName: resolvedPartnerName,
       expectedDate: resolvedExpectedDate,
       effectiveShipping,
       couponDiscount,
@@ -2861,134 +2971,149 @@ function App() {
     const recipientFullName =
       [checkoutFirstName, checkoutLastName].filter(Boolean).join(" ") || user.name || "Customer";
 
+    const draftId = `draft_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const baseOrderPayload = {
+      draftId,
+      userEmail: cleanCheckoutEmail,
+      shippingMethod: checkoutShippingMethod,
+      estimatedDelivery: resolvedExpectedDate,
+      shippingAddress: {
+        recipientName: recipientFullName,
+        phone: checkoutPhone || user.phone || "+91 98200 00000",
+        street: checkoutStreet || "Delivery Address",
+        city: checkoutCity || "North Lakhimpur",
+        state: checkoutState || "Assam",
+        zip: checkoutPin || "787001",
+        country: "India",
+      },
+      paymentMethod: "Online Payment",
+      paymentStatus: "Paid",
+      items: cart.map((item, idx) => ({
+        id: String(item.product.id),
+        itemNumber: item.product.sku || `ITEM-${(idx + 1).toString().padStart(3, "0")}`,
+        sku: item.product.sku || `SKU-${String(item.product.id)}`,
+        name: item.product.name,
+        color: item.color,
+        quantity: item.quantity,
+        price: item.product.price,
+        image: item.product.image,
+      })),
+      totals: {
+        subtotal: total,
+        shipping: effectiveShipping,
+        handling: 0,
+        discount: couponDiscount,
+        total: grandTotal,
+      },
+      couponCode: appliedCoupon?.code || "",
+      requireCheckoutOtp: true,
+      checkoutOtpToken,
+    };
+
     try {
+      // Persist checkout draft in MongoDB & browser storage BEFORE launching Razorpay / UPI app switch
+      try {
+        await api.preparePendingCheckout(baseOrderPayload);
+      } catch (prepErr: any) {
+        setOrderError(prepErr.message || "Could not verify checkout session before payment.");
+        setPlacingOrder(false);
+        return;
+      }
+
+      try {
+        localStorage.setItem(
+          "bgc_pending_paid_checkout",
+          JSON.stringify({
+            draftId,
+            razorpayOrderId: "",
+            orderPayload: baseOrderPayload,
+            createdAt: Date.now(),
+          }),
+        );
+      } catch {}
+
       await openRazorpayStandardCheckout({
         amountInRupees: grandTotal,
+        draftId,
+        notes: {
+          customerName: recipientFullName.slice(0, 80),
+          customerCity: (checkoutCity || "").slice(0, 60),
+          customerPin: String(checkoutPin || "").slice(0, 12),
+        },
         prefill: {
           name: recipientFullName,
-          email: checkoutEmail || user.email,
+          email: cleanCheckoutEmail,
           contact: checkoutPhone || user.phone || "+918822361549",
+        },
+        onOrderCreated: async (rzpOrderId: string) => {
+          try {
+            localStorage.setItem(
+              "bgc_pending_paid_checkout",
+              JSON.stringify({
+                draftId,
+                razorpayOrderId: rzpOrderId,
+                orderPayload: baseOrderPayload,
+                createdAt: Date.now(),
+              }),
+            );
+          } catch {}
+          api.attachPaymentToPendingCheckout({ draftId, razorpayOrderId: rzpOrderId }).catch(() => {});
         },
         onSuccess: async (verifiedPayment: any) => {
           try {
+            const alreadyRecorded = verifiedPayment?.verifiedResponse?.order;
+            if (alreadyRecorded) {
+              applyConfirmedOrderSuccess(alreadyRecorded, baseOrderPayload);
+              return;
+            }
+
             const orderPayload = {
-              userEmail: (checkoutEmail || user.email).trim().toLowerCase(),
-              shippingMethod: checkoutShippingMethod,
-              estimatedDelivery: resolvedExpectedDate,
-              shippingAddress: {
-                recipientName: recipientFullName,
-                phone: checkoutPhone || user.phone || "+91 98200 00000",
-                street: checkoutStreet || "Delivery Address",
-                city: checkoutCity || "North Lakhimpur",
-                state: checkoutState || "Assam",
-                zip: checkoutPin || "787001",
-                country: "India",
-              },
-              paymentMethod: "Online Payment",
-              paymentStatus: "Paid",
+              ...baseOrderPayload,
               razorpayPaymentId:
+                verifiedPayment?.paymentId ||
                 verifiedPayment?.payment_id ||
                 verifiedPayment?.razorpay_payment_id ||
-                `pay_${Date.now()}`,
+                verifiedPayment?.verifiedResponse?.payment_id ||
+                "",
               razorpayOrderId:
-                verifiedPayment?.order_id || verifiedPayment?.razorpay_order_id,
-              items: cart.map((item, idx) => ({
-                id: String(item.product.id),
-                itemNumber: item.product.sku || `ITEM-${(idx + 1).toString().padStart(3, "0")}`,
-                sku: item.product.sku || `SKU-${String(item.product.id)}`,
-                name: item.product.name,
-                color: item.color,
-                quantity: item.quantity,
-                price: item.product.price,
-                image: item.product.image,
-              })),
-              totals: {
-                subtotal: total,
-                shipping: effectiveShipping,
-                handling: 0,
-                discount: couponDiscount,
-                total: grandTotal,
-              },
-              couponCode: appliedCoupon?.code || "",
-              requireCheckoutOtp: true,
-              checkoutOtpToken,
+                verifiedPayment?.orderId ||
+                verifiedPayment?.order_id ||
+                verifiedPayment?.razorpay_order_id ||
+                verifiedPayment?.verifiedResponse?.order_id ||
+                "",
             };
 
             const res = await api.createOrder(orderPayload);
             const created = res.order || res.data || orderPayload;
-            const currentSaved = normalizeSavedAddresses(user.savedAddresses);
-            if (
-              saveNewCheckoutAddress &&
-              user.email &&
-              orderPayload.shippingAddress.street &&
-              (currentSaved.length === 0 || checkoutAddressMode === "new")
-            ) {
-              api
-                .addAddress(user.email, {
-                  ...orderPayload.shippingAddress,
-                  isDefault: currentSaved.length === 0,
-                })
-                .then((addrRes: any) => {
-                  const list = normalizeSavedAddresses(
-                    addrRes?.data || addrRes?.savedAddresses || [
-                      ...currentSaved,
-                      { ...orderPayload.shippingAddress, isDefault: currentSaved.length === 0 },
-                    ],
-                  );
-                  setUser((prev) => {
-                    if (!prev) return prev;
-                    const updated = { ...prev, savedAddresses: list };
-                    try {
-                      localStorage.setItem("bgc_auth_user_v2", JSON.stringify(updated));
-                    } catch {}
-                    return updated;
-                  });
-                })
-                .catch(() => {});
-            }
-            const now = new Date();
-            const dateCode = now.getFullYear().toString().slice(-2) +
-              String(now.getMonth() + 1).padStart(2, "0") +
-              String(now.getDate()).padStart(2, "0");
-            const fallbackOrderId = `BGC-ORD-${dateCode}-${Math.floor(10000 + Math.random() * 90000)}`;
-            setPlacedOrder({
-              orderId: created.orderId || fallbackOrderId,
-              trackingNumber: isRealAwbNumber(created.trackingNumber) ? created.trackingNumber : "",
-              carrier: created.shiprocketCourier || (isRealAwbNumber(created.trackingNumber) ? created.carrier : "") || "",
-              estimatedDelivery: created.estimatedDelivery || resolvedExpectedDate,
-              total: grandTotal,
-              paymentMethod: "Online Payment",
-              shippingAddress: orderPayload.shippingAddress,
-              items: orderPayload.items,
-            });
-            setCart([]);
-            setAppliedCoupon(null);
-            setCouponInput("");
-            setCouponError("");
-            setCheckoutOtpVerified(false);
-            setCheckoutOtpToken("");
-            setCheckoutOtpVerifiedEmail("");
-            setCheckoutOtpSent(false);
-            setCheckoutOtpInput("");
-            setCheckoutEmailFailed(null);
-            setCheckoutDone(true);
-            setToast("Payment verified & order confirmed with love!");
-            window.scrollTo({ top: 0, behavior: "smooth" });
+            applyConfirmedOrderSuccess(created, orderPayload);
           } catch (createErr: any) {
-            setOrderError(
-              "Payment received, but order saving failed: " +
-                (createErr.message || "Please contact support."),
+            const recovered = await recoverPendingCheckoutSession(
+              verifiedPayment?.orderId || verifiedPayment?.order_id || "",
             );
+            if (!recovered) {
+              setOrderError(
+                "Payment received, but order saving failed: " +
+                  (createErr.message || "Please contact support."),
+              );
+            }
           } finally {
             setPlacingOrder(false);
           }
         },
-        onError: (errMsg: string) => {
-          setOrderError(errMsg || "Payment could not be completed.");
+        onError: async (errMsg: string) => {
+          const recovered = await recoverPendingCheckoutSession();
+          if (!recovered) {
+            setOrderError(errMsg || "Payment could not be completed.");
+          }
           setPlacingOrder(false);
         },
-        onDismiss: () => {
-          setPlacingOrder(false);
+        onDismiss: async (rzpOrderId?: string) => {
+          const recovered = await recoverPendingCheckoutSession(rzpOrderId || "");
+          if (!recovered) {
+            setPlacingOrder(false);
+          } else {
+            setPlacingOrder(false);
+          }
         },
       });
     } catch (err: any) {

@@ -8,7 +8,8 @@ let memoryDB = {
   users: new MemoryCollection([]),
   orders: new MemoryCollection([]),
   coupons: new MemoryCollection([]),
-  notifications: new MemoryCollection([])
+  notifications: new MemoryCollection([]),
+  pendingCheckouts: new MemoryCollection([])
 };
 
 const connectDB = async () => {
@@ -55,6 +56,7 @@ const connectDB = async () => {
   memoryDB.orders = new MemoryCollection([]);
   memoryDB.coupons = new MemoryCollection([]);
   memoryDB.notifications = new MemoryCollection([]);
+  memoryDB.pendingCheckouts = new MemoryCollection([]);
 };
 
 const seedAtlasDatabase = async () => {

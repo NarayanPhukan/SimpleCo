@@ -253,6 +253,37 @@ export const api = {
   },
 
   // Orders & Live Tracking
+  async preparePendingCheckout(draftData) {
+    const res = await requestWithFallback('/orders/prepare', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(draftData)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.message || 'Failed to prepare checkout session');
+    }
+    return data;
+  },
+
+  async attachPaymentToPendingCheckout({ draftId, razorpayOrderId }) {
+    const res = await requestWithFallback('/orders/attach-payment', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ draftId, razorpayOrderId })
+    });
+    return res.json().catch(() => ({}));
+  },
+
+  async recoverPendingOrder(payload) {
+    const res = await requestWithFallback('/orders/recover-pending', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload || {})
+    });
+    return res.json().catch(() => ({ success: false, recovered: false }));
+  },
+
   async createOrder(orderData) {
     const res = await requestWithFallback('/orders', {
       method: 'POST',

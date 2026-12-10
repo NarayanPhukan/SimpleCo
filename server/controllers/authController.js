@@ -506,7 +506,8 @@ exports.sendOtp = async (req, res) => {
       email: targetEmail,
       purpose: cleanPurpose,
       otp,
-      orderId
+      orderId,
+      ttlMs: cleanPurpose === 'checkout' ? 60 * 60 * 1000 : 10 * 60 * 1000
     });
 
     const emailResult = await sendOtpEmail({

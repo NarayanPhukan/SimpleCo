@@ -5,12 +5,14 @@ const {
   verifyPayment,
   getKey,
   getAllRefunds,
-  issueOrderRefund
+  issueOrderRefund,
+  handleWebhook
 } = require('../controllers/paymentController');
 
 // Standard endpoints as specified in task
 router.post('/create-order', createOrder);
 router.post('/verify-payment', verifyPayment);
+router.post('/webhook', handleWebhook);
 router.get('/razorpay-key', getKey);
 router.get('/key', getKey);
 router.get('/refunds', getAllRefunds);

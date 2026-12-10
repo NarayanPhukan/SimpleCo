@@ -20,7 +20,10 @@ export const loadRazorpayScript = () => {
  * Initiates Razorpay Standard Web Checkout
  * @param {Object} params
  * @param {number} params.amountInRupees - Total amount in INR
- * @param {Object} params.prefill - { name, email, contact }
+ * @param {Object} [params.prefill] - { name, email, contact }
+ * @param {string} [params.draftId] - Server pending checkout draft ID
+ * @param {Object} [params.notes] - Extra metadata notes passed to Razorpay order
+ * @param {Function} [params.onOrderCreated] - Callback invoked with razorpayOrderId before opening checkout
  * @param {Function} params.onSuccess - Callback on verified payment (verifiedData)
  * @param {Function} params.onError - Callback on payment failure or verification failure (errorMessage)
  * @param {Function} params.onDismiss - Callback when user closes payment modal
@@ -28,6 +31,9 @@ export const loadRazorpayScript = () => {
 export const openRazorpayStandardCheckout = async ({
   amountInRupees,
   prefill = {},
+  draftId = '',
+  notes = {},
+  onOrderCreated,
   onSuccess,
   onError,
   onDismiss
@@ -49,7 +55,14 @@ export const openRazorpayStandardCheckout = async ({
     const orderRes = await api.createRazorpayOrder({
       amount: amountInPaise,
       currency: 'INR',
-      receipt: `rcpt_${Date.now()}`
+      receipt: `rcpt_${Date.now()}`,
+      ...(draftId ? { draftId } : {}),
+      notes: {
+        store: 'BabyyGurll Boutique India',
+        category: 'Artisanal Handcrafts',
+        ...(prefill.email ? { customerEmail: String(prefill.email).slice(0, 120) } : {}),
+        ...(notes && typeof notes === 'object' ? notes : {})
+      }
     });
 
     const orderId = orderRes.order_id || orderRes.id;
@@ -60,6 +73,12 @@ export const openRazorpayStandardCheckout = async ({
     }
     if (!razorpayKey) {
       throw new Error('Razorpay Key ID is missing. Please configure RAZORPAY_KEY_ID in .env.');
+    }
+
+    if (onOrderCreated) {
+      try {
+        await onOrderCreated(orderId);
+      } catch (_) {}
     }
 
     // 4. Configure Razorpay Standard Checkout Options
@@ -82,14 +101,16 @@ export const openRazorpayStandardCheckout = async ({
       },
       notes: {
         store: 'BabyyGurll Boutique India',
-        category: 'Artisanal Handcrafts'
+        category: 'Artisanal Handcrafts',
+        ...(draftId ? { draftId: String(draftId).slice(0, 100) } : {}),
+        ...(notes && typeof notes === 'object' ? notes : {})
       },
       theme: {
         color: '#091E61' // Brand signature deep navy
       },
       modal: {
         ondismiss: function () {
-          if (onDismiss) onDismiss();
+          if (onDismiss) onDismiss(orderId);
         }
       },
       handler: async function (response) {
@@ -98,7 +119,8 @@ export const openRazorpayStandardCheckout = async ({
           const verifyRes = await api.verifyRazorpayPayment({
             razorpay_order_id: response.razorpay_order_id,
             razorpay_payment_id: response.razorpay_payment_id,
-            razorpay_signature: response.razorpay_signature
+            razorpay_signature: response.razorpay_signature,
+            ...(draftId ? { draftId } : {})
           });
 
           if (verifyRes.verified || verifyRes.success) {

@@ -1,12 +1,77 @@
 const Order = require('../models/Order');
 const Product = require('../models/Product');
+const PendingCheckout = require('../models/PendingCheckout');
 const shiprocketService = require('../services/shiprocketService');
 const { calculateShipping } = require('../services/shippingService');
 const paymentController = require('./paymentController');
 const { createNotificationInternal } = require('./notificationController');
 const { redeemCouponInternal } = require('./couponController');
 const { sendOrderConfirmationEmail, sendOrderStatusEmail } = require('../services/emailService');
-const { consumeVerifiedOtp } = require('../models/OtpVerification');
+const { isOtpTokenValid, consumeVerifiedOtp } = require('../models/OtpVerification');
+
+function isRealRazorpayPaymentId(val) {
+  if (!val) return false;
+  const s = String(val).trim();
+  return /^pay_[A-Za-z0-9]{8,}$/.test(s) && !/^pay_\d+$/.test(s);
+}
+
+function isRealRazorpayOrderId(val) {
+  if (!val) return false;
+  const s = String(val).trim();
+  return /^order_[A-Za-z0-9]{8,}$/.test(s);
+}
+
+async function findExistingOrderByPayment({ razorpayPaymentId, razorpayOrderId }) {
+  if (isRealRazorpayPaymentId(razorpayPaymentId)) {
+    const byPay = await Order.findOne({ razorpayPaymentId: String(razorpayPaymentId).trim() });
+    if (byPay) return byPay;
+  }
+  if (isRealRazorpayOrderId(razorpayOrderId)) {
+    const byOrder = await Order.findOne({ razorpayOrderId: String(razorpayOrderId).trim() });
+    if (byOrder) return byOrder;
+  }
+  return null;
+}
+
+async function findPendingCheckoutByRef({ draftId, razorpayOrderId }) {
+  if (draftId) {
+    const byDraft = await PendingCheckout.findOne({ draftId: String(draftId).trim() });
+    if (byDraft) return byDraft;
+  }
+  if (isRealRazorpayOrderId(razorpayOrderId)) {
+    const byRzp = await PendingCheckout.findOne({ razorpayOrderId: String(razorpayOrderId).trim() });
+    if (byRzp) return byRzp;
+  }
+  return null;
+}
+
+async function markPendingCheckoutCompleted({ draftId, razorpayOrderId, razorpayPaymentId, convertedOrderId }) {
+  try {
+    const update = {
+      status: 'completed',
+      updatedAt: new Date(),
+      ...(convertedOrderId ? { convertedOrderId: String(convertedOrderId) } : {}),
+      ...(isRealRazorpayPaymentId(razorpayPaymentId) ? { razorpayPaymentId: String(razorpayPaymentId).trim() } : {}),
+      ...(isRealRazorpayOrderId(razorpayOrderId) ? { razorpayOrderId: String(razorpayOrderId).trim() } : {})
+    };
+    if (draftId) {
+      await PendingCheckout.findOneAndUpdate(
+        { draftId: String(draftId).trim() },
+        { $set: update },
+        { new: true }
+      );
+    }
+    if (isRealRazorpayOrderId(razorpayOrderId)) {
+      await PendingCheckout.findOneAndUpdate(
+        { razorpayOrderId: String(razorpayOrderId).trim() },
+        { $set: update },
+        { new: true }
+      );
+    }
+  } catch (err) {
+    console.warn('[PendingCheckout] Mark completed warning:', err.message);
+  }
+}
 
 function isFakePlaceholderAwb(val) {
   if (!val) return true;
@@ -377,6 +442,459 @@ async function generateUniqueOrderId() {
   return `${prefix}-${datePart}-${Date.now().toString().slice(-6)}`;
 }
 
+async function createOrderInternal(payload = {}) {
+  const {
+    userEmail,
+    shippingAddress,
+    paymentMethod,
+    paymentStatus,
+    razorpayPaymentId,
+    razorpayOrderId,
+    draftId,
+    items,
+    totals
+  } = payload;
+
+  const existing = await findExistingOrderByPayment({ razorpayPaymentId, razorpayOrderId });
+  if (existing) {
+    await markPendingCheckoutCompleted({
+      draftId,
+      razorpayOrderId: razorpayOrderId || existing.razorpayOrderId,
+      razorpayPaymentId: razorpayPaymentId || existing.razorpayPaymentId,
+      convertedOrderId: existing.orderId
+    });
+    return { order: existing, duplicate: true };
+  }
+
+  const isCOD = Boolean(
+    (paymentMethod && (paymentMethod.toLowerCase().includes('cod') || paymentMethod.toLowerCase().includes('cash on delivery'))) ||
+    payload.isCOD
+  );
+  const explicitHandling = totals && totals.handling !== undefined && totals.handling !== null
+    ? Math.ceil(Number(totals.handling) || 0)
+    : null;
+  let codHandlingFee = explicitHandling !== null ? explicitHandling : (isCOD ? 48 : 0);
+
+  // Guaranteed unique order number distinct from product/item codes
+  const newOrderId = payload.orderId && String(payload.orderId).startsWith('BGC-ORD-')
+    ? String(payload.orderId).trim()
+    : await generateUniqueOrderId();
+  const trackingNumber = '';
+  const now = new Date();
+  const dateFormatted = now.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric', year: 'numeric' });
+  const estDate = new Date(now.getTime() + 4 * 24 * 60 * 60 * 1000).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric', year: 'numeric' });
+
+  const timeline = [
+    {
+      stage: 'received',
+      title: 'Order Placed & Yarn Selected',
+      time: formatIstDateTime(now),
+      completed: true,
+      current: true,
+      desc: 'Order confirmed! Artisanal milk cotton yarn skeins assigned to master crochet hook.'
+    },
+    {
+      stage: 'crafted',
+      title: 'Handmade Stitched with Love',
+      time: 'Pending Crafting',
+      completed: false,
+      current: false,
+      desc: 'Our master crafter is preparing the crochet hooks for your bespoke order.'
+    },
+    {
+      stage: 'packed',
+      title: 'Ribbon Wrapped & Sweet Scented',
+      time: 'Pending Inspection',
+      completed: false,
+      current: false,
+      desc: 'Will be checked for neat stitches, tied with satin ribbon and scented with sweet floral mist.'
+    },
+    {
+      stage: 'shipped',
+      title: 'Departed Studio & In Transit',
+      time: 'Pending Pickup',
+      completed: false,
+      current: false,
+      desc: 'Departed from studio: Tracking waybill will activate upon transit scan.'
+    },
+    {
+      stage: 'delivered',
+      title: 'Delivered to Doorstep',
+      time: 'Est. ' + estDate,
+      completed: false,
+      current: false,
+      desc: 'Artisan package will be gently delivered to your doorstep across India.'
+    }
+  ];
+
+  const normalizedAddress = {
+    recipientName: shippingAddress?.recipientName || shippingAddress?.name || 'Valued Customer',
+    phone: shippingAddress?.phone || '+91 98200 00000',
+    street: shippingAddress?.street || shippingAddress?.addressLine1 || shippingAddress?.address || 'Delivery Address',
+    city: shippingAddress?.city || 'North Lakhimpur',
+    state: shippingAddress?.state || 'Assam',
+    zip: String(shippingAddress?.zip || shippingAddress?.pincode || '787001'),
+    country: shippingAddress?.country || 'India'
+  };
+
+  // Look up live product records to resolve artisan costPrice for profit tracking
+  const itemIdsAndSkus = (items || []).map(it => String(it.id || it.sku || '')).filter(Boolean);
+  let matchedProducts = [];
+  try {
+    matchedProducts = await Product.find({
+      $or: [
+        { id: { $in: itemIdsAndSkus } },
+        { sku: { $in: itemIdsAndSkus } }
+      ]
+    });
+  } catch (_) {}
+
+  const normalizedItems = (items || []).map((it, idx) => {
+    const itemNum = it.itemNumber || it.itemCode || `ITEM-${(idx + 1).toString().padStart(3, '0')}`;
+    const itemSku = it.sku || (it.id ? `SKU-${String(it.id).replace(/[^a-zA-Z0-9]/g, '').slice(-8).toUpperCase()}` : `SKU-PROD-${idx + 1}`);
+    const foundProduct = matchedProducts.find(p => p.id === String(it.id) || (p.sku && p.sku === it.sku));
+    const resolvedCostPrice = Number(it.costPrice ?? foundProduct?.costPrice ?? 0);
+
+    return {
+      id: String(it.id || it.productId || `item-${idx + 1}`),
+      itemNumber: itemNum,
+      sku: itemSku,
+      name: it.name || 'Handmade Crochet Piece',
+      color: it.color || (it.selectedColor && it.selectedColor.name) || 'Pastel Harmony',
+      quantity: Number(it.quantity) || 1,
+      price: Number(it.price) || 0,
+      costPrice: resolvedCostPrice,
+      image: it.image || '/assets/images/strawberry-cow.jpg',
+      customNote: it.customNote || ''
+    };
+  });
+
+  // Auto-detect and calculate shipping charge based on distance and delivery partner
+  let subtotalVal = Number(totals?.subtotal || 0);
+  if (!subtotalVal) {
+    subtotalVal = normalizedItems.reduce((sum, it) => sum + (it.price * it.quantity), 0);
+  }
+  const totalCostVal = normalizedItems.reduce((sum, it) => sum + ((it.costPrice || 0) * it.quantity), 0);
+  const totalProfitVal = Math.max(0, subtotalVal - totalCostVal);
+  const discountVal = Number(totals?.discount || 0);
+  const rawShippingMethod = String(payload.shippingMethod || 'standard').toLowerCase();
+  const normalizedShippingMethod = (rawShippingMethod === 'express' || rawShippingMethod === 'fastest') ? 'express' : 'standard';
+  const hasExplicitShipping = totals && totals.shipping !== undefined && totals.shipping !== null;
+  let shippingVal = hasExplicitShipping ? Math.ceil(Number(totals.shipping) || 0) : 0;
+  let assignedCarrier = '';
+  let resolvedEstDate = payload.estimatedDelivery || estDate;
+
+  try {
+    const shipCalc = await calculateShipping({
+      deliveryPostcode: normalizedAddress.zip,
+      shippingMethod: normalizedShippingMethod,
+      weightKg: Math.max(0.4, normalizedItems.length * 0.25),
+      subtotal: subtotalVal,
+      cod: isCOD ? 1 : 0
+    });
+
+    if (shipCalc) {
+      if (!hasExplicitShipping && shipCalc.shippingCost) {
+        shippingVal = Math.ceil(Number(shipCalc.shippingCost));
+      }
+      if (explicitHandling === null && isCOD && shipCalc.codCharges !== undefined) {
+        codHandlingFee = Math.ceil(Number(shipCalc.codCharges) || 0);
+      }
+      if (!payload.estimatedDelivery && (shipCalc.expectedDate || shipCalc.partner?.expectedDate)) {
+        resolvedEstDate = shipCalc.expectedDate || shipCalc.partner.expectedDate;
+        if (timeline.length > 0) {
+          timeline[timeline.length - 1].time = 'Est. ' + resolvedEstDate;
+        }
+      }
+    }
+  } catch (shipErr) {
+    console.warn('Auto shipping calculation fallback in orderController:', shipErr.message);
+  }
+
+  const calculatedGrandTotal = Math.max(0, subtotalVal - discountVal + shippingVal + codHandlingFee + Number(totals?.tax || 0));
+  const finalTotal = totals?.total ? Math.ceil(Number(totals.total)) : calculatedGrandTotal;
+
+  const couponCode = String(payload.couponCode || totals?.couponCode || '').trim().toUpperCase();
+
+  const order = await Order.create({
+    orderId: newOrderId,
+    userEmail: (userEmail || shippingAddress?.email || 'guest@babyygurll.in').trim().toLowerCase(),
+    dateFormatted,
+    statusStage: 0,
+    statusLabel: 'Order Placed & Yarn Selected',
+    statusCode: 'received',
+    shippingMethod: normalizedShippingMethod,
+    carrier: assignedCarrier,
+    trackingNumber,
+    estimatedDelivery: resolvedEstDate,
+    shippingAddress: normalizedAddress,
+    paymentMethod: paymentMethod || (isCOD ? 'Cash on Delivery' : 'Online Payment'),
+    paymentStatus: paymentStatus || (isCOD ? 'Pending (Cash on Delivery)' : 'Paid'),
+    razorpayPaymentId: razorpayPaymentId || '',
+    razorpayOrderId: razorpayOrderId || '',
+    subtotal: subtotalVal,
+    costTotal: totalCostVal,
+    profitTotal: totalProfitVal,
+    discount: discountVal,
+    couponCode,
+    shippingCost: shippingVal,
+    handlingFee: codHandlingFee,
+    tax: totals?.tax || 0,
+    total: finalTotal,
+    items: normalizedItems,
+    timeline
+  });
+
+  await markPendingCheckoutCompleted({
+    draftId,
+    razorpayOrderId,
+    razorpayPaymentId,
+    convertedOrderId: order.orderId
+  });
+
+  // Mark coupon used & auto-expire if it is a one-time-use promo code
+  if (couponCode) {
+    await redeemCouponInternal(couponCode, order.orderId, order.userEmail);
+  }
+
+  // Send automatic notifications to Admin & Customer
+  createNotificationInternal({
+    recipient: 'admin',
+    role: 'admin',
+    title: `New Order #${order.orderId} 🛍️`,
+    message: `Customer ${order.shippingAddress.recipientName} placed an order for ₹${Number(order.total || 0).toLocaleString('en-IN')} (${(order.items || []).length} item${(order.items || []).length > 1 ? 's' : ''}).`,
+    type: 'order',
+    data: {
+      orderId: order.orderId,
+      customerName: order.shippingAddress.recipientName,
+      amount: order.total,
+      itemsCount: (order.items || []).length
+    }
+  });
+
+  createNotificationInternal({
+    recipient: order.userEmail,
+    role: 'customer',
+    title: `Order #${order.orderId} Confirmed! 🌸`,
+    message: `Thank you for your order! Artisans at BabyyGurll have selected your yarn and are preparing to craft your piece.`,
+    type: 'order',
+    data: {
+      orderId: order.orderId,
+      status: order.statusCode
+    }
+  });
+
+  // Sync order dispatch automatically with Shiprocket API
+  shiprocketService.createShipmentOrder(order).then(async (srResult) => {
+    try {
+      if (srResult && (srResult.order_id || srResult.shipment_id)) {
+        const beforeSnap = getShiprocketMilestoneSnapshot(order);
+        applyShiprocketAssignment(order, srResult);
+        if (!order.trackingNumber || !order.shiprocketCourier) {
+          const liveSr = await shiprocketService.getShipmentAssignment(order);
+          if (liveSr) applyShiprocketAssignment(order, liveSr);
+        }
+        await order.save();
+        emitShiprocketMilestoneUpdates(order, beforeSnap);
+        console.log(`[Shiprocket] Order #${order.orderId} synced: SR Order ID ${order.shiprocketOrderId}, Courier ${order.shiprocketCourier || 'pending'}, AWB ${order.trackingNumber || 'pending'}`);
+      } else if (srResult && srResult.message) {
+        console.warn(`[Shiprocket] Notice for #${order.orderId}:`, srResult.message);
+      }
+    } catch (saveErr) {
+      console.warn(`[Shiprocket] Failed to update order #${order.orderId} with Shiprocket info:`, saveErr.message);
+    }
+  }).catch(err => {
+    console.warn('Shiprocket auto-creation note:', err.message);
+  });
+
+  sendOrderConfirmationEmail({ order: sanitizeOrderShippingFields(order) }).catch((err) => {
+    console.warn('[Email] Order confirmation email skipped:', err.message);
+  });
+
+  return { order, duplicate: false };
+}
+
+exports.createOrderInternal = createOrderInternal;
+
+exports.preparePendingCheckout = async (req, res) => {
+  try {
+    const {
+      draftId: incomingDraftId,
+      userEmail,
+      shippingMethod = 'standard',
+      estimatedDelivery = '',
+      shippingAddress,
+      items,
+      totals,
+      couponCode = '',
+      checkoutOtpToken = '',
+      otp = '',
+      requireCheckoutOtp = false
+    } = req.body || {};
+
+    const cleanEmail = String(userEmail || shippingAddress?.email || '').trim().toLowerCase();
+    if (!cleanEmail || !Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Valid email and cart items are required before starting payment.'
+      });
+    }
+
+    if (requireCheckoutOtp || checkoutOtpToken || otp) {
+      const otpCheck = await isOtpTokenValid({
+        email: cleanEmail,
+        purpose: 'checkout',
+        token: checkoutOtpToken,
+        otp
+      });
+      if (!otpCheck.valid) {
+        return res.status(400).json({ success: false, message: otpCheck.message });
+      }
+    }
+
+    const draftId = String(incomingDraftId || '').trim() || `draft_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const draftPayload = {
+      draftId,
+      userEmail: cleanEmail,
+      shippingMethod,
+      estimatedDelivery,
+      shippingAddress: shippingAddress || {},
+      items,
+      totals: totals || {},
+      couponCode: String(couponCode || '').trim().toUpperCase(),
+      status: 'pending',
+      expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+    };
+
+    const existing = await PendingCheckout.findOne({ draftId });
+    if (existing) {
+      await PendingCheckout.findOneAndUpdate({ draftId }, { $set: draftPayload }, { new: true });
+    } else {
+      await PendingCheckout.create(draftPayload);
+    }
+
+    return res.status(200).json({ success: true, draftId });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+exports.attachPaymentToPendingCheckout = async (req, res) => {
+  try {
+    const { draftId, razorpayOrderId } = req.body || {};
+    if (!draftId || !isRealRazorpayOrderId(razorpayOrderId)) {
+      return res.status(400).json({ success: false, message: 'draftId and valid razorpayOrderId are required.' });
+    }
+    const updated = await PendingCheckout.findOneAndUpdate(
+      { draftId: String(draftId).trim() },
+      { $set: { razorpayOrderId: String(razorpayOrderId).trim(), updatedAt: new Date() } },
+      { new: true }
+    );
+    return res.status(200).json({ success: true, attached: Boolean(updated) });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+exports.finalizeOrRecoverPendingOrder = async ({
+  draftId = '',
+  razorpayOrderId = '',
+  razorpayPaymentId = '',
+  orderPayload = null
+} = {}) => {
+  const existing = await findExistingOrderByPayment({ razorpayPaymentId, razorpayOrderId });
+  if (existing) {
+    await markPendingCheckoutCompleted({
+      draftId,
+      razorpayOrderId: razorpayOrderId || existing.razorpayOrderId,
+      razorpayPaymentId: razorpayPaymentId || existing.razorpayPaymentId,
+      convertedOrderId: existing.orderId
+    });
+    return { recovered: true, alreadyExists: true, order: existing };
+  }
+
+  const pendingDoc = await findPendingCheckoutByRef({ draftId, razorpayOrderId });
+  const effectiveRzpOrderId = String(razorpayOrderId || pendingDoc?.razorpayOrderId || '').trim();
+  const effectiveRzpPaymentId = String(razorpayPaymentId || pendingDoc?.razorpayPaymentId || '').trim();
+
+  let capturedPayment = null;
+  if (typeof paymentController.fetchCapturedPaymentDetails === 'function') {
+    capturedPayment = await paymentController.fetchCapturedPaymentDetails(
+      effectiveRzpOrderId,
+      effectiveRzpPaymentId
+    );
+  }
+
+  if (!capturedPayment) {
+    return { recovered: false, captured: false };
+  }
+
+  const source = pendingDoc || orderPayload;
+  if (!source || !Array.isArray(source.items) || source.items.length === 0) {
+    return {
+      recovered: false,
+      captured: true,
+      missingCheckoutData: true,
+      payment: capturedPayment
+    };
+  }
+
+  const { order, duplicate } = await createOrderInternal({
+    userEmail: source.userEmail,
+    shippingMethod: source.shippingMethod || 'standard',
+    estimatedDelivery: source.estimatedDelivery || '',
+    shippingAddress: source.shippingAddress,
+    paymentMethod: 'Online Payment',
+    paymentStatus: 'Paid',
+    razorpayPaymentId: capturedPayment.id,
+    razorpayOrderId: capturedPayment.order_id || effectiveRzpOrderId,
+    draftId: pendingDoc?.draftId || draftId,
+    items: source.items,
+    totals: source.totals,
+    couponCode: source.couponCode || ''
+  });
+
+  return { recovered: true, alreadyExists: duplicate, order, payment: capturedPayment };
+};
+
+exports.recoverPendingOrder = async (req, res) => {
+  try {
+    const {
+      draftId = '',
+      razorpayOrderId = '',
+      razorpayPaymentId = '',
+      orderPayload = null
+    } = req.body || {};
+
+    const result = await exports.finalizeOrRecoverPendingOrder({
+      draftId,
+      razorpayOrderId,
+      razorpayPaymentId,
+      orderPayload
+    });
+
+    if (result.recovered && result.order) {
+      return res.status(200).json({
+        success: true,
+        recovered: true,
+        alreadyExists: Boolean(result.alreadyExists),
+        data: result.order
+      });
+    }
+
+    return res.status(200).json({
+      success: false,
+      recovered: false,
+      captured: Boolean(result.captured),
+      message: result.missingCheckoutData
+        ? 'Payment was captured by Razorpay, but cart/address draft details were unavailable.'
+        : 'No captured payment found for this checkout session yet.'
+    });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
 // @desc    Create new crochet order
 // @route   POST /api/orders
 exports.createOrder = async (req, res) => {
@@ -388,6 +906,7 @@ exports.createOrder = async (req, res) => {
       paymentStatus,
       razorpayPaymentId,
       razorpayOrderId,
+      draftId,
       items,
       totals,
       checkoutOtpToken,
@@ -395,257 +914,81 @@ exports.createOrder = async (req, res) => {
       requireCheckoutOtp
     } = req.body;
 
+    // 1. Idempotency: Never duplicate or fail an already-recorded Razorpay payment
+    const existing = await findExistingOrderByPayment({ razorpayPaymentId, razorpayOrderId });
+    if (existing) {
+      await markPendingCheckoutCompleted({
+        draftId,
+        razorpayOrderId: razorpayOrderId || existing.razorpayOrderId,
+        razorpayPaymentId: razorpayPaymentId || existing.razorpayPaymentId,
+        convertedOrderId: existing.orderId
+      });
+      return res.status(200).json({ success: true, data: existing, recovered: true });
+    }
+
+    const pendingDoc = await findPendingCheckoutByRef({ draftId, razorpayOrderId });
+    const hasRealRzpPayment = isRealRazorpayPaymentId(razorpayPaymentId);
+    const hasRealRzpOrder = isRealRazorpayOrderId(razorpayOrderId || pendingDoc?.razorpayOrderId);
+
+    // 2. Email OTP check: NEVER reject a verified/captured online payment due to OTP expiry or retry
     if (requireCheckoutOtp || checkoutOtpToken || otp) {
       const otpCheck = await consumeVerifiedOtp({
-        email: userEmail,
+        email: userEmail || pendingDoc?.userEmail,
         purpose: 'checkout',
         token: checkoutOtpToken,
         otp
       });
       if (!otpCheck.valid) {
-        return res.status(400).json({ success: false, message: otpCheck.message });
-      }
-    }
-
-    const isCOD = Boolean(
-      (paymentMethod && (paymentMethod.toLowerCase().includes('cod') || paymentMethod.toLowerCase().includes('cash on delivery'))) ||
-      req.body.isCOD
-    );
-    const explicitHandling = totals && totals.handling !== undefined && totals.handling !== null
-      ? Math.ceil(Number(totals.handling) || 0)
-      : null;
-    let codHandlingFee = explicitHandling !== null ? explicitHandling : (isCOD ? 48 : 0);
-
-    // Guaranteed unique order number distinct from product/item codes
-    const newOrderId = req.body.orderId && String(req.body.orderId).startsWith('BGC-ORD-')
-      ? String(req.body.orderId).trim()
-      : await generateUniqueOrderId();
-    const trackingNumber = '';
-    const now = new Date();
-    const dateFormatted = now.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric', year: 'numeric' });
-    const estDate = new Date(now.getTime() + 4 * 24 * 60 * 60 * 1000).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric', year: 'numeric' });
-
-    const timeline = [
-      {
-        stage: 'received',
-        title: 'Order Placed & Yarn Selected',
-        time: formatIstDateTime(now),
-        completed: true,
-        current: true,
-        desc: 'Order confirmed! Artisanal milk cotton yarn skeins assigned to master crochet hook.'
-      },
-      {
-        stage: 'crafted',
-        title: 'Handmade Stitched with Love',
-        time: 'Pending Crafting',
-        completed: false,
-        current: false,
-        desc: 'Our master crafter is preparing the crochet hooks for your bespoke order.'
-      },
-      {
-        stage: 'packed',
-        title: 'Ribbon Wrapped & Sweet Scented',
-        time: 'Pending Inspection',
-        completed: false,
-        current: false,
-        desc: 'Will be checked for neat stitches, tied with satin ribbon and scented with sweet floral mist.'
-      },
-      {
-        stage: 'shipped',
-        title: 'Departed Studio & In Transit',
-        time: 'Pending Pickup',
-        completed: false,
-        current: false,
-        desc: 'Departed from studio: Tracking waybill will activate upon transit scan.'
-      },
-      {
-        stage: 'delivered',
-        title: 'Delivered to Doorstep',
-        time: 'Est. ' + estDate,
-        completed: false,
-        current: false,
-        desc: 'Artisan package will be gently delivered to your doorstep across India.'
-      }
-    ];
-
-    const normalizedAddress = {
-      recipientName: shippingAddress?.recipientName || shippingAddress?.name || 'Valued Customer',
-      phone: shippingAddress?.phone || '+91 98200 00000',
-      street: shippingAddress?.street || shippingAddress?.addressLine1 || shippingAddress?.address || 'Delivery Address',
-      city: shippingAddress?.city || 'North Lakhimpur',
-      state: shippingAddress?.state || 'Assam',
-      zip: String(shippingAddress?.zip || shippingAddress?.pincode || '787001'),
-      country: shippingAddress?.country || 'India'
-    };
-
-    // Look up live product records to resolve artisan costPrice for profit tracking
-    const itemIdsAndSkus = (items || []).map(it => String(it.id || it.sku || '')).filter(Boolean);
-    let matchedProducts = [];
-    try {
-      matchedProducts = await Product.find({
-        $or: [
-          { id: { $in: itemIdsAndSkus } },
-          { sku: { $in: itemIdsAndSkus } }
-        ]
-      });
-    } catch (_) {}
-
-    const normalizedItems = (items || []).map((it, idx) => {
-      const itemNum = it.itemNumber || it.itemCode || `ITEM-${(idx + 1).toString().padStart(3, '0')}`;
-      const itemSku = it.sku || (it.id ? `SKU-${String(it.id).replace(/[^a-zA-Z0-9]/g, '').slice(-8).toUpperCase()}` : `SKU-PROD-${idx + 1}`);
-      const foundProduct = matchedProducts.find(p => p.id === String(it.id) || (p.sku && p.sku === it.sku));
-      const resolvedCostPrice = Number(it.costPrice ?? foundProduct?.costPrice ?? 0);
-
-      return {
-        id: String(it.id || it.productId || `item-${idx + 1}`),
-        itemNumber: itemNum,
-        sku: itemSku,
-        name: it.name || 'Handmade Crochet Piece',
-        color: it.color || (it.selectedColor && it.selectedColor.name) || 'Pastel Harmony',
-        quantity: Number(it.quantity) || 1,
-        price: Number(it.price) || 0,
-        costPrice: resolvedCostPrice,
-        image: it.image || '/assets/images/strawberry-cow.jpg',
-        customNote: it.customNote || ''
-      };
-    });
-
-    // Auto-detect and calculate shipping charge based on distance and delivery partner
-    let subtotalVal = Number(totals?.subtotal || 0);
-    if (!subtotalVal) {
-      subtotalVal = normalizedItems.reduce((sum, it) => sum + (it.price * it.quantity), 0);
-    }
-    const totalCostVal = normalizedItems.reduce((sum, it) => sum + ((it.costPrice || 0) * it.quantity), 0);
-    const totalProfitVal = Math.max(0, subtotalVal - totalCostVal);
-    const discountVal = Number(totals?.discount || 0);
-    const rawShippingMethod = String(req.body.shippingMethod || 'standard').toLowerCase();
-    const normalizedShippingMethod = (rawShippingMethod === 'express' || rawShippingMethod === 'fastest') ? 'express' : 'standard';
-    const hasExplicitShipping = totals && totals.shipping !== undefined && totals.shipping !== null;
-    let shippingVal = hasExplicitShipping ? Math.ceil(Number(totals.shipping) || 0) : 0;
-    let assignedCarrier = '';
-    let resolvedEstDate = req.body.estimatedDelivery || estDate;
-
-    try {
-      const shipCalc = await calculateShipping({
-        deliveryPostcode: normalizedAddress.zip,
-        shippingMethod: normalizedShippingMethod,
-        weightKg: Math.max(0.4, normalizedItems.length * 0.25),
-        subtotal: subtotalVal,
-        cod: isCOD ? 1 : 0
-      });
-
-      if (shipCalc) {
-        if (!hasExplicitShipping && shipCalc.shippingCost) {
-          shippingVal = Math.ceil(Number(shipCalc.shippingCost));
-        }
-        if (explicitHandling === null && isCOD && shipCalc.codCharges !== undefined) {
-          codHandlingFee = Math.ceil(Number(shipCalc.codCharges) || 0);
-        }
-        if (!req.body.estimatedDelivery && (shipCalc.expectedDate || shipCalc.partner?.expectedDate)) {
-          resolvedEstDate = shipCalc.expectedDate || shipCalc.partner.expectedDate;
-          if (timeline.length > 0) {
-            timeline[timeline.length - 1].time = 'Est. ' + resolvedEstDate;
+        let verifiedPaidBypass = Boolean(pendingDoc);
+        if (!verifiedPaidBypass && (hasRealRzpPayment || hasRealRzpOrder)) {
+          const captured = await paymentController.fetchCapturedPaymentDetails?.(
+            razorpayOrderId || pendingDoc?.razorpayOrderId,
+            razorpayPaymentId
+          );
+          if (captured || hasRealRzpPayment) {
+            verifiedPaidBypass = true;
           }
         }
+        if (!verifiedPaidBypass) {
+          return res.status(400).json({ success: false, message: otpCheck.message });
+        }
+        console.warn('[Orders] Allowing post-payment order save despite OTP expiration/reuse for', userEmail);
       }
-    } catch (shipErr) {
-      console.warn('Auto shipping calculation fallback in orderController:', shipErr.message);
     }
 
-    const calculatedGrandTotal = Math.max(0, subtotalVal - discountVal + shippingVal + codHandlingFee + Number(totals?.tax || 0));
-    const finalTotal = totals?.total ? Math.ceil(Number(totals.total)) : calculatedGrandTotal;
-
-    const couponCode = String(req.body.couponCode || totals?.couponCode || '').trim().toUpperCase();
-
-    const order = await Order.create({
-      orderId: newOrderId,
-      userEmail: (userEmail || shippingAddress?.email || 'guest@babyygurll.in').trim().toLowerCase(),
-      dateFormatted,
-      statusStage: 0,
-      statusLabel: 'Order Placed & Yarn Selected',
-      statusCode: 'received',
-      shippingMethod: normalizedShippingMethod,
-      carrier: assignedCarrier,
-      trackingNumber,
-      estimatedDelivery: resolvedEstDate,
-      shippingAddress: normalizedAddress,
-      paymentMethod: paymentMethod || (isCOD ? 'Cash on Delivery' : 'Online Payment'),
-      paymentStatus: paymentStatus || (isCOD ? 'Pending (Cash on Delivery)' : 'Paid'),
-      razorpayPaymentId: razorpayPaymentId || '',
-      razorpayOrderId: razorpayOrderId || '',
-      subtotal: subtotalVal,
-      costTotal: totalCostVal,
-      profitTotal: totalProfitVal,
-      discount: discountVal,
-      couponCode,
-      shippingCost: shippingVal,
-      handlingFee: codHandlingFee,
-      tax: totals?.tax || 0,
-      total: finalTotal,
-      items: normalizedItems,
-      timeline
-    });
-
-    // Mark coupon used & auto-expire if it is a one-time-use promo code
-    if (couponCode) {
-      await redeemCouponInternal(couponCode, order.orderId, order.userEmail);
+    // 3. Hydrate missing payload fields from server PendingCheckout draft if needed
+    const effectiveItems = Array.isArray(items) && items.length > 0 ? items : (pendingDoc?.items || []);
+    if (!effectiveItems || effectiveItems.length === 0) {
+      return res.status(400).json({ success: false, message: 'Cannot create an order without items.' });
     }
 
-    // Send automatic notifications to Admin & Customer
-    createNotificationInternal({
-      recipient: 'admin',
-      role: 'admin',
-      title: `New Order #${order.orderId} 🛍️`,
-      message: `Customer ${order.shippingAddress.recipientName} placed an order for ₹${Number(order.total || 0).toLocaleString('en-IN')} (${(order.items || []).length} item${(order.items || []).length > 1 ? 's' : ''}).`,
-      type: 'order',
-      data: {
-        orderId: order.orderId,
-        customerName: order.shippingAddress.recipientName,
-        amount: order.total,
-        itemsCount: (order.items || []).length
-      }
-    });
-
-    createNotificationInternal({
-      recipient: order.userEmail,
-      role: 'customer',
-      title: `Order #${order.orderId} Confirmed! 🌸`,
-      message: `Thank you for your order! Artisans at BabyyGurll have selected your yarn and are preparing to craft your piece.`,
-      type: 'order',
-      data: {
-        orderId: order.orderId,
-        status: order.statusCode
-      }
-    });
-
-    // Sync order dispatch automatically with Shiprocket API
-    shiprocketService.createShipmentOrder(order).then(async (srResult) => {
+    // If client passed a fallback/missing payment ID despite having a real Razorpay order, resolve the real payment ID
+    let resolvedRzpPaymentId = razorpayPaymentId || '';
+    const effectiveRzpOrderId = razorpayOrderId || pendingDoc?.razorpayOrderId || '';
+    if (!isRealRazorpayPaymentId(resolvedRzpPaymentId) && isRealRazorpayOrderId(effectiveRzpOrderId)) {
       try {
-        if (srResult && (srResult.order_id || srResult.shipment_id)) {
-          const beforeSnap = getShiprocketMilestoneSnapshot(order);
-          applyShiprocketAssignment(order, srResult);
-          if (!order.trackingNumber || !order.shiprocketCourier) {
-            const liveSr = await shiprocketService.getShipmentAssignment(order);
-            if (liveSr) applyShiprocketAssignment(order, liveSr);
-          }
-          await order.save();
-          emitShiprocketMilestoneUpdates(order, beforeSnap);
-          console.log(`[Shiprocket] Order #${order.orderId} synced: SR Order ID ${order.shiprocketOrderId}, Courier ${order.shiprocketCourier || 'pending'}, AWB ${order.trackingNumber || 'pending'}`);
-        } else if (srResult && srResult.message) {
-          console.warn(`[Shiprocket] Notice for #${order.orderId}:`, srResult.message);
+        const captured = await paymentController.fetchCapturedPaymentDetails?.(effectiveRzpOrderId, '');
+        if (captured?.id) {
+          resolvedRzpPaymentId = captured.id;
         }
-      } catch (saveErr) {
-        console.warn(`[Shiprocket] Failed to update order #${order.orderId} with Shiprocket info:`, saveErr.message);
-      }
-    }).catch(err => {
-      console.warn('Shiprocket auto-creation note:', err.message);
+      } catch (_) {}
+    }
+
+    const { order, duplicate } = await createOrderInternal({
+      ...req.body,
+      userEmail: userEmail || pendingDoc?.userEmail,
+      shippingAddress: shippingAddress || pendingDoc?.shippingAddress,
+      shippingMethod: req.body.shippingMethod || pendingDoc?.shippingMethod,
+      estimatedDelivery: req.body.estimatedDelivery || pendingDoc?.estimatedDelivery,
+      items: effectiveItems,
+      totals: totals || pendingDoc?.totals,
+      couponCode: req.body.couponCode || pendingDoc?.couponCode || '',
+      razorpayPaymentId: resolvedRzpPaymentId,
+      razorpayOrderId: effectiveRzpOrderId,
+      draftId: draftId || pendingDoc?.draftId || ''
     });
 
-    sendOrderConfirmationEmail({ order: sanitizeOrderShippingFields(order) }).catch((err) => {
-      console.warn('[Email] Order confirmation email skipped:', err.message);
-    });
-
-    res.status(201).json({ success: true, data: order });
+    res.status(duplicate ? 200 : 201).json({ success: true, data: order, ...(duplicate ? { recovered: true } : {}) });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -1400,5 +1743,37 @@ exports.syncActiveShiprocketOrdersJob = async () => {
     return { error: err.message };
   } finally {
     backgroundSyncRunning = false;
+  }
+};
+
+let pendingSyncRunning = false;
+
+// Recover any recent PendingCheckout whose payment was captured on Razorpay even if the customer closed their tab early
+exports.syncRecentPendingCheckoutsJob = async () => {
+  if (pendingSyncRunning) return { skipped: true };
+  pendingSyncRunning = true;
+  try {
+    const allPending = await PendingCheckout.find({ status: 'pending' });
+    const recent = (allPending || [])
+      .filter((d) => isRealRazorpayOrderId(d.razorpayOrderId))
+      .slice(0, 15);
+    let recoveredCount = 0;
+    for (const draft of recent) {
+      try {
+        const res = await exports.finalizeOrRecoverPendingOrder({
+          draftId: draft.draftId,
+          razorpayOrderId: draft.razorpayOrderId,
+          razorpayPaymentId: draft.razorpayPaymentId
+        });
+        if (res.recovered && !res.alreadyExists) {
+          recoveredCount += 1;
+        }
+      } catch (_) {}
+    }
+    return { checked: recent.length, recovered: recoveredCount };
+  } catch (err) {
+    return { error: err.message };
+  } finally {
+    pendingSyncRunning = false;
   }
 };

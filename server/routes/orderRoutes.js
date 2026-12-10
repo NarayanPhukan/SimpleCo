@@ -2,6 +2,9 @@ const express = require('express');
 const router = express.Router();
 const {
   createOrder,
+  preparePendingCheckout,
+  attachPaymentToPendingCheckout,
+  recoverPendingOrder,
   getOrders,
   getOrderById,
   advanceOrderStage,
@@ -13,6 +16,9 @@ const {
   trackOrderWithOtp
 } = require('../controllers/orderController');
 
+router.post('/prepare', preparePendingCheckout);
+router.post('/attach-payment', attachPaymentToPendingCheckout);
+router.post('/recover-pending', recoverPendingOrder);
 router.post('/track-verified', trackOrderWithOtp);
 router.post('/', createOrder);
 router.get('/', getOrders);

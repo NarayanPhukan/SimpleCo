@@ -22,7 +22,14 @@ connectDB();
 
 // Middleware
 app.use(cors());
-app.use(express.json({ limit: '10mb' }));
+app.use(express.json({
+  limit: '10mb',
+  verify: (req, _res, buf) => {
+    if (buf && buf.length) {
+      req.rawBody = buf.toString('utf8');
+    }
+  }
+}));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
 // Serve static images directly from assets
@@ -127,13 +134,18 @@ if (process.env.NODE_ENV === 'production' && !process.env.VERCEL && fs.existsSyn
 if (require.main === module) {
   app.listen(PORT, () => {
     console.log(`[Server] BabyyGurll Express Server running on http://localhost:${PORT}`);
-    const { syncActiveShiprocketOrdersJob } = require('./controllers/orderController');
+    const {
+      syncActiveShiprocketOrdersJob,
+      syncRecentPendingCheckoutsJob
+    } = require('./controllers/orderController');
     const firstRunTimer = setTimeout(() => {
       syncActiveShiprocketOrdersJob().catch(() => {});
+      syncRecentPendingCheckoutsJob().catch(() => {});
     }, 20000);
     if (typeof firstRunTimer.unref === 'function') firstRunTimer.unref();
     const syncTimer = setInterval(() => {
       syncActiveShiprocketOrdersJob().catch(() => {});
+      syncRecentPendingCheckoutsJob().catch(() => {});
     }, 10 * 60 * 1000);
     if (typeof syncTimer.unref === 'function') syncTimer.unref();
   });

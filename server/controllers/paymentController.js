@@ -30,7 +30,7 @@ exports.createOrder = async (req, res) => {
       });
     }
 
-    const { amount, currency = 'INR', receipt } = req.body;
+    const { amount, currency = 'INR', receipt, draftId, notes } = req.body;
 
     const numericAmount = parseInt(amount, 10);
     // Validate amount >= 100 paise (₹1.00)
@@ -42,10 +42,23 @@ exports.createOrder = async (req, res) => {
     }
 
     const razorpay = getRazorpayInstance();
+    const safeNotes = {};
+    if (notes && typeof notes === 'object') {
+      Object.entries(notes).slice(0, 10).forEach(([k, v]) => {
+        if (v !== undefined && v !== null) {
+          safeNotes[String(k).slice(0, 40)] = String(v).slice(0, 240);
+        }
+      });
+    }
+    if (draftId) {
+      safeNotes.draftId = String(draftId).trim().slice(0, 100);
+    }
+
     const options = {
       amount: numericAmount, // Amount in paise
       currency: currency.toUpperCase(),
-      receipt: receipt || `rcpt_${Date.now()}`
+      receipt: receipt || `rcpt_${Date.now()}`,
+      ...(Object.keys(safeNotes).length > 0 ? { notes: safeNotes } : {})
     };
 
     // Automated Route transfer: If Admin's Linked Account ID is configured,
@@ -75,6 +88,19 @@ exports.createOrder = async (req, res) => {
     }
 
     const order = await razorpay.orders.create(options);
+
+    if (draftId) {
+      try {
+        const PendingCheckout = require('../models/PendingCheckout');
+        await PendingCheckout.findOneAndUpdate(
+          { draftId: String(draftId).trim() },
+          { $set: { razorpayOrderId: order.id, updatedAt: new Date() } },
+          { new: true }
+        );
+      } catch (linkErr) {
+        console.warn('[PendingCheckout] Failed to link razorpayOrderId:', linkErr.message);
+      }
+    }
 
     return res.status(200).json({
       success: true,
@@ -149,12 +175,28 @@ exports.verifyPayment = async (req, res) => {
       });
     }
 
+    let recoveredOrder = null;
+    try {
+      const { finalizeOrRecoverPendingOrder } = require('./orderController');
+      const rec = await finalizeOrRecoverPendingOrder({
+        draftId: req.body?.draftId || '',
+        razorpayOrderId: effectiveOrderId,
+        razorpayPaymentId: effectivePaymentId
+      });
+      if (rec?.recovered && rec?.order) {
+        recoveredOrder = rec.order;
+      }
+    } catch (recErr) {
+      console.warn('[Razorpay Verify] Auto-finalize pending checkout skipped:', recErr.message);
+    }
+
     return res.status(200).json({
       success: true,
       message: 'Payment verified successfully.',
       verified: true,
       order_id: effectiveOrderId,
-      payment_id: effectivePaymentId
+      payment_id: effectivePaymentId,
+      ...(recoveredOrder ? { order_recorded: true, orderId: recoveredOrder.orderId, order: recoveredOrder } : {})
     });
   } catch (error) {
     console.error('Razorpay Signature Verification Error:', error);
@@ -191,6 +233,33 @@ exports.issueRefund = async (paymentId, amountInPaise, notes = {}) => {
   return await razorpay.payments.refund(paymentId, refundOptions);
 };
 
+// @desc    Fetch captured payment details for a Razorpay order/payment ID
+exports.fetchCapturedPaymentDetails = async (orderId, paymentId = '') => {
+  const razorpay = getRazorpayInstance();
+  if (!razorpay) return null;
+
+  if (paymentId && /^pay_[A-Za-z0-9]{8,}$/.test(String(paymentId).trim()) && !/^pay_\d+$/.test(String(paymentId).trim())) {
+    try {
+      const p = await razorpay.payments.fetch(String(paymentId).trim());
+      if (p && (p.status === 'captured' || p.captured)) {
+        return p;
+      }
+    } catch (_) {}
+  }
+
+  if (orderId && /^order_[A-Za-z0-9]{8,}$/.test(String(orderId).trim())) {
+    try {
+      const payments = await razorpay.orders.fetchPayments(String(orderId).trim());
+      if (payments && Array.isArray(payments.items) && payments.items.length > 0) {
+        const captured = payments.items.find(p => p.status === 'captured' || p.captured);
+        if (captured) return captured;
+      }
+    } catch (_) {}
+  }
+
+  return null;
+};
+
 // @desc    Fetch successful payment ID for an order ID from Razorpay
 exports.fetchPaymentForOrder = async (orderId) => {
   const razorpay = getRazorpayInstance();
@@ -201,6 +270,55 @@ exports.fetchPaymentForOrder = async (orderId) => {
     return successful ? successful.id : null;
   }
   return null;
+};
+
+// @desc    Razorpay Webhook to guarantee paid orders are recorded even if browser closes during UPI intent
+// @route   POST /api/payment/webhook (or POST /api/webhook)
+exports.handleWebhook = async (req, res) => {
+  try {
+    const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET || '';
+    const signature = req.headers['x-razorpay-signature'] || '';
+
+    if (webhookSecret && signature) {
+      const expected = crypto
+        .createHmac('sha256', webhookSecret)
+        .update(req.rawBody || JSON.stringify(req.body || {}))
+        .digest('hex');
+      if (expected !== signature) {
+        return res.status(400).json({ success: false, message: 'Invalid webhook signature' });
+      }
+    }
+
+    const event = req.body?.event || '';
+    if (event === 'payment.captured' || event === 'order.paid') {
+      const paymentEntity = req.body?.payload?.payment?.entity || {};
+      const orderEntity = req.body?.payload?.order?.entity || {};
+      const rzpOrderId = paymentEntity.order_id || orderEntity.id || '';
+      const rzpPaymentId = paymentEntity.id || '';
+      const draftId = paymentEntity.notes?.draftId || orderEntity.notes?.draftId || '';
+
+      if (rzpOrderId || rzpPaymentId) {
+        // finalizeOrRecoverPendingOrder verifies captured payment directly with Razorpay API
+        const { finalizeOrRecoverPendingOrder } = require('./orderController');
+        const result = await finalizeOrRecoverPendingOrder({
+          draftId,
+          razorpayOrderId: rzpOrderId,
+          razorpayPaymentId: rzpPaymentId
+        });
+        return res.status(200).json({
+          success: true,
+          event,
+          recovered: Boolean(result?.recovered),
+          orderId: result?.order?.orderId || ''
+        });
+      }
+    }
+
+    return res.status(200).json({ success: true, ignored: true, event });
+  } catch (error) {
+    console.error('Razorpay webhook processing error:', error.message);
+    return res.status(500).json({ success: false, message: error.message });
+  }
 };
 
 // @desc    Get all refunds from Razorpay API + DB records
