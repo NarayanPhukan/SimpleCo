@@ -109,6 +109,7 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
     shippingCost: 0
   });
   const [recordingPayment, setRecordingPayment] = useState(false);
+  const [recoverPaymentError, setRecoverPaymentError] = useState('');
 
   // Order Tracking Modal State
   const [trackingModalOrder, setTrackingModalOrder] = useState(null);
@@ -232,15 +233,17 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
       color: (Array.isArray(defaultProd?.colors) && defaultProd.colors[0]?.name) || 'Default',
       shippingCost: exactMatch ? Math.max(0, Number(pay.amountRupees || 0) - Number(exactMatch.price || 0)) : 0
     });
+    setRecoverPaymentError('');
     setRecoverPaymentModal(pay);
   };
 
   const handleRecordUnlinkedPayment = async (e) => {
     e.preventDefault();
     if (!recoverPaymentModal) return;
+    setRecoverPaymentError('');
     const prod = products.find((p) => String(p.id) === String(recoverOrderForm.productId));
     if (!prod) {
-      onShowToast('Please select a catalog product', '⚠');
+      setRecoverPaymentError('Please select a catalog product');
       return;
     }
 
@@ -287,10 +290,13 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
         }
       });
       setRecoverPaymentModal(null);
+      setRecoverPaymentError('');
       onShowToast(`Payment ${recoverPaymentModal.id} recorded as an order!`, '✓');
       await fetchOrders();
     } catch (err) {
-      onShowToast(err.message || 'Could not record payment as order', '⚠');
+      const msg = err.message || 'Could not record payment as order';
+      setRecoverPaymentError(msg);
+      onShowToast(msg, '⚠');
     } finally {
       setRecordingPayment(false);
     }
@@ -3262,6 +3268,11 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                         </div>
 
                         <form onSubmit={handleRecordUnlinkedPayment} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                          {recoverPaymentError && (
+                            <div style={{ background: C.dangerBg, color: C.danger, border: '1px solid #FECACA', borderRadius: '8px', padding: '0.65rem 0.85rem', fontSize: '0.8rem', fontWeight: 600 }}>
+                              {recoverPaymentError}
+                            </div>
+                          )}
                           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
                             <div>
                               <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, marginBottom: '0.25rem' }}>Customer Name *</label>

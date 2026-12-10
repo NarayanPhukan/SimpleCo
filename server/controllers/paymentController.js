@@ -244,7 +244,13 @@ exports.fetchCapturedPaymentDetails = async (orderId, paymentId = '') => {
       if (p && (p.status === 'captured' || p.captured)) {
         return p;
       }
-    } catch (_) { }
+    } catch (err) {
+      if (err?.statusCode === 401) {
+        const authErr = new Error('Razorpay API authentication failed — update RAZORPAY_KEY_SECRET in your server environment variables (e.g. Render).');
+        authErr.statusCode = 401;
+        throw authErr;
+      }
+    }
   }
 
   if (orderId && /^order_[A-Za-z0-9]{8,}$/.test(String(orderId).trim())) {
@@ -254,7 +260,13 @@ exports.fetchCapturedPaymentDetails = async (orderId, paymentId = '') => {
         const captured = payments.items.find(p => p.status === 'captured' || p.captured);
         if (captured) return captured;
       }
-    } catch (_) { }
+    } catch (err) {
+      if (err?.statusCode === 401) {
+        const authErr = new Error('Razorpay API authentication failed — update RAZORPAY_KEY_SECRET in your server environment variables (e.g. Render).');
+        authErr.statusCode = 401;
+        throw authErr;
+      }
+    }
   }
 
   return null;

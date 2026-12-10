@@ -992,7 +992,15 @@ exports.recordUnlinkedRazorpayPayment = async (req, res) => {
       return res.status(200).json({ success: true, alreadyExists: true, data: existing });
     }
 
-    const captured = await paymentController.fetchCapturedPaymentDetails?.(razorpayOrderId, razorpayPaymentId);
+    let captured = null;
+    try {
+      captured = await paymentController.fetchCapturedPaymentDetails?.(razorpayOrderId, razorpayPaymentId);
+    } catch (rzpErr) {
+      return res.status(rzpErr.statusCode || 401).json({
+        success: false,
+        message: rzpErr.message || 'Razorpay API verification failed.'
+      });
+    }
     if (!captured) {
       return res.status(400).json({
         success: false,
@@ -1072,10 +1080,13 @@ exports.createOrder = async (req, res) => {
       if (!otpCheck.valid) {
         let verifiedPaidBypass = Boolean(pendingDoc);
         if (!verifiedPaidBypass && (hasRealRzpPayment || hasRealRzpOrder)) {
-          const captured = await paymentController.fetchCapturedPaymentDetails?.(
-            razorpayOrderId || pendingDoc?.razorpayOrderId,
-            razorpayPaymentId
-          );
+          let captured = null;
+          try {
+            captured = await paymentController.fetchCapturedPaymentDetails?.(
+              razorpayOrderId || pendingDoc?.razorpayOrderId,
+              razorpayPaymentId
+            );
+          } catch (_) {}
           if (captured || hasRealRzpPayment) {
             verifiedPaidBypass = true;
           }
