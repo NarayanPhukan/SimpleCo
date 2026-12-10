@@ -143,6 +143,81 @@ function applyShiprocketAssignment(order, srInfo) {
   return updated;
 }
 
+function getShiprocketMilestoneSnapshot(order) {
+  return {
+    awb: String(order?.trackingNumber || '').trim(),
+    courier: String(order?.shiprocketCourier || order?.carrier || '').trim(),
+    pickupSched: String(order?.shiprocketPickupScheduledDate || '').trim(),
+    pickedUp: Boolean(order?.shiprocketPickedUp),
+    location: String(order?.shiprocketCurrentLocation || '').trim(),
+    statusCode: String(order?.statusCode || '').trim(),
+    statusLabel: String(order?.statusLabel || '').trim()
+  };
+}
+
+function emitShiprocketMilestoneUpdates(order, beforeSnap) {
+  if (!order || !beforeSnap || order.statusCode === 'cancelled') return;
+  const recipient = String(order.userEmail || order.shippingAddress?.email || '').trim().toLowerCase();
+  const courier = order.shiprocketCourier || order.carrier || 'Courier Partner';
+  const awb = order.trackingNumber && !isFakePlaceholderAwb(order.trackingNumber) ? order.trackingNumber : '';
+  const sanitized = sanitizeOrderShippingFields(order);
+
+  let title = '';
+  let note = '';
+  let notifType = 'shipping';
+
+  if (beforeSnap.statusCode !== 'delivered' && order.statusCode === 'delivered') {
+    title = `Order #${order.orderId} Delivered!`;
+    note = `Your BabyyGurll Crochet package has been delivered${order.shiprocketDestination ? ` to ${order.shiprocketDestination}` : ''}. We hope your handmade creation brings you joy!`;
+  } else if (
+    order.shiprocketPickedUp &&
+    order.shiprocketCurrentLocation &&
+    order.shiprocketCurrentLocation !== beforeSnap.location
+  ) {
+    title = `Order #${order.orderId} reached ${order.shiprocketCurrentLocation}`;
+    note = `In transit via ${courier}${awb ? ` (AWB: ${awb})` : ''}${order.shiprocketCurrentActivity ? ` · ${order.shiprocketCurrentActivity}` : ''}.`;
+  } else if (!beforeSnap.pickedUp && order.shiprocketPickedUp) {
+    title = `Package Picked Up — #${order.orderId}`;
+    note = `${courier} has picked up your handmade parcel${order.shiprocketPickedAt ? ` on ${order.shiprocketPickedAt}` : ''}${awb ? ` (AWB: ${awb})` : ''}.`;
+  } else if (
+    !order.shiprocketPickedUp &&
+    ((!beforeSnap.awb && awb) || (!beforeSnap.pickupSched && order.shiprocketPickupScheduledDate))
+  ) {
+    title = order.shiprocketPickupScheduledDate
+      ? `Pickup Scheduled — #${order.orderId}`
+      : `Courier Assigned — #${order.orderId}`;
+    note = `${courier}${awb ? ` (AWB: ${awb})` : ''} is assigned to your parcel${order.shiprocketPickupScheduledDate ? ` · Pickup scheduled for ${order.shiprocketPickupScheduledDate}` : ''}.`;
+  }
+
+  if (!title) return;
+
+  if (recipient && !recipient.startsWith('guest@')) {
+    createNotificationInternal({
+      recipient,
+      role: 'customer',
+      title,
+      message: note,
+      type: notifType,
+      data: {
+        orderId: order.orderId,
+        statusCode: order.statusCode,
+        carrier: courier,
+        trackingNumber: awb,
+        location: order.shiprocketCurrentLocation || '',
+        pickupScheduledDate: order.shiprocketPickupScheduledDate || ''
+      }
+    });
+
+    sendOrderStatusEmail({
+      order: sanitized,
+      title,
+      note
+    }).catch((err) => {
+      console.warn('[Email] Shiprocket milestone email skipped:', err.message);
+    });
+  }
+}
+
 async function refreshShiprocketAssignmentsBatch(ordersList) {
   const candidates = (ordersList || [])
     .filter(
@@ -158,9 +233,11 @@ async function refreshShiprocketAssignmentsBatch(ordersList) {
   await Promise.all(
     candidates.map(async ord => {
       try {
+        const beforeSnap = getShiprocketMilestoneSnapshot(ord);
         const srLive = await shiprocketService.getShipmentAssignment(ord);
         if (srLive && applyShiprocketAssignment(ord, srLive)) {
           await ord.save();
+          emitShiprocketMilestoneUpdates(ord, beforeSnap);
         }
       } catch (_) {}
     })
@@ -545,12 +622,14 @@ exports.createOrder = async (req, res) => {
     shiprocketService.createShipmentOrder(order).then(async (srResult) => {
       try {
         if (srResult && (srResult.order_id || srResult.shipment_id)) {
+          const beforeSnap = getShiprocketMilestoneSnapshot(order);
           applyShiprocketAssignment(order, srResult);
           if (!order.trackingNumber || !order.shiprocketCourier) {
             const liveSr = await shiprocketService.getShipmentAssignment(order);
             if (liveSr) applyShiprocketAssignment(order, liveSr);
           }
           await order.save();
+          emitShiprocketMilestoneUpdates(order, beforeSnap);
           console.log(`[Shiprocket] Order #${order.orderId} synced: SR Order ID ${order.shiprocketOrderId}, Courier ${order.shiprocketCourier || 'pending'}, AWB ${order.trackingNumber || 'pending'}`);
         } else if (srResult && srResult.message) {
           console.warn(`[Shiprocket] Notice for #${order.orderId}:`, srResult.message);
@@ -751,20 +830,36 @@ exports.updateOrderStatus = async (req, res) => {
     }
 
     await order.save();
-    const sanitizedUpdated = sanitizeOrderShippingFields(order);
-    if (statusCode === 'cancelled' || stageIdx !== -1 || carrier || trackingNumber) {
-      const statusNote = statusCode === 'cancelled'
-        ? `Order #${order.orderId} has been marked as Cancelled.`
-        : `Status updated to "${sanitizedUpdated.statusLabel}".`;
-      sendOrderStatusEmail({
-        order: sanitizedUpdated,
-        title: `Order #${order.orderId} — ${sanitizedUpdated.statusLabel}`,
-        note: statusNote
-      }).catch((err) => {
-        console.warn('[Email] Status update email skipped:', err.message);
-      });
-    }
-    res.json({ success: true, data: sanitizedUpdated });
+    const sanitizedReturn = sanitizeOrderShippingFields(order);
+    const returnNote = `Return pickup scheduled for Order #${order.orderId} (${order.returnReason}).`;
+
+    createNotificationInternal({
+      recipient: order.userEmail,
+      role: 'customer',
+      title: `Return Scheduled — #${order.orderId}`,
+      message: returnNote,
+      type: 'order',
+      data: { orderId: order.orderId, statusCode: 'returned' }
+    });
+
+    createNotificationInternal({
+      recipient: 'admin',
+      role: 'admin',
+      title: `Return Requested (#${order.orderId})`,
+      message: returnNote,
+      type: 'order',
+      data: { orderId: order.orderId, statusCode: 'returned' }
+    });
+
+    sendOrderStatusEmail({
+      order: sanitizedReturn,
+      title: `Order #${order.orderId} — Return Requested`,
+      note: returnNote
+    }).catch((err) => {
+      console.warn('[Email] Return update email skipped:', err.message);
+    });
+
+    res.json({ success: true, data: sanitizedReturn });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -826,9 +921,11 @@ exports.getOrderById = async (req, res) => {
       ((order.shiprocketOrderId || order.trackingNumber) && order.statusCode !== 'cancelled' && order.statusCode !== 'delivered')
     ) {
       try {
+        const beforeSnap = getShiprocketMilestoneSnapshot(order);
         const srLive = await shiprocketService.getShipmentAssignment(order);
         if (srLive && applyShiprocketAssignment(order, srLive)) {
           await order.save();
+          emitShiprocketMilestoneUpdates(order, beforeSnap);
         }
       } catch (_) {}
     }
@@ -882,10 +979,36 @@ exports.advanceOrderStage = async (req, res) => {
 
       await order.save();
       const sanitizedAdvanced = sanitizeOrderShippingFields(order);
+      const advTitle = `Order #${order.orderId} — ${sanitizedAdvanced.statusLabel}`;
+      const advNote = `Your handmade order has progressed to "${sanitizedAdvanced.statusLabel}".`;
+
+      createNotificationInternal({
+        recipient: order.userEmail,
+        role: 'customer',
+        title: advTitle,
+        message: advNote,
+        type: order.statusStage >= 3 ? 'shipping' : 'order',
+        data: {
+          orderId: order.orderId,
+          statusCode: order.statusCode,
+          trackingNumber: order.trackingNumber,
+          carrier: order.carrier
+        }
+      });
+
+      createNotificationInternal({
+        recipient: 'admin',
+        role: 'admin',
+        title: `Order #${order.orderId} → ${sanitizedAdvanced.statusLabel}`,
+        message: `Order #${order.orderId} stage updated to ${order.statusCode}. Customer notified automatically.`,
+        type: 'order',
+        data: { orderId: order.orderId, statusCode: order.statusCode }
+      });
+
       sendOrderStatusEmail({
         order: sanitizedAdvanced,
-        title: `Order #${order.orderId} — ${sanitizedAdvanced.statusLabel}`,
-        note: `Your handmade order has progressed to "${sanitizedAdvanced.statusLabel}".`
+        title: advTitle,
+        note: advNote
       }).catch((err) => {
         console.warn('[Email] Advance stage email skipped:', err.message);
       });
@@ -915,20 +1038,36 @@ exports.requestOrderReturn = async (req, res) => {
     order.returnStatus = 'Pickup Scheduled with Doorstep Courier';
 
     await order.save();
-    const sanitizedUpdated = sanitizeOrderShippingFields(order);
-    if (statusCode === 'cancelled' || stageIdx !== -1 || carrier || trackingNumber) {
-      const statusNote = statusCode === 'cancelled'
-        ? `Order #${order.orderId} has been marked as Cancelled.`
-        : `Status updated to "${sanitizedUpdated.statusLabel}".`;
-      sendOrderStatusEmail({
-        order: sanitizedUpdated,
-        title: `Order #${order.orderId} — ${sanitizedUpdated.statusLabel}`,
-        note: statusNote
-      }).catch((err) => {
-        console.warn('[Email] Status update email skipped:', err.message);
-      });
-    }
-    res.json({ success: true, data: sanitizedUpdated });
+    const sanitizedReturn = sanitizeOrderShippingFields(order);
+    const returnNote = `Return pickup scheduled for Order #${order.orderId} (${order.returnReason}).`;
+
+    createNotificationInternal({
+      recipient: order.userEmail,
+      role: 'customer',
+      title: `Return Scheduled — #${order.orderId}`,
+      message: returnNote,
+      type: 'order',
+      data: { orderId: order.orderId, statusCode: 'returned' }
+    });
+
+    createNotificationInternal({
+      recipient: 'admin',
+      role: 'admin',
+      title: `Return Requested (#${order.orderId})`,
+      message: returnNote,
+      type: 'order',
+      data: { orderId: order.orderId, statusCode: 'returned' }
+    });
+
+    sendOrderStatusEmail({
+      order: sanitizedReturn,
+      title: `Order #${order.orderId} — Return Requested`,
+      note: returnNote
+    }).catch((err) => {
+      console.warn('[Email] Return update email skipped:', err.message);
+    });
+
+    res.json({ success: true, data: sanitizedReturn });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -1049,6 +1188,22 @@ exports.cancelOrder = async (req, res) => {
 
     await order.save();
     const sanitizedCancelled = sanitizeOrderShippingFields(order);
+    createNotificationInternal({
+      recipient: order.userEmail,
+      role: 'customer',
+      title: `Order #${cleanId} Cancelled`,
+      message: refundDesc,
+      type: 'order',
+      data: { orderId: cleanId, statusCode: 'cancelled' }
+    });
+    createNotificationInternal({
+      recipient: 'admin',
+      role: 'admin',
+      title: `Order #${cleanId} Cancelled by Customer`,
+      message: refundDesc,
+      type: 'order',
+      data: { orderId: cleanId, statusCode: 'cancelled' }
+    });
     sendOrderStatusEmail({
       order: sanitizedCancelled,
       title: `Order #${cleanId} Cancelled`,
@@ -1077,6 +1232,7 @@ exports.syncShiprocket = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Order not found' });
     }
 
+    const beforeSnap = getShiprocketMilestoneSnapshot(order);
     let srResult = null;
     if (!order.shiprocketOrderId) {
       srResult = await shiprocketService.createShipmentOrder(order);
@@ -1097,6 +1253,7 @@ exports.syncShiprocket = async (req, res) => {
     }
 
     await order.save();
+    emitShiprocketMilestoneUpdates(order, beforeSnap);
     return res.json({
       success: true,
       message: order.trackingNumber
@@ -1174,9 +1331,11 @@ exports.trackOrderWithOtp = async (req, res) => {
         ((exact.shiprocketOrderId || exact.trackingNumber) && exact.statusCode !== 'cancelled' && exact.statusCode !== 'delivered')
       ) {
         try {
+          const beforeSnap = getShiprocketMilestoneSnapshot(exact);
           const srLive = await shiprocketService.getShipmentAssignment(exact);
           if (srLive && applyShiprocketAssignment(exact, srLive)) {
             await exact.save();
+            emitShiprocketMilestoneUpdates(exact, beforeSnap);
           }
         } catch (_) {}
       }
@@ -1209,5 +1368,37 @@ exports.trackOrderWithOtp = async (req, res) => {
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+let backgroundSyncRunning = false;
+
+// Background Shiprocket sync job so customers automatically receive pickup, transit hub & delivery emails/notifications
+exports.syncActiveShiprocketOrdersJob = async () => {
+  if (backgroundSyncRunning) return { skipped: true };
+  backgroundSyncRunning = true;
+  try {
+    const activeOrders = await Order.find({
+      statusCode: { $nin: ['cancelled', 'delivered', 'returned'] },
+      shiprocketOrderId: { $nin: ['', null] }
+    }).sort({ createdAt: -1 });
+    const slice = (activeOrders || []).slice(0, 15);
+    let updatedCount = 0;
+    for (const ord of slice) {
+      try {
+        const beforeSnap = getShiprocketMilestoneSnapshot(ord);
+        const srLive = await shiprocketService.getShipmentAssignment(ord);
+        if (srLive && applyShiprocketAssignment(ord, srLive)) {
+          await ord.save();
+          emitShiprocketMilestoneUpdates(ord, beforeSnap);
+          updatedCount += 1;
+        }
+      } catch (_) {}
+    }
+    return { checked: slice.length, updated: updatedCount };
+  } catch (err) {
+    return { error: err.message };
+  } finally {
+    backgroundSyncRunning = false;
   }
 };

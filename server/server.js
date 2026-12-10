@@ -127,6 +127,15 @@ if (process.env.NODE_ENV === 'production' && !process.env.VERCEL && fs.existsSyn
 if (require.main === module) {
   app.listen(PORT, () => {
     console.log(`[Server] BabyyGurll Express Server running on http://localhost:${PORT}`);
+    const { syncActiveShiprocketOrdersJob } = require('./controllers/orderController');
+    const firstRunTimer = setTimeout(() => {
+      syncActiveShiprocketOrdersJob().catch(() => {});
+    }, 20000);
+    if (typeof firstRunTimer.unref === 'function') firstRunTimer.unref();
+    const syncTimer = setInterval(() => {
+      syncActiveShiprocketOrdersJob().catch(() => {});
+    }, 10 * 60 * 1000);
+    if (typeof syncTimer.unref === 'function') syncTimer.unref();
   });
 }
 

@@ -1,7 +1,7 @@
 const nodemailer = require('nodemailer');
 
 const BRAND_NAME = 'BabyyGurll Crochet';
-const STORE_URL = (process.env.CLIENT_URL || 'https://babyygurll.in').replace(/\/$/, '');
+const STORE_URL = (process.env.CLIENT_URL || 'https://babyygurlcrochet.vercel.app').replace(/\/$/, '');
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -524,6 +524,13 @@ async function sendOrderStatusEmail({ order, title, note }) {
   const isCancelled = order.statusCode === 'cancelled';
   const courierText = order.shiprocketCourier || order.carrier || 'Not assigned yet';
   const awbText = order.trackingNumber || 'Not assigned yet';
+  const pickupOrLocationRow = !isCancelled
+    ? order.shiprocketPickedUp && order.shiprocketCurrentLocation
+      ? `<tr><td style="color:#77736e;padding:4px 0;">Current Location</td><td align="right" style="color:#202020;font-weight:600;padding:4px 0;">${escapeHtml(order.shiprocketCurrentLocation)}</td></tr>`
+      : order.shiprocketPickupScheduledDate
+        ? `<tr><td style="color:#77736e;padding:4px 0;">Pickup Scheduled</td><td align="right" style="color:#202020;font-weight:600;padding:4px 0;">${escapeHtml(order.shiprocketPickupScheduledDate)}</td></tr>`
+        : ''
+    : '';
 
   const bodyHtml = `
     <div style="padding:18px 20px;background:${isCancelled ? '#fdf3f2' : '#faf9f5'};border:1px solid ${isCancelled ? '#e9c4c0' : '#e4ddd3'};border-radius:8px;margin-bottom:20px;">
@@ -546,6 +553,7 @@ async function sendOrderStatusEmail({ order, title, note }) {
         <td style="color:#77736e;padding:4px 0;">AWB Number</td>
         <td align="right" style="color:#202020;font-weight:600;padding:4px 0;">${escapeHtml(awbText)}</td>
       </tr>
+      ${pickupOrLocationRow}
       <tr>
         <td style="color:#77736e;padding:4px 0;">Estimated Delivery</td>
         <td align="right" style="color:#202020;font-weight:600;padding:4px 0;">${escapeHtml(order.estimatedDelivery || '4–5 Business Days')}</td>
@@ -576,11 +584,49 @@ async function sendOrderStatusEmail({ order, title, note }) {
   });
 }
 
+async function sendCustomerUpdateEmail({ to, name, title, message, ctaLabel = 'Visit BabyyGurll Crochet →', ctaUrl }) {
+  const safeName = escapeHtml(name || 'Lovely Friend');
+  const safeTitle = String(title || 'Update from BabyyGurll Crochet').trim();
+  const safeMsgHtml = escapeHtml(String(message || '')).replace(/\n/g, '<br />');
+  const targetUrl = ctaUrl || STORE_URL;
+
+  const bodyHtml = `
+    <div style="padding:18px 20px;background-color:#faf9f5;border:1px solid #e4ddd3;border-radius:8px;margin-bottom:22px;">
+      <p style="margin:0 0 10px;font-size:13.5px;color:#77736e;">Hi ${safeName},</p>
+      <p style="margin:0;font-size:14.5px;line-height:1.65;color:#202020;">
+        ${safeMsgHtml}
+      </p>
+    </div>
+    <div style="text-align:center;">
+      <a href="${escapeHtml(targetUrl)}" style="display:inline-block;padding:12px 24px;background-color:#202020;color:#ffffff;text-decoration:none;border-radius:4px;font-size:13px;letter-spacing:0.4px;">
+        ${escapeHtml(ctaLabel)}
+      </a>
+    </div>
+  `;
+
+  const html = wrapEmailLayout({
+    eyebrow: 'BABYYGURLL STUDIO UPDATE',
+    heading: safeTitle,
+    intro: '',
+    bodyHtml
+  });
+
+  const text = `Hi ${name || 'Friend'},\n\n${safeTitle}\n\n${message}\n\nVisit us: ${targetUrl}\n— ${BRAND_NAME}`;
+
+  return sendEmail({
+    to,
+    subject: `${safeTitle} — ${BRAND_NAME}`,
+    html,
+    text
+  });
+}
+
 module.exports = {
   getEmailStatus,
   sendEmail,
   sendOtpEmail,
   sendWelcomeEmail,
   sendOrderConfirmationEmail,
-  sendOrderStatusEmail
+  sendOrderStatusEmail,
+  sendCustomerUpdateEmail
 };

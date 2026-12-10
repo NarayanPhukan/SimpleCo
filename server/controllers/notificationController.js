@@ -1,4 +1,7 @@
 const Notification = require('../models/Notification');
+const User = require('../models/User');
+const Order = require('../models/Order');
+const { sendCustomerUpdateEmail } = require('../services/emailService');
 
 // Internal helper to create notifications directly from server-side events
 exports.createNotificationInternal = async ({ recipient, role, title, message, type = 'general', data = {} }) => {
@@ -73,11 +76,11 @@ exports.getNotifications = async (req, res) => {
   }
 };
 
-// @desc    Create a new notification (Admin broadcast or targeted)
+// @desc    Create a new notification (Admin broadcast or targeted) + optional customer email delivery
 // @route   POST /api/notifications
 exports.createNotification = async (req, res) => {
   try {
-    const { recipient, role, title, message, type = 'general', data = {} } = req.body;
+    const { recipient, role, title, message, type = 'general', data = {}, sendEmail = false, ctaLabel, ctaUrl } = req.body;
     if (!title || !message) {
       return res.status(400).json({ success: false, message: 'Title and message are required' });
     }
@@ -96,7 +99,57 @@ exports.createNotification = async (req, res) => {
       createdAt: new Date()
     });
 
-    res.status(201).json({ success: true, data: notif });
+    let emailStats = { requested: Boolean(sendEmail), sentCount: 0, targetCount: 0 };
+
+    if (sendEmail && finalRole !== 'admin') {
+      try {
+        const recipientsMap = new Map();
+        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+        if (finalRecipient === 'all') {
+          const [users, orders] = await Promise.all([
+            User.find({}).catch(() => []),
+            Order.find({}).catch(() => [])
+          ]);
+          for (const u of users || []) {
+            const em = String(u?.email || '').trim().toLowerCase();
+            if (em && emailRegex.test(em) && !em.startsWith('guest@')) {
+              recipientsMap.set(em, u.name || '');
+            }
+          }
+          for (const o of orders || []) {
+            const em = String(o?.userEmail || o?.shippingAddress?.email || '').trim().toLowerCase();
+            if (em && emailRegex.test(em) && !em.startsWith('guest@') && !recipientsMap.has(em)) {
+              recipientsMap.set(em, o?.shippingAddress?.recipientName || '');
+            }
+          }
+        } else if (emailRegex.test(finalRecipient)) {
+          const u = await User.findOne({ email: finalRecipient }).catch(() => null);
+          recipientsMap.set(finalRecipient, u?.name || '');
+        }
+
+        const targets = Array.from(recipientsMap.entries()).slice(0, 100);
+        emailStats.targetCount = targets.length;
+
+        const results = await Promise.all(
+          targets.map(([to, name]) =>
+            sendCustomerUpdateEmail({
+              to,
+              name,
+              title: title.trim(),
+              message: message.trim(),
+              ctaLabel: ctaLabel || undefined,
+              ctaUrl: ctaUrl || undefined
+            }).catch(() => ({ sent: false }))
+          )
+        );
+        emailStats.sentCount = results.filter(r => r && r.sent).length;
+      } catch (mailErr) {
+        console.warn('[Notification] Customer update email batch note:', mailErr.message);
+      }
+    }
+
+    res.status(201).json({ success: true, data: notif, emailStats });
   } catch (error) {
     console.error('Error creating notification:', error);
     res.status(500).json({ success: false, message: error.message });

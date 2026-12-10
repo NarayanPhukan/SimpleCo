@@ -1262,6 +1262,9 @@ function App() {
   const [applyingCoupon, setApplyingCoupon] = useState(false);
   const [userOrders, setUserOrders] = useState<any[]>([]);
   const [loadingOrders, setLoadingOrders] = useState(false);
+  const [userNotifications, setUserNotifications] = useState<any[]>([]);
+  const [unreadNotifCount, setUnreadNotifCount] = useState(0);
+  const [loadingNotifications, setLoadingNotifications] = useState(false);
 
   // Controlled checkout inputs initialized and synced from authenticated user
   const [checkoutEmail, setCheckoutEmail] = useState("");
@@ -2244,6 +2247,36 @@ function App() {
       };
     }
   }, [user, accountTab]);
+
+  // Fetch customer updates & order notifications when viewing Account (with 30s live poll)
+  const refreshCustomerNotifications = async (emailStr?: string) => {
+    const clean = (emailStr || user?.email || "").trim().toLowerCase();
+    if (!clean) return;
+    try {
+      setLoadingNotifications(true);
+      const res: any = await api.getNotifications({ userEmail: clean, limit: 40 });
+      const list = Array.isArray(res?.data) ? res.data : [];
+      setUserNotifications(list);
+      setUnreadNotifCount(Number(res?.unreadCount ?? list.filter((n: any) => !n.isRead).length));
+    } catch (_) {
+    } finally {
+      setLoadingNotifications(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!user?.email) {
+      setUserNotifications([]);
+      setUnreadNotifCount(0);
+      return;
+    }
+    if (page !== "account") return;
+    refreshCustomerNotifications(user.email);
+    const interval = setInterval(() => {
+      refreshCustomerNotifications(user.email);
+    }, 30000);
+    return () => clearInterval(interval);
+  }, [user?.email, page, accountTab]);
 
   // Countdown timers for OTP resend buttons and checkout email change invalidation
   useEffect(() => {
@@ -5144,13 +5177,29 @@ function App() {
       </div>
       <div className="dashboard-layout">
         <nav className="account-tabs">
-          {["Overview", "My orders", "Saved addresses", "Account details"].map((tab) => (
+          {["Overview", "My orders", "Updates", "Saved addresses", "Account details"].map((tab) => (
             <button
               className={accountTab === tab ? "active" : ""}
               onClick={() => setAccountTab(tab)}
               key={tab}
             >
-              {tab}
+              <span style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+                <span>{tab}</span>
+                {tab === "Updates" && unreadNotifCount > 0 && (
+                  <span
+                    style={{
+                      fontSize: "10px",
+                      fontWeight: 700,
+                      padding: "1px 7px",
+                      borderRadius: "999px",
+                      background: "#202020",
+                      color: "#ffffff",
+                    }}
+                  >
+                    {unreadNotifCount}
+                  </span>
+                )}
+              </span>
               <Icon name="arrow" size={15} />
             </button>
           ))}
@@ -5202,13 +5251,244 @@ function App() {
                       : "No orders yet. Your next favourite awaits."}
                   </p>
                 </button>
+                <button onClick={() => setAccountTab("Updates")}>
+                  <Icon name="truck" size={25} />
+                  <h3>Order &amp; studio updates</h3>
+                  <p>
+                    {unreadNotifCount > 0
+                      ? `${unreadNotifCount} unread update${unreadNotifCount > 1 ? "s" : ""} waiting for you.`
+                      : userNotifications.length > 0
+                        ? `${userNotifications.length} recent update${userNotifications.length > 1 ? "s" : ""}.`
+                        : "Live order status & studio news."}
+                  </p>
+                </button>
                 <button onClick={() => navigate("wishlist")}>
                   <Icon name="heart" size={25} />
                   <h3>Your little loves</h3>
                   <p>{wishlist.length} pieces saved for another day.</p>
                 </button>
               </div>
+
+              {userNotifications.length > 0 && (
+                <div style={{ marginTop: "26px" }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      marginBottom: "10px",
+                    }}
+                  >
+                    <span className="eyebrow" style={{ margin: 0 }}>
+                      LATEST UPDATES
+                    </span>
+                    <button
+                      type="button"
+                      className="switch-login"
+                      style={{ fontSize: "12px" }}
+                      onClick={() => setAccountTab("Updates")}
+                    >
+                      View all updates →
+                    </button>
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                    {userNotifications.slice(0, 3).map((notif: any, idx: number) => (
+                      <div
+                        key={notif._id || idx}
+                        style={{
+                          padding: "12px 14px",
+                          background: notif.isRead ? "#ffffff" : "#fbf9f5",
+                          border: notif.isRead ? "1px solid #e4ddd3" : "1.5px solid #202020",
+                          borderRadius: "6px",
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "flex-start",
+                          gap: "12px",
+                          flexWrap: "wrap",
+                        }}
+                      >
+                        <div>
+                          <strong style={{ fontSize: "13px", color: "#202020", display: "block" }}>
+                            {notif.title}
+                          </strong>
+                          <p style={{ margin: "3px 0 0", fontSize: "12px", color: "#555047" }}>
+                            {notif.message}
+                          </p>
+                        </div>
+                        <span style={{ fontSize: "11px", color: "#77736e", whiteSpace: "nowrap" }}>
+                          {formatIstDateTime(notif.createdAt)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </>
+          ) : accountTab === "Updates" ? (
+            <div>
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: "10px",
+                  marginBottom: "16px",
+                }}
+              >
+                <div>
+                  <span className="eyebrow">ORDER ALERTS &amp; STUDIO NEWS</span>
+                  <h2 style={{ margin: "4px 0 0" }}>Your updates.</h2>
+                </div>
+                <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="button button-outline"
+                    style={{ minHeight: "34px", height: "34px", padding: "0 14px", fontSize: "11.5px", gap: "6px" }}
+                    onClick={() => refreshCustomerNotifications(user?.email)}
+                    disabled={loadingNotifications}
+                  >
+                    {loadingNotifications ? "Refreshing…" : "Refresh"}
+                  </button>
+                  {unreadNotifCount > 0 && (
+                    <button
+                      type="button"
+                      className="button button-dark"
+                      style={{ minHeight: "34px", height: "34px", padding: "0 14px", fontSize: "11.5px", gap: "6px" }}
+                      onClick={async () => {
+                        if (!user?.email) return;
+                        try {
+                          await api.markAllNotificationsRead({ userEmail: user.email });
+                          setUserNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+                          setUnreadNotifCount(0);
+                          setToast("All updates marked as read.");
+                        } catch (_) {}
+                      }}
+                    >
+                      Mark all read
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {loadingNotifications && userNotifications.length === 0 ? (
+                <div style={{ padding: "32px 0", textAlign: "center", color: "#66615b" }}>
+                  Loading your updates…
+                </div>
+              ) : userNotifications.length > 0 ? (
+                <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                  {userNotifications.map((notif: any, idx: number) => {
+                    const orderIdRef = notif?.data?.orderId;
+                    const typeLabel =
+                      notif.type === "shipping"
+                        ? "Shipping"
+                        : notif.type === "order"
+                          ? "Order Update"
+                          : "Studio Update";
+                    return (
+                      <div
+                        key={notif._id || idx}
+                        style={{
+                          padding: "14px 16px",
+                          background: notif.isRead ? "#ffffff" : "#fbf9f5",
+                          border: notif.isRead ? "1px solid #e4ddd3" : "1.5px solid #202020",
+                          borderRadius: "6px",
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            gap: "10px",
+                            flexWrap: "wrap",
+                            marginBottom: "6px",
+                          }}
+                        >
+                          <div style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+                            {!notif.isRead && (
+                              <span
+                                style={{
+                                  width: "8px",
+                                  height: "8px",
+                                  borderRadius: "50%",
+                                  background: "#202020",
+                                  display: "inline-block",
+                                }}
+                              />
+                            )}
+                            <span
+                              style={{
+                                fontSize: "10.5px",
+                                fontWeight: 700,
+                                textTransform: "uppercase",
+                                letterSpacing: "0.05em",
+                                padding: "2px 8px",
+                                borderRadius: "999px",
+                                background: "#ede6da",
+                                color: "#202020",
+                              }}
+                            >
+                              {typeLabel}
+                            </span>
+                          </div>
+                          <span style={{ fontSize: "11.5px", color: "#77736e" }}>
+                            {formatIstDateTime(notif.createdAt)}
+                          </span>
+                        </div>
+                        <strong style={{ display: "block", fontSize: "14px", color: "#202020" }}>
+                          {notif.title}
+                        </strong>
+                        <p style={{ margin: "5px 0 0", fontSize: "13px", lineHeight: 1.55, color: "#555047" }}>
+                          {notif.message}
+                        </p>
+                        <div style={{ display: "flex", gap: "10px", marginTop: "10px", flexWrap: "wrap" }}>
+                          {orderIdRef && (
+                            <button
+                              type="button"
+                              className="button button-dark"
+                              style={{ minHeight: "32px", height: "32px", padding: "0 12px", fontSize: "11.5px", gap: "6px" }}
+                              onClick={() => {
+                                setAccountTab("My orders");
+                                setExpandedAccountOrderId(String(orderIdRef));
+                              }}
+                            >
+                              View Order #{orderIdRef}
+                            </button>
+                          )}
+                          {!notif.isRead && notif._id && (
+                            <button
+                              type="button"
+                              className="button button-outline"
+                              style={{ minHeight: "32px", height: "32px", padding: "0 12px", fontSize: "11.5px", gap: "6px" }}
+                              onClick={async () => {
+                                try {
+                                  await api.markNotificationRead(notif._id);
+                                  setUserNotifications((prev) =>
+                                    prev.map((item) =>
+                                      item._id === notif._id ? { ...item, isRead: true } : item,
+                                    ),
+                                  );
+                                  setUnreadNotifCount((c) => Math.max(0, c - 1));
+                                } catch (_) {}
+                              }}
+                            >
+                              Mark read
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="empty-state">
+                  <Icon name="truck" size={32} />
+                  <h2>All caught up.</h2>
+                  <p>Order updates, courier pickup alerts, and studio announcements will appear here.</p>
+                </div>
+              )}
+            </div>
           ) : accountTab === "My orders" ? (
             loadingOrders ? (
               <div style={{ padding: "40px 0", textAlign: "center", color: "#66615b" }}>

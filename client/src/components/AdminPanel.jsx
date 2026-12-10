@@ -158,6 +158,15 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
   // Reports Filter State
   const [reportDateRange, setReportDateRange] = useState('30days'); // 'today', '7days', '30days', 'year', 'all'
 
+  // Customer Update / Broadcast Modal State
+  const [showBroadcastModal, setShowBroadcastModal] = useState(false);
+  const [broadcastTarget, setBroadcastTarget] = useState('all');
+  const [broadcastTitle, setBroadcastTitle] = useState('');
+  const [broadcastMessage, setBroadcastMessage] = useState('');
+  const [broadcastType, setBroadcastType] = useState('general');
+  const [broadcastSendEmail, setBroadcastSendEmail] = useState(true);
+  const [sendingBroadcast, setSendingBroadcast] = useState(false);
+
   // ---------------------------------------------------------------------------
   // Data Fetching
   // ---------------------------------------------------------------------------
@@ -3326,13 +3335,38 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                       <span style={{ fontSize: '0.82rem', color: C.textSecondary }}>Live database profiles aggregated from customer purchases</span>
                     </div>
 
-                    <input
-                      type="text"
-                      placeholder="Search customers by name, phone, email..."
-                      value={customerSearch}
-                      onChange={e => setCustomerSearch(e.target.value)}
-                      style={{ padding: '0.55rem 0.85rem', fontSize: '0.84rem', borderRadius: '8px', border: `1px solid ${C.border}`, width: '280px' }}
-                    />
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBroadcastTarget('all');
+                          setBroadcastTitle('');
+                          setBroadcastMessage('');
+                          setBroadcastType('general');
+                          setBroadcastSendEmail(true);
+                          setShowBroadcastModal(true);
+                        }}
+                        style={{
+                          padding: '0.55rem 0.95rem',
+                          fontSize: '0.82rem',
+                          fontWeight: 700,
+                          borderRadius: '8px',
+                          border: 'none',
+                          background: C.navy,
+                          color: '#FFFFFF',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        📢 Send Update / Email All
+                      </button>
+                      <input
+                        type="text"
+                        placeholder="Search customers by name, phone, email..."
+                        value={customerSearch}
+                        onChange={e => setCustomerSearch(e.target.value)}
+                        style={{ padding: '0.55rem 0.85rem', fontSize: '0.84rem', borderRadius: '8px', border: `1px solid ${C.border}`, width: '260px' }}
+                      />
+                    </div>
                   </div>
 
                   <div style={{ background: C.surface, borderRadius: '14px', border: `1px solid ${C.border}`, overflow: 'hidden' }}>
@@ -3409,6 +3443,29 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                                   </button>
                                   <button
                                     type="button"
+                                    onClick={() => {
+                                      setBroadcastTarget(cust.email);
+                                      setBroadcastTitle('');
+                                      setBroadcastMessage('');
+                                      setBroadcastType('general');
+                                      setBroadcastSendEmail(true);
+                                      setShowBroadcastModal(true);
+                                    }}
+                                    style={{
+                                      background: '#EEF2FF',
+                                      color: '#1E3A8A',
+                                      border: '1px solid #C7D2FE',
+                                      padding: '0.3rem 0.65rem',
+                                      borderRadius: '6px',
+                                      fontSize: '0.76rem',
+                                      fontWeight: 700,
+                                      cursor: 'pointer'
+                                    }}
+                                  >
+                                    ✉️ Send Update
+                                  </button>
+                                  <button
+                                    type="button"
                                     onClick={() => setSelectedCustomer(cust)}
                                     style={{
                                       background: C.bg,
@@ -3430,6 +3487,130 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                       </tbody>
                     </table>
                   </div>
+
+                  {/* Send Customer Update / Email Broadcast Modal */}
+                  {showBroadcastModal && (
+                    <div style={{ position: 'fixed', inset: 0, zIndex: 100001, background: 'rgba(34,37,43,0.52)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1.5rem' }}>
+                      <form
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          if (!broadcastTitle.trim() || !broadcastMessage.trim()) return;
+                          setSendingBroadcast(true);
+                          try {
+                            const res = await api.createNotification({
+                              recipient: broadcastTarget,
+                              role: 'customer',
+                              title: broadcastTitle.trim(),
+                              message: broadcastMessage.trim(),
+                              type: broadcastType,
+                              sendEmail: broadcastSendEmail
+                            });
+                            const stats = res?.emailStats;
+                            const emailNote = broadcastSendEmail && stats
+                              ? ` · Emails delivered: ${stats.sentCount}/${stats.targetCount}`
+                              : '';
+                            onShowToast?.(
+                              `Customer update posted${emailNote}`,
+                              '✓'
+                            );
+                            setShowBroadcastModal(false);
+                          } catch (err) {
+                            onShowToast?.(err.message || 'Could not send customer update', '!');
+                          } finally {
+                            setSendingBroadcast(false);
+                          }
+                        }}
+                        style={{
+                          width: '100%',
+                          maxWidth: '520px',
+                          background: C.surface,
+                          borderRadius: '14px',
+                          border: `1px solid ${C.border}`,
+                          padding: '1.5rem',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '0.9rem'
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <div>
+                            <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800, color: C.navy }}>
+                              {broadcastTarget === 'all' ? 'Send Update to All Customers' : `Update for ${broadcastTarget}`}
+                            </h3>
+                            <span style={{ fontSize: '0.78rem', color: C.textSecondary }}>
+                              Appears in customer Account → Updates &amp; optionally emails inbox
+                            </span>
+                          </div>
+                          <button type="button" onClick={() => setShowBroadcastModal(false)} style={{ background: 'none', border: 'none', fontSize: '1.35rem', cursor: 'pointer', color: C.textSecondary }}>&times;</button>
+                        </div>
+
+                        <div>
+                          <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, marginBottom: '4px', color: C.textPrimary }}>Update Type</label>
+                          <select
+                            value={broadcastType}
+                            onChange={e => setBroadcastType(e.target.value)}
+                            style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: '8px', border: `1px solid ${C.border}` }}
+                          >
+                            <option value="general">Studio Announcement / New Arrivals</option>
+                            <option value="promo">Promo Code / Sale Offer</option>
+                            <option value="order">Order Update</option>
+                            <option value="shipping">Shipping / Dispatch Notice</option>
+                          </select>
+                        </div>
+
+                        <div>
+                          <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, marginBottom: '4px', color: C.textPrimary }}>Subject / Headline *</label>
+                          <input
+                            type="text"
+                            required
+                            placeholder="e.g. Fresh Winter Crochet Drops & Festive Offer!"
+                            value={broadcastTitle}
+                            onChange={e => setBroadcastTitle(e.target.value)}
+                            style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: '8px', border: `1px solid ${C.border}` }}
+                          />
+                        </div>
+
+                        <div>
+                          <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, marginBottom: '4px', color: C.textPrimary }}>Message *</label>
+                          <textarea
+                            rows={4}
+                            required
+                            placeholder="Write the update you want your customers to receive..."
+                            value={broadcastMessage}
+                            onChange={e => setBroadcastMessage(e.target.value)}
+                            style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: '8px', border: `1px solid ${C.border}`, resize: 'vertical' }}
+                          />
+                        </div>
+
+                        <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', fontWeight: 600, cursor: 'pointer' }}>
+                          <input
+                            type="checkbox"
+                            checked={broadcastSendEmail}
+                            onChange={e => setBroadcastSendEmail(e.target.checked)}
+                            style={{ width: '16px', height: '16px', accentColor: C.navy }}
+                          />
+                          <span>Also send Email from babygurlcrochet@gmail.com</span>
+                        </label>
+
+                        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.6rem', marginTop: '0.25rem' }}>
+                          <button
+                            type="button"
+                            onClick={() => setShowBroadcastModal(false)}
+                            style={{ padding: '0.55rem 1rem', borderRadius: '8px', border: `1px solid ${C.border}`, background: C.bg, cursor: 'pointer', fontWeight: 600 }}
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="submit"
+                            disabled={sendingBroadcast}
+                            style={{ padding: '0.55rem 1.15rem', borderRadius: '8px', border: 'none', background: C.navy, color: '#fff', fontWeight: 700, cursor: 'pointer' }}
+                          >
+                            {sendingBroadcast ? 'Sending…' : 'Send Update'}
+                          </button>
+                        </div>
+                      </form>
+                    </div>
+                  )}
 
                   {/* Customer Details Modal */}
                   {selectedCustomer && (
