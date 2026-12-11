@@ -3885,12 +3885,12 @@ function App() {
           />
           <div className="detail-thumbnails">
             {activeProduct.images && activeProduct.images.length > 1 ? (
-              activeProduct.images.slice(0, 2).map((imgUrl, i) => (
+              activeProduct.images.map((imgUrl, i) => (
                 <button
                   key={i}
                   type="button"
                   onClick={() => setSelectedImage(imgUrl)}
-                  style={{ border: (selectedImage || activeProduct.image) === imgUrl ? "1px solid #a68a70" : "none", padding: 0, background: "none" }}
+                  style={{ border: (selectedImage || activeProduct.image) === imgUrl ? "2px solid #202020" : "1px solid #e4ddd3", padding: 0, background: "none", borderRadius: "4px", overflow: "hidden", cursor: "pointer" }}
                 >
                   <img src={img(imgUrl)} alt={`${activeProduct.name} view ${i + 1}`} />
                 </button>

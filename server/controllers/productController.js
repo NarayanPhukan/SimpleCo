@@ -267,12 +267,16 @@ exports.updateProduct = async (req, res) => {
       delete updates.breadth;
       delete updates.height;
     }
-    if (updates.images && Array.isArray(updates.images) && updates.images.length > 0) {
-      const nonMockImage = updates.images.find(img => !img.includes('/assets/images/'));
-      if (nonMockImage && (!updates.image || updates.image.includes('/assets/images/'))) {
-        updates.image = nonMockImage;
-      } else if (!updates.image) {
-        updates.image = updates.images[0];
+    if (Array.isArray(updates.images)) {
+      const cleanedImages = updates.images.map(u => String(u || '').trim()).filter(Boolean);
+      updates.images = cleanedImages;
+      if (cleanedImages.length > 0 && !updates.image) {
+        updates.image = cleanedImages[0];
+      }
+    } else if (typeof updates.image === 'string' && updates.image.trim()) {
+      const existing = Array.isArray(product.images) ? product.images.filter(Boolean) : [];
+      if (!existing.includes(updates.image.trim())) {
+        updates.images = [updates.image.trim(), ...existing];
       }
     }
 

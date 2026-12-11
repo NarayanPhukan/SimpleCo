@@ -1029,8 +1029,8 @@ h2 em {
 }
 .detail-thumbnails {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 15px;
+  grid-template-columns: repeat(auto-fit, minmax(105px, 1fr));
+  gap: 12px;
   margin-top: 15px;
 }
 .detail-thumbnails img {
@@ -3120,7 +3120,8 @@ dialog::backdrop {
     overflow: hidden;
   }
   .detail-thumbnails {
-    display: none;
+    grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+    gap: 8px;
   }
   .product-info {
     padding-top: 6px;

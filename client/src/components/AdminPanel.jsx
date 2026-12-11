@@ -99,6 +99,7 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
     breadth: '',
     height: '',
     image: '',
+    images: [],
     badge: 'Handcrafted',
     inStock: true,
     description: '',
@@ -792,9 +793,20 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
       onShowToast('Please provide a valid retail price', '!');
       return;
     }
-    if (!productForm.image || !productForm.image.trim()) {
+    const galleryUrls = Array.from(
+      new Set(
+        [
+          ...(Array.isArray(productForm.images) ? productForm.images : []),
+          ...(productForm.image ? [productForm.image] : [])
+        ]
+          .map(u => String(u || '').trim())
+          .filter(Boolean)
+      )
+    ).slice(0, 10);
+
+    if (galleryUrls.length === 0) {
       setModalTab('essentials');
-      onShowToast('Please upload a product photo from your device or paste an image URL', '!');
+      onShowToast('Please upload at least one product photo or paste an image URL', '!');
       return;
     }
 
@@ -811,7 +823,8 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
         categoryName: productForm.categoryName || 'Bags & Purses',
         subcategory: productForm.subcategory || '',
         subcategoryName: productForm.subcategoryName || '',
-        image: productForm.image.trim(),
+        image: galleryUrls[0],
+        images: galleryUrls,
         badge: productForm.badge || 'Handcrafted',
         inStock: productForm.inStock !== false,
         leadTime: productForm.leadTime || 'Handmade to order (3-4 days)',
@@ -899,28 +912,41 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
     }
   };
 
+  const [newImageUrlInput, setNewImageUrlInput] = useState('');
+
   const handleFileUpload = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      onShowToast('Please select a valid image file (JPG, PNG, WEBP)', '!');
+    const files = Array.from(e.target.files || []).filter(f => f.type && f.type.startsWith('image/'));
+    if (files.length === 0) {
+      if (e.target.files?.length) {
+        onShowToast('Please select valid image files (JPG, PNG, WEBP)', '!');
+      }
       return;
     }
     try {
-      onShowToast('Optimizing & uploading image...', '✓');
+      onShowToast(`Optimizing ${files.length} image${files.length > 1 ? 's' : ''}...`, '✓');
       const { uploadImageAsset } = await import('../services/firebaseStorage');
-      const uploaded = await uploadImageAsset(file, {
-        folder: 'products',
-        maxSide: 1280,
-        quality: 0.84
+      const uploadedUrls = [];
+      for (const file of files.slice(0, 8)) {
+        const uploaded = await uploadImageAsset(file, {
+          folder: 'products',
+          maxSide: 1280,
+          quality: 0.84
+        });
+        if (uploaded?.url) uploadedUrls.push(uploaded.url);
+      }
+      setProductForm(prev => {
+        const existing = Array.isArray(prev.images) && prev.images.length > 0
+          ? prev.images
+          : (prev.image ? [prev.image] : []);
+        const nextImages = Array.from(new Set([...existing, ...uploadedUrls])).slice(0, 10);
+        return {
+          ...prev,
+          images: nextImages,
+          image: nextImages[0] || prev.image || ''
+        };
       });
-      setProductForm(prev => ({ ...prev, image: uploaded.url }));
-      onShowToast(
-        uploaded.source === 'firebase-storage'
-          ? 'Photo uploaded to Firebase Storage!'
-          : 'Photo compressed and ready',
-        '✓'
-      );
+      e.target.value = '';
+      onShowToast(`${uploadedUrls.length} photo${uploadedUrls.length > 1 ? 's' : ''} added!`, '✓');
     } catch (err) {
       onShowToast(`Image upload failed: ${err.message}`, '!');
     }
@@ -1815,6 +1841,7 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                       breadth: '',
                       height: '',
                       image: '',
+                      images: [],
                       badge: 'Handcrafted',
                       inStock: true,
                       description: '',
@@ -2355,6 +2382,7 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                             breadth: '',
                             height: '',
                             image: '',
+                            images: [],
                             badge: 'Handcrafted',
                             inStock: true,
                             description: '',
@@ -2474,6 +2502,10 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                                         breadth: p.dimensions?.breadth || '',
                                         height: p.dimensions?.height || '',
                                         image: p.image || '',
+                                        images: Array.from(new Set([
+                                          ...(Array.isArray(p.images) ? p.images : []),
+                                          ...(p.image ? [p.image] : [])
+                                        ].filter(Boolean))),
                                         badge: p.badge || 'Handcrafted',
                                         inStock: p.inStock !== false,
                                         description: p.description || '',
@@ -2731,131 +2763,194 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                                 </div>
                               </div>
 
-                              {/* Photo Uploader with Live Preview - No Dummy Photos */}
+                              {/* Multi-Photo Uploader with Gallery Reordering */}
                               <div>
-                                <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: '0.35rem' }}>
-                                  Product Photo *
-                                </label>
-                                <div style={{ display: 'flex', gap: '1rem', alignItems: 'center' }}>
-                                  {productForm.image ? (
-                                    <div style={{ position: 'relative', width: '70px', height: '70px', flexShrink: 0 }}>
-                                      <img
-                                        src={productForm.image}
-                                        alt="Product Preview"
-                                        style={{ width: '100%', height: '100%', borderRadius: '8px', objectFit: 'cover', border: `1px solid ${C.border}` }}
-                                      />
-                                      <button
-                                        type="button"
-                                        onClick={() => setProductForm({ ...productForm, image: '' })}
-                                        style={{
-                                          position: 'absolute',
-                                          top: -6,
-                                          right: -6,
-                                          width: '20px',
-                                          height: '20px',
-                                          borderRadius: '50%',
-                                          background: '#EF4444',
-                                          color: '#FFFFFF',
-                                          border: '2px solid #FFFFFF',
-                                          fontSize: '11px',
-                                          fontWeight: 'bold',
-                                          cursor: 'pointer',
-                                          display: 'flex',
-                                          alignItems: 'center',
-                                          justifyContent: 'center',
-                                          boxShadow: '0 2px 4px rgba(0,0,0,0.2)'
-                                        }}
-                                        title="Remove photo"
-                                      >
-                                        ✕
-                                      </button>
-                                    </div>
-                                  ) : (
-                                    <div
-                                      onClick={() => fileInputRef.current?.click()}
-                                      style={{
-                                        width: '70px',
-                                        height: '70px',
-                                        borderRadius: '8px',
-                                        border: `1.5px dashed ${C.border}`,
-                                        background: C.bg,
-                                        display: 'flex',
-                                        flexDirection: 'column',
-                                        alignItems: 'center',
-                                        justifyContent: 'center',
-                                        cursor: 'pointer',
-                                        color: C.textSecondary,
-                                        fontSize: '0.7rem',
-                                        flexShrink: 0,
-                                        gap: '2px',
-                                        transition: 'border-color 0.2s ease'
-                                      }}
-                                      title="Click to select photo from device"
-                                    >
-                                      <span style={{ fontSize: '1.25rem', lineHeight: 1 }}>📷</span>
-                                      <span style={{ fontWeight: 600, fontSize: '0.66rem' }}>Add Photo</span>
-                                    </div>
-                                  )}
+                                {(() => {
+                                  const galleryImages = Array.from(
+                                    new Set(
+                                      [
+                                        ...(Array.isArray(productForm.images) ? productForm.images : []),
+                                        ...(productForm.image ? [productForm.image] : [])
+                                      ].filter(Boolean)
+                                    )
+                                  );
 
-                                  <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
-                                    <input
-                                      type="file"
-                                      ref={fileInputRef}
-                                      onChange={handleFileUpload}
-                                      style={{ display: 'none' }}
-                                      accept="image/*"
-                                    />
-                                    <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-                                      <button
-                                        type="button"
-                                        onClick={() => fileInputRef.current?.click()}
-                                        style={{
-                                          padding: '0.45rem 0.85rem',
-                                          borderRadius: '6px',
-                                          border: `1px solid ${C.navy}`,
-                                          background: C.navy,
-                                          color: '#FFFFFF',
-                                          fontSize: '0.8rem',
-                                          cursor: 'pointer',
-                                          fontWeight: 600,
-                                          display: 'flex',
-                                          alignItems: 'center',
-                                          gap: '0.35rem'
-                                        }}
-                                      >
-                                        <span>📁</span> Upload Device Photo
-                                      </button>
-                                      {productForm.image && (
+                                  const updateGallery = (nextList) => {
+                                    setProductForm(prev => ({
+                                      ...prev,
+                                      images: nextList,
+                                      image: nextList[0] || ''
+                                    }));
+                                  };
+
+                                  return (
+                                    <>
+                                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.45rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+                                        <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>
+                                          Product Photos * ({galleryImages.length}/10 — First photo is Primary)
+                                        </label>
                                         <button
                                           type="button"
-                                          onClick={() => setProductForm({ ...productForm, image: '' })}
+                                          onClick={() => fileInputRef.current?.click()}
                                           style={{
-                                            padding: '0.45rem 0.75rem',
+                                            padding: '0.42rem 0.85rem',
                                             borderRadius: '6px',
-                                            border: `1px solid ${C.border}`,
-                                            background: 'transparent',
-                                            color: C.danger,
+                                            border: `1px solid ${C.navy}`,
+                                            background: C.navy,
+                                            color: '#FFFFFF',
                                             fontSize: '0.78rem',
                                             cursor: 'pointer',
-                                            fontWeight: 600
+                                            fontWeight: 600,
+                                            display: 'inline-flex',
+                                            alignItems: 'center',
+                                            gap: '0.35rem'
                                           }}
                                         >
-                                          Remove Photo
+                                          <span>📁</span> + Add Photo(s) from Device
                                         </button>
-                                      )}
-                                    </div>
-                                    <input
-                                      type="text"
-                                      placeholder="Or paste direct image URL (https://...)"
-                                      value={productForm.image}
-                                      onChange={e => setProductForm({ ...productForm, image: e.target.value })}
-                                      style={{ padding: '0.45rem 0.7rem', borderRadius: '6px', border: `1px solid ${C.border}`, fontSize: '0.8rem' }}
-                                    />
-                                    <span style={{ fontSize: '0.7rem', color: C.textSecondary }}>
-                                      Upload your actual handmade crochet photograph (PNG, JPG, or WebP).
-                                    </span>
-                                  </div>
-                                </div>
+                                      </div>
+
+                                      <input
+                                        type="file"
+                                        ref={fileInputRef}
+                                        onChange={handleFileUpload}
+                                        style={{ display: 'none' }}
+                                        accept="image/*"
+                                        multiple
+                                      />
+
+                                      <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap', alignItems: 'center', marginBottom: '0.6rem' }}>
+                                        {galleryImages.map((imgUrl, idx) => (
+                                          <div
+                                            key={`${idx}-${imgUrl.slice(0, 32)}`}
+                                            style={{
+                                              position: 'relative',
+                                              width: '82px',
+                                              background: C.bg,
+                                              borderRadius: '8px',
+                                              border: idx === 0 ? `2px solid ${C.navy}` : `1px solid ${C.border}`,
+                                              padding: '3px',
+                                              display: 'flex',
+                                              flexDirection: 'column',
+                                              gap: '3px'
+                                            }}
+                                          >
+                                            <div style={{ position: 'relative', width: '100%', height: '66px' }}>
+                                              <img
+                                                src={imgUrl}
+                                                alt={`Product view ${idx + 1}`}
+                                                style={{ width: '100%', height: '100%', borderRadius: '6px', objectFit: 'cover' }}
+                                              />
+                                              {idx === 0 && (
+                                                <span style={{ position: 'absolute', bottom: 3, left: 3, background: C.navy, color: '#fff', fontSize: '9px', fontWeight: 700, padding: '1px 5px', borderRadius: '4px' }}>
+                                                  Primary
+                                                </span>
+                                              )}
+                                              <button
+                                                type="button"
+                                                onClick={() => updateGallery(galleryImages.filter((_, i) => i !== idx))}
+                                                style={{
+                                                  position: 'absolute',
+                                                  top: -6,
+                                                  right: -6,
+                                                  width: '18px',
+                                                  height: '18px',
+                                                  borderRadius: '50%',
+                                                  background: '#EF4444',
+                                                  color: '#FFFFFF',
+                                                  border: '2px solid #FFFFFF',
+                                                  fontSize: '10px',
+                                                  fontWeight: 'bold',
+                                                  cursor: 'pointer',
+                                                  display: 'flex',
+                                                  alignItems: 'center',
+                                                  justifyContent: 'center'
+                                                }}
+                                                title="Remove photo"
+                                              >
+                                                ✕
+                                              </button>
+                                            </div>
+                                            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '2px' }}>
+                                              <button
+                                                type="button"
+                                                disabled={idx === 0}
+                                                onClick={() => {
+                                                  const copy = [...galleryImages];
+                                                  const [picked] = copy.splice(idx, 1);
+                                                  copy.unshift(picked);
+                                                  updateGallery(copy);
+                                                }}
+                                                style={{
+                                                  flex: 1,
+                                                  fontSize: '9.5px',
+                                                  padding: '2px 3px',
+                                                  borderRadius: '4px',
+                                                  border: `1px solid ${C.border}`,
+                                                  background: idx === 0 ? '#E2E8F0' : '#FFFFFF',
+                                                  cursor: idx === 0 ? 'default' : 'pointer',
+                                                  fontWeight: 700
+                                                }}
+                                                title="Make primary photo"
+                                              >
+                                                {idx === 0 ? 'Main' : '★ Main'}
+                                              </button>
+                                            </div>
+                                          </div>
+                                        ))}
+
+                                        <div
+                                          onClick={() => fileInputRef.current?.click()}
+                                          style={{
+                                            width: '74px',
+                                            height: '86px',
+                                            borderRadius: '8px',
+                                            border: `1.5px dashed ${C.border}`,
+                                            background: C.bg,
+                                            display: 'flex',
+                                            flexDirection: 'column',
+                                            alignItems: 'center',
+                                            justifyContent: 'center',
+                                            cursor: 'pointer',
+                                            color: C.textSecondary,
+                                            fontSize: '0.7rem',
+                                            gap: '2px'
+                                          }}
+                                          title="Click to select one or more photos"
+                                        >
+                                          <span style={{ fontSize: '1.25rem', lineHeight: 1 }}>📷</span>
+                                          <span style={{ fontWeight: 600, fontSize: '0.66rem', textAlign: 'center' }}>+ Add More</span>
+                                        </div>
+                                      </div>
+
+                                      <div style={{ display: 'flex', gap: '0.45rem' }}>
+                                        <input
+                                          type="text"
+                                          placeholder="Or paste an image URL (https://...) and click Add URL"
+                                          value={newImageUrlInput}
+                                          onChange={e => setNewImageUrlInput(e.target.value)}
+                                          style={{ flex: 1, padding: '0.45rem 0.7rem', borderRadius: '6px', border: `1px solid ${C.border}`, fontSize: '0.8rem' }}
+                                        />
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            const cleanUrl = newImageUrlInput.trim();
+                                            if (!cleanUrl) return;
+                                            const next = Array.from(new Set([...galleryImages, cleanUrl])).slice(0, 10);
+                                            updateGallery(next);
+                                            setNewImageUrlInput('');
+                                          }}
+                                          style={{ padding: '0.45rem 0.8rem', borderRadius: '6px', border: `1px solid ${C.border}`, background: C.surface, fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer' }}
+                                        >
+                                          Add URL
+                                        </button>
+                                      </div>
+                                      <span style={{ fontSize: '0.7rem', color: C.textSecondary, display: 'block', marginTop: '4px' }}>
+                                        Select multiple photos at once or add them one by one (PNG, JPG, WebP).
+                                      </span>
+                                    </>
+                                  );
+                                })()}
                               </div>
 
                               <div>
