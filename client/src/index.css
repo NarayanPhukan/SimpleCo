@@ -1423,8 +1423,76 @@ dialog::backdrop {
   border: 1px solid #dcd7ce;
   background: transparent;
   padding: 13px 12px;
-  min-height: 43px;
+  min-height: 46px;
+  font-size: max(1rem, 13px);
+  color: #202020;
+  border-radius: 6px;
+}
+.stack-form fieldset,
+.stack-form .studio-fieldset {
+  border: 0;
+  padding: 0;
+  margin: 4px 0 0;
+}
+.stack-form fieldset legend,
+.stack-form .studio-fieldset legend {
+  font-size: 10px;
+  font-weight: 600;
+  color: #9a856b;
+  margin-bottom: 10px;
+  padding: 0;
+}
+.stack-form fieldset legend > span,
+.stack-form .studio-fieldset legend > span {
+  color: #202020;
   font-size: 12px;
+  margin-left: 8px;
+}
+.stack-form select.studio-select,
+select.studio-select {
+  background-color: #fbf9f5;
+  cursor: pointer;
+}
+@supports (appearance: base-select) {
+  .stack-form select.studio-select,
+  .stack-form select.studio-select::picker(select) {
+    appearance: base-select;
+  }
+  .stack-form select.studio-select::picker(select) {
+    background-color: #fbf9f5;
+    border: 1px solid #c9bba9;
+    border-radius: 8px;
+    padding: 6px;
+    box-shadow: 0 12px 30px rgba(32, 32, 32, 0.12);
+    color: #202020;
+  }
+  .stack-form select.studio-select::picker-icon {
+    color: #8b7660;
+  }
+  .stack-form select.studio-select option {
+    padding: 10px 12px;
+    border-radius: 6px;
+    color: #202020;
+    cursor: pointer;
+  }
+  .stack-form select.studio-select option:hover,
+  .stack-form select.studio-select option:focus-visible {
+    background-color: #ebe6dc;
+  }
+  .stack-form select.studio-select option:checked {
+    background-color: #e4dcd0;
+    font-weight: 600;
+  }
+  .stack-form select.studio-select option::checkmark {
+    color: #202020;
+  }
+}
+.stack-form input:focus-visible,
+.stack-form select:focus-visible,
+.stack-form textarea:focus-visible,
+.choice-buttons > button:focus-visible {
+  outline: 2px solid #202020;
+  outline-offset: 2px;
 }
 .stack-form textarea {
   resize: vertical;

@@ -1,9 +1,10 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { api, saveAdminSession, clearAdminSession } from "./services/api";
 import { openRazorpayStandardCheckout } from "./services/razorpay";
 import { GoogleSignInButton } from "./components/GoogleSignInButton";
 import { Reviews } from "./components/Reviews";
+import { BOUTIQUE_CATEGORIES } from "./constants/categories";
 
 const AdminPanel = lazy(() =>
   import("./components/AdminPanel").then((m) => ({ default: m.AdminPanel }))
@@ -1313,11 +1314,14 @@ function App() {
   const [studioFlowers, setStudioFlowers] = useState("Roses");
   const [studioPalette, setStudioPalette] = useState("Ivory & sage");
   const [studioSize, setStudioSize] = useState("Classic · 5 stems");
+  const [customMainCategory, setCustomMainCategory] = useState<string>("Flowers & Bouquets");
+  const [customSubcategory, setCustomSubcategory] = useState<string>("Crochet Roses");
   const customDemoSamples = [
     {
       id: "demo-bouquet",
       title: "Forever Rose & Tulip Bouquet",
-      category: "A bespoke crochet bouquet",
+      category: "Flowers & Bouquets",
+      subcategory: "Crochet Roses",
       image: "/images/bouquet-editorial.png",
       priceHint: "₹1,490 – ₹3,490",
       notes: "Everlasting roses & tulips wrapped with pastel tissue and satin ribbon.",
@@ -1325,7 +1329,8 @@ function App() {
     {
       id: "demo-tote",
       title: "Daisy Granny Square Tote",
-      category: "A wearable or carry piece",
+      category: "Bags & Purses",
+      subcategory: "Crochet Tote Bags",
       image: "/images/bag.jpg",
       priceHint: "₹1,200 – ₹2,400",
       notes: "Hand-joined floral cotton squares with sturdy shoulder straps.",
@@ -1333,7 +1338,8 @@ function App() {
     {
       id: "demo-bear",
       title: "Pastel Amigurumi Bear Plushie",
-      category: "A one-of-a-kind gift",
+      category: "Amigurumi & Plushies",
+      subcategory: "Crochet Teddy Bears",
       image: "/images/bear.jpg",
       priceHint: "₹850 – ₹1,800",
       notes: "Soft milk-cotton cuddle buddy crafted in your chosen yarn shades.",
@@ -1341,7 +1347,8 @@ function App() {
     {
       id: "demo-cardigan",
       title: "Heirloom Lace Cardigan",
-      category: "A wearable or carry piece",
+      category: "Clothing & Wearables",
+      subcategory: "Crochet Cardigans",
       image: "/images/cardigan.jpg",
       priceHint: "₹2,800 – ₹5,500",
       notes: "Custom-fitted handmade cardigan tailored to your preferred colours.",
@@ -1349,7 +1356,8 @@ function App() {
     {
       id: "demo-cow",
       title: "Strawberry Cow Companion",
-      category: "A one-of-a-kind gift",
+      category: "Amigurumi & Plushies",
+      subcategory: "Character Plushies",
       image: "/assets/images/strawberry-cow.jpg",
       priceHint: "₹950 – ₹1,950",
       notes: "Berry-toned crochet keepsake with delicate stitched berry leaves.",
@@ -1357,7 +1365,8 @@ function App() {
     {
       id: "demo-basket",
       title: "Bloom Basket & Home Set",
-      category: "Something for my home",
+      category: "Home & Living",
+      subcategory: "Decorative Baskets",
       image: "/images/basket.jpg",
       priceHint: "₹650 – ₹1,600",
       notes: "Tabletop floral basket, coasters, or bedside organizer crocheted to match your decor.",
@@ -1368,7 +1377,7 @@ function App() {
   const [customWhatsapp, setCustomWhatsapp] = useState<string>("");
   const [customLocation, setCustomLocation] = useState<string>("");
   const [customEmail, setCustomEmail] = useState<string>("");
-  const [customCategory, setCustomCategory] = useState<string>("A bespoke crochet bouquet");
+  const [customCategory, setCustomCategory] = useState<string>("Flowers & Bouquets — Crochet Roses");
   const [customBudget, setCustomBudget] = useState<string>("₹1,000 – ₹2,500");
   const [customNotes, setCustomNotes] = useState<string>("");
   const [customRefImage, setCustomRefImage] = useState<string>("");
@@ -4459,6 +4468,54 @@ function App() {
     </form>
   );
 
+  const customStudioCategoryCatalog = useMemo(() => {
+    const base = BOUTIQUE_CATEGORIES.map((c: any) => ({
+      id: c.id,
+      name: c.name,
+      icon: c.icon || "🧶",
+      subcategories: Array.isArray(c.subcategories) ? c.subcategories.map((s: any) => s.name) : [],
+    }));
+    const knownNames = new Set(base.map((c: any) => c.name.toLowerCase()));
+    const extraProductCats = Array.from(
+      new Set(
+        products
+          .map((p) => String(p.category || "").trim())
+          .filter((name) => name && !knownNames.has(name.toLowerCase()))
+      )
+    );
+    extraProductCats.forEach((catName) => {
+      knownNames.add(catName.toLowerCase());
+      base.push({
+        id: slugifyCategory(catName),
+        name: catName,
+        icon: "🧶",
+        subcategories: products
+          .filter((p) => p.category === catName)
+          .map((p) => p.name)
+          .slice(0, 8),
+      });
+    });
+    return base;
+  }, [products]);
+
+  const activeCustomCategoryObj =
+    customStudioCategoryCatalog.find((c: any) => c.name === customMainCategory) ||
+    customStudioCategoryCatalog[2] ||
+    customStudioCategoryCatalog[0];
+
+  const selectCustomStudioCategory = (catName: string, preferredSub?: string) => {
+    const found =
+      customStudioCategoryCatalog.find((c: any) => c.name === catName) ||
+      customStudioCategoryCatalog[0];
+    const nextSub =
+      preferredSub ||
+      (Array.isArray(found?.subcategories) && found.subcategories[0]) ||
+      "Custom Design";
+    setCustomMainCategory(found?.name || catName);
+    setCustomSubcategory(nextSub);
+    setCustomCategory(`${found?.name || catName}${nextSub ? ` — ${nextSub}` : ""}`);
+  };
+
   const activeCustomDemo =
     customDemoSamples.find((d) => d.id === selectedCustomDemoId) || customDemoSamples[0];
 
@@ -4482,11 +4539,14 @@ function App() {
       return;
     }
 
-    const bouquetNotePrefix =
-      mode === "bouquet"
-        ? `Bouquet Choice: ${studioFlowers} · ${studioPalette} · ${studioSize}. `
-        : "";
-    const composedNotes = `${bouquetNotePrefix}${(customNotes || "").trim() || activeCustomDemo.notes}`;
+    const isBouquetSelection = customMainCategory === "Flowers & Bouquets" && mode === "bouquet";
+    const selectionSummary = isBouquetSelection
+      ? `${customMainCategory} (${customSubcategory || studioFlowers}) · Palette: ${studioPalette} · Size: ${studioSize}. `
+      : `Category: ${customMainCategory}${customSubcategory ? ` (${customSubcategory})` : ""} · Palette: ${studioPalette}. `;
+    const composedNotes = `${selectionSummary}${(customNotes || "").trim() || activeCustomDemo.notes}`;
+    const resolvedCategoryLabel = isBouquetSelection
+      ? `${customMainCategory} — ${customSubcategory || studioFlowers}`
+      : `${customMainCategory}${customSubcategory ? ` — ${customSubcategory}` : ""}`;
 
     setCustomSubmitting(true);
     try {
@@ -4495,7 +4555,7 @@ function App() {
         whatsapp: resolvedWhatsapp,
         location: resolvedLocation,
         email: resolvedEmail,
-        category: mode === "bouquet" ? `Custom Bouquet (${studioFlowers})` : customCategory,
+        category: resolvedCategoryLabel || customCategory,
         budget: customBudget,
         description: composedNotes,
         demoId: activeCustomDemo.id,
@@ -4623,7 +4683,7 @@ function App() {
                       onClick={() => {
                         setCustomRefImage("");
                         setSelectedCustomDemoId(demo.id);
-                        setCustomCategory(demo.category);
+                        selectCustomStudioCategory(demo.category, demo.subcategory);
                         if (demo.id === "demo-bouquet") {
                           setStudioFlowers("Roses");
                         }
@@ -4724,33 +4784,125 @@ function App() {
             >
               {page === "bouquet" ? (
                 <>
-                  <span className="eyebrow">YOUR FOREVER FLOWERS</span>
+                  <span className="eyebrow">BESPOKE CROCHET STUDIO</span>
                   <h2 style={{ marginTop: 0 }}>Customize &amp; send your order details.</h2>
-                  <fieldset>
+                  <fieldset className="studio-fieldset">
                     <legend>
-                      01 <span>Choose your blooms</span>
+                      01 <span>Choose a category</span>
                     </legend>
-                    <div className="choice-buttons">
-                      {["Roses", "Tulips", "A little of both"].map((option) => (
-                        <button
-                          type="button"
-                          className={studioFlowers === option ? "selected" : ""}
-                          key={option}
-                          onClick={() => setStudioFlowers(option)}
-                        >
-                          {option}
-                        </button>
-                      ))}
+                    <div className="choice-buttons" role="group" aria-label="Boutique categories">
+                      {customStudioCategoryCatalog.map((catObj: any) => {
+                        const isSelected = customMainCategory === catObj.name;
+                        return (
+                          <button
+                            type="button"
+                            key={catObj.id || catObj.name}
+                            aria-pressed={isSelected}
+                            className={isSelected ? "selected" : ""}
+                            onClick={() => selectCustomStudioCategory(catObj.name)}
+                            style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
+                          >
+                            <span aria-hidden="true">{catObj.icon}</span>
+                            <span>{catObj.name}</span>
+                          </button>
+                        );
+                      })}
                     </div>
                   </fieldset>
-                  <fieldset>
+
+                  <div className="form-row">
+                    <label htmlFor="studio-subcategory-select">
+                      <span>02 Style / Piece in {customMainCategory}</span>
+                      <select
+                        id="studio-subcategory-select"
+                        name="customSubcategory"
+                        className="field studio-select"
+                        value={customSubcategory}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setCustomSubcategory(val);
+                          setCustomCategory(`${customMainCategory} — ${val}`);
+                          if (/rose/i.test(val)) setStudioFlowers("Roses");
+                          else if (/tulip/i.test(val)) setStudioFlowers("Tulips");
+                          else if (/mixed|bouquet/i.test(val)) setStudioFlowers("A little of both");
+                        }}
+                      >
+                        {(activeCustomCategoryObj?.subcategories || []).map((subName: string) => (
+                          <option key={subName} value={subName}>
+                            {subName}
+                          </option>
+                        ))}
+                        <option value="Custom Idea (Described in Notes)">
+                          Custom Idea (Described in Notes)
+                        </option>
+                      </select>
+                    </label>
+                    <label htmlFor="studio-budget-select">
+                      <span>Estimated Budget Range</span>
+                      <select
+                        id="studio-budget-select"
+                        name="customBudget"
+                        className="field studio-select"
+                        value={customBudget}
+                        onChange={(e) => setCustomBudget(e.target.value)}
+                      >
+                        <option>Under ₹1,000</option>
+                        <option>₹1,000 – ₹2,500</option>
+                        <option>₹2,500 – ₹5,000</option>
+                        <option>₹5,000+</option>
+                      </select>
+                    </label>
+                  </div>
+
+                  {customMainCategory === "Flowers & Bouquets" && (
+                    <fieldset className="studio-fieldset">
+                      <legend>
+                        03 <span>Choose your blooms &amp; arrangement</span>
+                      </legend>
+                      <div className="choice-buttons" style={{ marginBottom: "12px" }}>
+                        {["Roses", "Tulips", "A little of both"].map((option) => (
+                          <button
+                            type="button"
+                            aria-pressed={studioFlowers === option}
+                            className={studioFlowers === option ? "selected" : ""}
+                            key={option}
+                            onClick={() => {
+                              setStudioFlowers(option);
+                              if (option === "Roses") setCustomSubcategory("Crochet Roses");
+                              else if (option === "Tulips") setCustomSubcategory("Crochet Tulips");
+                              else setCustomSubcategory("Mixed Flower Bouquets");
+                            }}
+                          >
+                            {option}
+                          </button>
+                        ))}
+                      </div>
+                      <label htmlFor="studio-size-select">
+                        <span>Bouquet size</span>
+                        <select
+                          id="studio-size-select"
+                          name="studioSize"
+                          className="field studio-select"
+                          value={studioSize}
+                          onChange={(event) => setStudioSize(event.target.value)}
+                        >
+                          <option>Petite · 3 stems (₹1,490)</option>
+                          <option>Classic · 5 stems (₹2,290)</option>
+                          <option>Abundant · 9 stems (₹3,490)</option>
+                        </select>
+                      </label>
+                    </fieldset>
+                  )}
+
+                  <fieldset className="studio-fieldset">
                     <legend>
-                      02 <span>Find your palette</span>
+                      {customMainCategory === "Flowers & Bouquets" ? "04" : "03"} <span>Find your yarn palette</span>
                     </legend>
                     <div className="choice-buttons">
-                      {["Ivory & sage", "Butter & cream", "Earthy neutrals", "Pastel rose & lavender"].map((option) => (
+                      {["Ivory & sage", "Butter & cream", "Earthy neutrals", "Pastel rose & lavender", "Custom shades"].map((option) => (
                         <button
                           type="button"
+                          aria-pressed={studioPalette === option}
                           className={studioPalette === option ? "selected" : ""}
                           key={option}
                           onClick={() => setStudioPalette(option)}
@@ -4760,61 +4912,75 @@ function App() {
                       ))}
                     </div>
                   </fieldset>
-                  <fieldset>
-                    <legend>
-                      03 <span>Make room for love</span>
-                    </legend>
-                    <select
-                      className="field"
-                      value={studioSize}
-                      onChange={(event) => setStudioSize(event.target.value)}
-                    >
-                      <option>Petite · 3 stems (₹1,490)</option>
-                      <option>Classic · 5 stems (₹2,290)</option>
-                      <option>Abundant · 9 stems (₹3,490)</option>
-                    </select>
-                  </fieldset>
-                  <div className="studio-total" style={{ marginBottom: "6px" }}>
-                    <span>Estimated Bouquet Price</span>
-                    <strong>
-                      {money(
-                        studioSize.startsWith("Petite")
-                          ? 1490
-                          : studioSize.startsWith("Classic")
-                            ? 2290
-                            : 3490,
-                      )}
-                    </strong>
-                  </div>
-                  <button
-                    type="button"
-                    className="button button-outline"
-                    style={{ marginBottom: "10px" }}
-                    onClick={() =>
-                      addToBag(
-                        {
-                          id: 100,
-                          name: `Your ${studioFlowers} Bouquet`,
-                          category: "Custom creation",
-                          price: studioSize.startsWith("Petite")
-                            ? 1490
-                            : studioSize.startsWith("Classic")
-                              ? 2290
-                              : 3490,
-                          image: activeCustomDemo.image || "/images/bouquet-editorial.png",
-                        },
-                        1,
-                        `${studioPalette} · ${studioSize}`,
-                      )
-                    }
-                  >
-                    Quick Add Bouquet to Bag
-                  </button>
+
+                  {customMainCategory === "Flowers & Bouquets" && (
+                    <>
+                      <div className="studio-total" style={{ marginBottom: "6px" }}>
+                        <span>Estimated Bouquet Price</span>
+                        <strong>
+                          {money(
+                            studioSize.startsWith("Petite")
+                              ? 1490
+                              : studioSize.startsWith("Classic")
+                                ? 2290
+                                : 3490,
+                          )}
+                        </strong>
+                      </div>
+                      <button
+                        type="button"
+                        className="button button-outline"
+                        style={{ marginBottom: "10px" }}
+                        onClick={() =>
+                          addToBag(
+                            {
+                              id: 100,
+                              name: `Your ${studioFlowers} Bouquet`,
+                              category: "Flowers & Bouquets",
+                              price: studioSize.startsWith("Petite")
+                                ? 1490
+                                : studioSize.startsWith("Classic")
+                                  ? 2290
+                                  : 3490,
+                              image: activeCustomDemo.image || "/images/bouquet-editorial.png",
+                            },
+                            1,
+                            `${studioPalette} · ${studioSize}`,
+                          )
+                        }
+                      >
+                        Quick Add Bouquet to Bag
+                      </button>
+                    </>
+                  )}
                 </>
               ) : (
                 <>
                   <span className="eyebrow">BESPOKE COMMISSION</span>
                   <h2 style={{ marginTop: 0 }}>Let&apos;s bring it to life.</h2>
+                  <fieldset className="studio-fieldset">
+                    <legend>
+                      01 <span>Select a boutique category</span>
+                    </legend>
+                    <div className="choice-buttons" role="group" aria-label="Commission categories">
+                      {customStudioCategoryCatalog.map((catObj: any) => {
+                        const isSelected = customMainCategory === catObj.name;
+                        return (
+                          <button
+                            type="button"
+                            key={catObj.id || catObj.name}
+                            aria-pressed={isSelected}
+                            className={isSelected ? "selected" : ""}
+                            onClick={() => selectCustomStudioCategory(catObj.name)}
+                            style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
+                          >
+                            <span aria-hidden="true">{catObj.icon}</span>
+                            <span>{catObj.name}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </fieldset>
                 </>
               )}
 
@@ -4863,22 +5029,34 @@ function App() {
 
               {page !== "bouquet" && (
                 <div className="form-row">
-                  <label>
-                    What are you dreaming of?
+                  <label htmlFor="commission-category-select">
+                    What are you dreaming of? ({customMainCategory})
                     <select
-                      value={customCategory}
-                      onChange={(e) => setCustomCategory(e.target.value)}
+                      id="commission-category-select"
+                      name="commissionSubcategory"
+                      className="field studio-select"
+                      value={customSubcategory}
+                      onChange={(e) => {
+                        setCustomSubcategory(e.target.value);
+                        setCustomCategory(`${customMainCategory} — ${e.target.value}`);
+                      }}
                     >
-                      <option value="A bespoke crochet bouquet">A bespoke crochet bouquet</option>
-                      <option value="A one-of-a-kind gift">A one-of-a-kind gift / plushie</option>
-                      <option value="A wearable or carry piece">A wearable or tote bag</option>
-                      <option value="Something for my home">Something for my home</option>
-                      <option value="Something entirely different">Something entirely different</option>
+                      {(activeCustomCategoryObj?.subcategories || []).map((subName: string) => (
+                        <option key={subName} value={subName}>
+                          {subName}
+                        </option>
+                      ))}
+                      <option value="Custom Idea (Described in Notes)">
+                        Custom Idea (Described in Notes)
+                      </option>
                     </select>
                   </label>
-                  <label>
+                  <label htmlFor="commission-budget-select">
                     Your budget
                     <select
+                      id="commission-budget-select"
+                      name="commissionBudget"
+                      className="field studio-select"
                       value={customBudget}
                       onChange={(e) => setCustomBudget(e.target.value)}
                     >
