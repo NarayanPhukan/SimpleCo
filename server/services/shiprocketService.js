@@ -503,32 +503,82 @@ class ShiprocketService {
     }
   }
 
-  // Get active primary pickup location info (nickname & pincode) from Shiprocket account (cached 1h)
-  async getPrimaryPickupInfo() {
-    if (cachedPickupInfo && pickupCachedAt && Date.now() < pickupCachedAt + 3600000) {
-      return cachedPickupInfo;
+  // Fetch all configured pickup locations from Shiprocket account (cached 10m unless forceRefresh=true)
+  async getPickupLocations({ forceRefresh = false } = {}) {
+    if (!forceRefresh && cachedPickupInfo && Array.isArray(cachedPickupInfo.list) && pickupCachedAt && Date.now() < pickupCachedAt + 600000) {
+      return cachedPickupInfo.list;
     }
     const token = await this.getToken();
+    const fallbackList = [
+      {
+        id: 'default-home',
+        pickupLocation: 'Home',
+        pinCode: '784164',
+        address: 'Narayanpur, college par tiniyali, maa deuta Bhawan',
+        address2: 'Madhabodev University',
+        city: 'Lakhimpur',
+        state: 'Assam',
+        country: 'India',
+        name: 'Tanaya Buragohain',
+        phone: '6002839514',
+        email: '',
+        isPrimary: true
+      }
+    ];
     if (!token) {
-      return { pickupLocation: 'Home', pinCode: '784164', city: 'Lakhimpur', state: 'Assam' };
+      return fallbackList;
     }
     try {
       const res = await requestShiprocket('/settings/company/pickup', {
         headers: { 'Authorization': `Bearer ${token}` }
       });
-      const addrs = res.data?.data?.shipping_address || [];
-      const primary = addrs.find(a => a.is_primary_location === 1) || addrs[0];
-      if (primary) {
+      const addrs = Array.isArray(res.data?.data?.shipping_address) ? res.data.data.shipping_address : [];
+      if (addrs.length > 0) {
+        const mapped = addrs
+          .map((a) => ({
+            id: a.id,
+            pickupLocation: String(a.pickup_location || 'Home').trim(),
+            pinCode: String(a.pin_code || '784164').replace(/[^0-9]/g, '').slice(0, 6) || '784164',
+            address: String(a.address || '').trim(),
+            address2: String(a.address_2 || '').trim(),
+            city: String(a.city || '').trim(),
+            state: String(a.state || '').trim(),
+            country: String(a.country || 'India').trim(),
+            name: String(a.name || '').trim(),
+            phone: String(a.phone || '').trim(),
+            email: String(a.email || '').trim(),
+            isPrimary: Number(a.is_primary_location) === 1,
+            status: a.status
+          }))
+          .sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary));
+
+        const primary = mapped.find((p) => p.isPrimary) || mapped[0];
         cachedPickupInfo = {
-          pickupLocation: primary.pickup_location || 'Home',
-          pinCode: String(primary.pin_code || '784164').replace(/[^0-9]/g, '').slice(0, 6) || '784164',
+          pickupLocation: primary.pickupLocation || 'Home',
+          pinCode: primary.pinCode || '784164',
           city: primary.city || 'Lakhimpur',
-          state: primary.state || 'Assam'
+          state: primary.state || 'Assam',
+          list: mapped
         };
         pickupCachedAt = Date.now();
-        return cachedPickupInfo;
+        return mapped;
       }
     } catch (e) {}
+    return fallbackList;
+  }
+
+  // Get active primary pickup location info (nickname & pincode) from Shiprocket account (cached 10m)
+  async getPrimaryPickupInfo() {
+    const list = await this.getPickupLocations();
+    const primary = (Array.isArray(list) && (list.find((p) => p.isPrimary) || list[0])) || null;
+    if (primary) {
+      return {
+        pickupLocation: primary.pickupLocation || 'Home',
+        pinCode: primary.pinCode || '784164',
+        city: primary.city || 'Lakhimpur',
+        state: primary.state || 'Assam'
+      };
+    }
     return { pickupLocation: 'Home', pinCode: '784164', city: 'Lakhimpur', state: 'Assam' };
   }
 
@@ -545,14 +595,24 @@ class ShiprocketService {
   }
 
   // Create an order in Shiprocket
-  async createShipmentOrder(orderDoc) {
+  async createShipmentOrder(orderDoc, options = {}) {
     const token = await this.getToken();
     if (!token) {
       return { simulated: true, message: 'Shiprocket offline fallback: local waybill generated' };
     }
 
     try {
-      const pickupLocation = await this.getPrimaryPickupLocation();
+      const requestedPickup = String(options?.pickupLocation || orderDoc?.shiprocketPickupLocation || '').trim();
+      let pickupLocation = requestedPickup;
+      if (!pickupLocation) {
+        pickupLocation = await this.getPrimaryPickupLocation();
+      } else {
+        const list = await this.getPickupLocations();
+        const matched = list.find((p) => p.pickupLocation.toLowerCase() === requestedPickup.toLowerCase());
+        if (matched) {
+          pickupLocation = matched.pickupLocation;
+        }
+      }
       const rawName = orderDoc.shippingAddress?.recipientName || 'Customer';
       const nameParts = rawName.trim().split(/\s+/);
       const firstName = nameParts[0] || 'Customer';

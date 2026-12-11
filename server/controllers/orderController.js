@@ -709,28 +709,7 @@ async function createOrderInternal(payload = {}) {
     }
   });
 
-  // Sync order dispatch automatically with Shiprocket API
-  shiprocketService.createShipmentOrder(order).then(async (srResult) => {
-    try {
-      if (srResult && (srResult.order_id || srResult.shipment_id)) {
-        const beforeSnap = getShiprocketMilestoneSnapshot(order);
-        applyShiprocketAssignment(order, srResult);
-        if (!order.trackingNumber || !order.shiprocketCourier) {
-          const liveSr = await shiprocketService.getShipmentAssignment(order);
-          if (liveSr) applyShiprocketAssignment(order, liveSr);
-        }
-        await order.save();
-        emitShiprocketMilestoneUpdates(order, beforeSnap);
-        console.log(`[Shiprocket] Order #${order.orderId} synced: SR Order ID ${order.shiprocketOrderId}, Courier ${order.shiprocketCourier || 'pending'}, AWB ${order.trackingNumber || 'pending'}`);
-      } else if (srResult && srResult.message) {
-        console.warn(`[Shiprocket] Notice for #${order.orderId}:`, srResult.message);
-      }
-    } catch (saveErr) {
-      console.warn(`[Shiprocket] Failed to update order #${order.orderId} with Shiprocket info:`, saveErr.message);
-    }
-  }).catch(err => {
-    console.warn('Shiprocket auto-creation note:', err.message);
-  });
+  // Orders start unlinked from Shiprocket so the admin can confirm the pickup warehouse once the item is crafted
 
   sendOrderConfirmationEmail({ order: sanitizeOrderShippingFields(order) }).catch((err) => {
     console.warn('[Email] Order confirmation email skipped:', err.message);
@@ -1110,7 +1089,7 @@ exports.createOrder = async (req, res) => {
               razorpayOrderId || pendingDoc?.razorpayOrderId,
               razorpayPaymentId
             );
-          } catch (_) {}
+          } catch (_) { }
           if (captured || hasRealRzpPayment) {
             verifiedPaidBypass = true;
           }
@@ -1787,7 +1766,19 @@ exports.cancelOrder = async (req, res) => {
   }
 };
 
-// @desc    Manually push / sync order to Shiprocket and refresh assigned courier + AWB
+// @desc    List pickup addresses registered in Shiprocket
+// @route   GET /api/orders/shiprocket-pickups
+exports.getShiprocketPickupAddresses = async (req, res) => {
+  try {
+    const forceRefresh = req.query?.refresh === 'true';
+    const locations = await shiprocketService.getPickupLocations({ forceRefresh });
+    return res.json({ success: true, data: locations });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// @desc    Create Shiprocket shipment with admin-selected pickup address, or refresh assigned courier + AWB
 // @route   POST /api/orders/:orderId/sync-shiprocket
 exports.syncShiprocket = async (req, res) => {
   try {
@@ -1800,7 +1791,35 @@ exports.syncShiprocket = async (req, res) => {
     const beforeSnap = getShiprocketMilestoneSnapshot(order);
     let srResult = null;
     if (!order.shiprocketOrderId) {
-      srResult = await shiprocketService.createShipmentOrder(order);
+      if (order.statusCode === 'cancelled') {
+        return res.status(400).json({ success: false, message: 'Cannot create Shiprocket shipment for a cancelled order.' });
+      }
+      const requestedPickup = String(req.body?.pickupLocation || order.shiprocketPickupLocation || '').trim();
+      if (!requestedPickup) {
+        return res.status(400).json({
+          success: false,
+          message: 'Please select a pickup location and confirm before creating the order in Shiprocket.'
+        });
+      }
+
+      const pickupList = await shiprocketService.getPickupLocations({ forceRefresh: true });
+      const matchedPickup = Array.isArray(pickupList)
+        ? pickupList.find((p) => String(p.pickupLocation || '').toLowerCase() === requestedPickup.toLowerCase())
+        : null;
+      if (Array.isArray(pickupList) && pickupList.length > 0 && !matchedPickup) {
+        return res.status(400).json({
+          success: false,
+          message: `Selected pickup address "${requestedPickup}" was not found in Shiprocket.`
+        });
+      }
+
+      const canonicalPickup = matchedPickup?.pickupLocation || requestedPickup;
+      order.shiprocketPickupLocation = canonicalPickup;
+      if (matchedPickup?.city || matchedPickup?.state) {
+        order.shiprocketOrigin = [matchedPickup.city, matchedPickup.state].filter(Boolean).join(', ');
+      }
+
+      srResult = await shiprocketService.createShipmentOrder(order, { pickupLocation: canonicalPickup });
       if (srResult && (srResult.order_id || srResult.shipment_id)) {
         applyShiprocketAssignment(order, srResult);
       } else {

@@ -437,9 +437,18 @@ export const api = {
     return res.json();
   },
 
-  async syncShiprocket(orderId) {
-    const res = await fetch(`${API_BASE}/orders/${encodeURIComponent(orderId)}/sync-shiprocket`, {
-      method: 'POST'
+  async getShiprocketPickupAddresses(refresh = false) {
+    const suffix = refresh ? '?refresh=true' : '';
+    const res = await requestWithFallback(`/orders/shiprocket-pickups${suffix}`);
+    if (!res.ok) return { success: false, data: [] };
+    return res.json().catch(() => ({ success: false, data: [] }));
+  },
+
+  async syncShiprocket(orderId, pickupLocation = '') {
+    const res = await requestWithFallback(`/orders/${encodeURIComponent(orderId)}/sync-shiprocket`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(pickupLocation ? { pickupLocation } : {})
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {

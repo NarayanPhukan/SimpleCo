@@ -68,6 +68,7 @@ const orderSchema = new mongoose.Schema({
   refundAmount: { type: Number, default: 0 },
   shiprocketOrderId: { type: String, default: '' },
   shiprocketShipmentId: { type: String, default: '' },
+  shiprocketPickupLocation: { type: String, default: '' },
   shiprocketStatus: { type: String, default: '' },
   shiprocketCourier: { type: String, default: '' },
   shiprocketAwb: { type: String, default: '' },

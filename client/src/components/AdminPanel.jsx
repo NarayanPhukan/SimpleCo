@@ -110,6 +110,11 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
   });
   const [recordingPayment, setRecordingPayment] = useState(false);
   const [recoverPaymentError, setRecoverPaymentError] = useState('');
+  const [shiprocketPickups, setShiprocketPickups] = useState([]);
+  const [loadingPickups, setLoadingPickups] = useState(false);
+  const [pickupConfirmOrder, setPickupConfirmOrder] = useState(null);
+  const [selectedPickupLocation, setSelectedPickupLocation] = useState('');
+  const [pickupConfirmError, setPickupConfirmError] = useState('');
 
   // Order Tracking Modal State
   const [trackingModalOrder, setTrackingModalOrder] = useState(null);
@@ -324,12 +329,27 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
     }
   };
 
+  const fetchShiprocketPickups = async (forceRefresh = false) => {
+    try {
+      setLoadingPickups(true);
+      const res = await api.getShiprocketPickupAddresses(forceRefresh);
+      const list = Array.isArray(res?.data) ? res.data : [];
+      setShiprocketPickups(list);
+      return list;
+    } catch (_) {
+      return [];
+    } finally {
+      setLoadingPickups(false);
+    }
+  };
+
   useEffect(() => {
     if (isOpen && isAuthenticated) {
       fetchProducts();
       fetchOrders();
       fetchCoupons();
       fetchSettings();
+      fetchShiprocketPickups();
     }
   }, [isOpen, isAuthenticated]);
 
@@ -822,10 +842,53 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
     }
   };
 
-  const handleSyncShiprocket = async (orderId) => {
+  const openPickupConfirmModal = async (order) => {
+    setPickupConfirmError('');
+    setPickupConfirmOrder(order);
+    const list = shiprocketPickups.length > 0 ? shiprocketPickups : await fetchShiprocketPickups();
+    const initialPickup =
+      order.shiprocketPickupLocation ||
+      list.find((p) => p.isPrimary)?.pickupLocation ||
+      list[0]?.pickupLocation ||
+      '';
+    setSelectedPickupLocation(initialPickup);
+  };
+
+  const handleConfirmPickupAndCreateShiprocket = async (e) => {
+    e.preventDefault();
+    if (!pickupConfirmOrder) return;
+    const pickupChoice = String(selectedPickupLocation || '').trim();
+    if (!pickupChoice) {
+      setPickupConfirmError('Please select a pickup location before creating the Shiprocket order.');
+      return;
+    }
+    setPickupConfirmError('');
+    setSyncingOrderId(pickupConfirmOrder.orderId);
+    try {
+      const res = await api.syncShiprocket(pickupConfirmOrder.orderId, pickupChoice);
+      const awbMsg = res.awbCode || res.data?.trackingNumber;
+      const courierMsg = res.courierName || res.data?.shiprocketCourier || res.data?.carrier;
+      setPickupConfirmOrder(null);
+      onShowToast(
+        awbMsg
+          ? `Shiprocket order created from "${pickupChoice}": ${courierMsg || 'Courier'} · AWB ${awbMsg}`
+          : `Shiprocket order created for #${pickupConfirmOrder.orderId} (Pickup: ${pickupChoice})`,
+        '🚀'
+      );
+      await fetchOrders();
+    } catch (err) {
+      const msg = err.message || 'Failed to create Shiprocket order';
+      setPickupConfirmError(msg);
+      onShowToast(msg, '!');
+    } finally {
+      setSyncingOrderId(null);
+    }
+  };
+
+  const handleSyncShiprocket = async (orderId, pickupLocation = '') => {
     setSyncingOrderId(orderId);
     try {
-      const res = await api.syncShiprocket(orderId);
+      const res = await api.syncShiprocket(orderId, pickupLocation);
       const awbMsg = res.awbCode || res.data?.trackingNumber;
       const courierMsg = res.courierName || res.data?.shiprocketCourier || res.data?.carrier;
       onShowToast(
@@ -3051,6 +3114,7 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                                   <>
                                     <span style={{ background: '#EEF2FF', color: '#4338CA', padding: '2px 6px', borderRadius: '4px', fontSize: '0.72rem', fontWeight: 600 }}>
                                       🚀 Shiprocket #{order.shiprocketOrderId}
+                                      {order.shiprocketPickupLocation ? ` · Pickup: ${order.shiprocketPickupLocation}` : ''}
                                     </span>
                                     <button
                                       type="button"
@@ -3062,16 +3126,17 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                                       {syncingOrderId === order.orderId ? '⏳ Syncing...' : '🔄 Sync AWB'}
                                     </button>
                                   </>
-                                ) : (
+                                ) : order.statusCode !== 'cancelled' ? (
                                   <button
                                     type="button"
-                                    onClick={() => handleSyncShiprocket(order.orderId)}
+                                    onClick={() => openPickupConfirmModal(order)}
                                     disabled={syncingOrderId === order.orderId}
-                                    style={{ background: C.surface, color: '#4338CA', border: `1px solid #C7D2FE`, padding: '2px 8px', borderRadius: '4px', fontSize: '0.72rem', fontWeight: 600, cursor: 'pointer' }}
+                                    style={{ background: C.surface, color: '#4338CA', border: `1px solid #C7D2FE`, padding: '3px 9px', borderRadius: '4px', fontSize: '0.72rem', fontWeight: 600, cursor: 'pointer' }}
+                                    title="Select pickup address and confirm creating this order in Shiprocket"
                                   >
-                                    {syncingOrderId === order.orderId ? '⏳ Pushing...' : '🚀 Push to Shiprocket'}
+                                    {syncingOrderId === order.orderId ? '⏳ Creating...' : '📍 Select Pickup & Create Shiprocket'}
                                   </button>
-                                )}
+                                ) : null}
                                 {(() => {
                                   const rawAwb = String(order.trackingNumber || '').trim();
                                   const hasRealAwb = Boolean(rawAwb && !/^TRK-.*-IN$/i.test(rawAwb) && !/^AWB-BGC-/i.test(rawAwb));
@@ -3399,6 +3464,141 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                               style={{ padding: '0.55rem 1.2rem', borderRadius: '6px', border: 'none', background: C.navy, color: '#FFFFFF', fontWeight: 700, cursor: recordingPayment ? 'wait' : 'pointer' }}
                             >
                               {recordingPayment ? 'Recording...' : 'Save Order & Sync'}
+                            </button>
+                          </div>
+                        </form>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* --------------------------------------------------------- */}
+                  {/* PICKUP ADDRESS SELECTION & SHIPROCKET CONFIRM MODAL */}
+                  {/* --------------------------------------------------------- */}
+                  {pickupConfirmOrder && (
+                    <div style={{ position: 'fixed', inset: 0, zIndex: 100000, background: 'rgba(34,37,43,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1.5rem' }}>
+                      <div style={{ width: '100%', maxWidth: '520px', maxHeight: '90vh', overflowY: 'auto', background: C.surface, borderRadius: '14px', border: `1px solid ${C.border}`, padding: '1.75rem', boxShadow: '0 20px 40px rgba(0,0,0,0.2)' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.9rem' }}>
+                          <div>
+                            <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800, color: C.navy }}>
+                              Select Pickup Address — #{pickupConfirmOrder.orderId}
+                            </h3>
+                            <p style={{ margin: '0.2rem 0 0', fontSize: '0.78rem', color: C.textSecondary }}>
+                              Delivering to: {pickupConfirmOrder.shippingAddress?.recipientName} ({pickupConfirmOrder.shippingAddress?.city}, {pickupConfirmOrder.shippingAddress?.zip})
+                            </p>
+                          </div>
+                          <button type="button" onClick={() => setPickupConfirmOrder(null)} style={{ background: 'none', border: 'none', fontSize: '1.25rem', cursor: 'pointer', color: C.textSecondary }}>&times;</button>
+                        </div>
+
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+                          <span style={{ fontSize: '0.8rem', fontWeight: 600, color: C.textPrimary }}>
+                            Choose Shiprocket Pickup Location:
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => fetchShiprocketPickups(true)}
+                            disabled={loadingPickups}
+                            style={{ background: 'none', border: 'none', color: '#4338CA', fontSize: '0.76rem', fontWeight: 700, cursor: 'pointer', padding: 0 }}
+                          >
+                            {loadingPickups ? 'Refreshing...' : '🔄 Refresh from Shiprocket'}
+                          </button>
+                        </div>
+
+                        {pickupConfirmError && (
+                          <div style={{ background: C.dangerBg, color: C.danger, border: '1px solid #FECACA', borderRadius: '8px', padding: '0.65rem 0.85rem', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.85rem' }}>
+                            {pickupConfirmError}
+                          </div>
+                        )}
+
+                        <form onSubmit={handleConfirmPickupAndCreateShiprocket} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                          {shiprocketPickups.length === 0 ? (
+                            <div style={{ padding: '1rem', background: C.bg, borderRadius: '8px', fontSize: '0.82rem', color: C.textSecondary }}>
+                              {loadingPickups ? 'Loading pickup addresses from Shiprocket...' : 'No pickup addresses found in Shiprocket. Click Refresh above or enter the Shiprocket pickup nickname below:'}
+                              {!loadingPickups && (
+                                <input
+                                  type="text"
+                                  required
+                                  placeholder="e.g. Home or Moran Workshop"
+                                  value={selectedPickupLocation}
+                                  onChange={(e) => setSelectedPickupLocation(e.target.value)}
+                                  style={{ width: '100%', marginTop: '0.5rem', padding: '0.55rem', borderRadius: '6px', border: `1px solid ${C.border}` }}
+                                />
+                              )}
+                            </div>
+                          ) : (
+                            shiprocketPickups.map((loc) => {
+                              const isSelected = selectedPickupLocation === loc.pickupLocation;
+                              return (
+                                <label
+                                  key={loc.id || loc.pickupLocation}
+                                  style={{
+                                    display: 'flex',
+                                    alignItems: 'flex-start',
+                                    gap: '0.75rem',
+                                    padding: '0.85rem 1rem',
+                                    borderRadius: '10px',
+                                    border: isSelected ? `2px solid ${C.navy}` : `1px solid ${C.border}`,
+                                    background: isSelected ? '#F8FAFC' : '#FFFFFF',
+                                    cursor: 'pointer'
+                                  }}
+                                >
+                                  <input
+                                    type="radio"
+                                    name="pickupLocation"
+                                    value={loc.pickupLocation}
+                                    checked={isSelected}
+                                    onChange={() => setSelectedPickupLocation(loc.pickupLocation)}
+                                    style={{ marginTop: '0.2rem' }}
+                                  />
+                                  <div style={{ flex: 1, fontSize: '0.82rem' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                                      <strong style={{ color: C.navy, fontSize: '0.9rem' }}>{loc.pickupLocation}</strong>
+                                      {loc.isPrimary && (
+                                        <span style={{ background: '#EEF2FF', color: '#4338CA', padding: '1px 6px', borderRadius: '4px', fontSize: '0.68rem', fontWeight: 700 }}>
+                                          PRIMARY
+                                        </span>
+                                      )}
+                                      <span style={{ color: C.textSecondary, fontSize: '0.76rem' }}>
+                                        PIN: {loc.pinCode}
+                                      </span>
+                                    </div>
+                                    <div style={{ color: C.textSecondary, marginTop: '0.2rem', lineHeight: 1.4 }}>
+                                      {[loc.address, loc.address2, loc.city, loc.state].filter(Boolean).join(', ')}
+                                    </div>
+                                    {(loc.name || loc.phone) && (
+                                      <div style={{ color: C.textSecondary, fontSize: '0.76rem', marginTop: '0.2rem' }}>
+                                        Contact: {loc.name}{loc.phone ? ` · ${loc.phone}` : ''}
+                                      </div>
+                                    )}
+                                  </div>
+                                </label>
+                              );
+                            })
+                          )}
+
+                          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.5rem' }}>
+                            <button
+                              type="button"
+                              onClick={() => setPickupConfirmOrder(null)}
+                              style={{ padding: '0.58rem 1rem', borderRadius: '6px', border: `1px solid ${C.border}`, background: C.surface }}
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="submit"
+                              disabled={!selectedPickupLocation || syncingOrderId === pickupConfirmOrder.orderId}
+                              style={{
+                                padding: '0.58rem 1.25rem',
+                                borderRadius: '6px',
+                                border: 'none',
+                                background: C.navy,
+                                color: '#FFFFFF',
+                                fontWeight: 700,
+                                cursor: !selectedPickupLocation || syncingOrderId === pickupConfirmOrder.orderId ? 'not-allowed' : 'pointer'
+                              }}
+                            >
+                              {syncingOrderId === pickupConfirmOrder.orderId
+                                ? 'Creating Shiprocket Order...'
+                                : 'Confirm & Create in Shiprocket'}
                             </button>
                           </div>
                         </form>
