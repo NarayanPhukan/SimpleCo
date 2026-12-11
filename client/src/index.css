@@ -1713,15 +1713,26 @@ select.studio-select {
   gap: 7%;
 }
 .studio-preview {
-  position: sticky;
-  top: 115px;
+  position: relative;
   height: fit-content;
 }
 .studio-preview > img {
-  height: 580px;
+  max-height: 420px;
   width: 100%;
   object-fit: cover;
-  object-position: 65% center;
+  object-position: center;
+  border-radius: 10px;
+  display: block;
+}
+.studio-inspo-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (max-width: 640px) {
+  .studio-inspo-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .studio-preview > span {
   display: block;

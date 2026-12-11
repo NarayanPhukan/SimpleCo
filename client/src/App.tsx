@@ -1316,6 +1316,7 @@ function App() {
   const [studioSize, setStudioSize] = useState("Classic · 5 stems");
   const [customMainCategory, setCustomMainCategory] = useState<string>("Flowers & Bouquets");
   const [customSubcategory, setCustomSubcategory] = useState<string>("Crochet Roses");
+  const [selectedCustomProductId, setSelectedCustomProductId] = useState<string | null>(null);
   const [customName, setCustomName] = useState<string>("");
   const [customWhatsapp, setCustomWhatsapp] = useState<string>("");
   const [customLocation, setCustomLocation] = useState<string>("");
@@ -4372,6 +4373,25 @@ function App() {
     setCustomCategory(`${found?.name || catName}${nextSub ? ` — ${nextSub}` : ""}`);
   };
 
+  const customCatalogInspirations = useMemo(() => {
+    if (!Array.isArray(products) || products.length === 0) return [];
+    const targetLower = String(customMainCategory || "").trim().toLowerCase();
+    const sorted = [...products].sort((a, b) => {
+      const aCat = String(a?.category || "").toLowerCase();
+      const bCat = String(b?.category || "").toLowerCase();
+      const aMatch = aCat === targetLower || (targetLower && aCat.includes(targetLower.split("&")[0].trim()));
+      const bMatch = bCat === targetLower || (targetLower && bCat.includes(targetLower.split("&")[0].trim()));
+      if (aMatch !== bMatch) return aMatch ? -1 : 1;
+      return 0;
+    });
+    return sorted.slice(0, 6);
+  }, [products, customMainCategory]);
+
+  const activeCatalogInspo =
+    products.find((p) => String(p.id) === String(selectedCustomProductId || "")) ||
+    customCatalogInspirations[0] ||
+    null;
+
   const handleSubmitCustomEnquiry = async (event: React.FormEvent, mode: "bouquet" | "commission") => {
     event.preventDefault();
     const resolvedName = (customName || user?.name || "").trim();
@@ -4411,6 +4431,9 @@ function App() {
         category: resolvedCategoryLabel || customCategory,
         budget: customBudget,
         description: composedNotes,
+        demoId: activeCatalogInspo && !customRefImage ? String(activeCatalogInspo.id) : "",
+        demoTitle: activeCatalogInspo && !customRefImage ? activeCatalogInspo.name : "",
+        demoImage: activeCatalogInspo && !customRefImage ? img(activeCatalogInspo.image) : "",
         referenceImage: customRefImage || "",
       });
       setCustomReceipt(res?.data || {
@@ -4511,6 +4534,25 @@ function App() {
                     Your photo will be sent straight to our maker along with your WhatsApp details and category selection.
                   </p>
                 </>
+              ) : activeCatalogInspo ? (
+                <>
+                  <img
+                    src={img(activeCatalogInspo.image)}
+                    alt={activeCatalogInspo.name}
+                    style={{ width: "100%", borderRadius: "10px", objectFit: "cover", maxHeight: "420px" }}
+                  />
+                  <div style={{ marginTop: "12px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+                    <span style={{ fontWeight: 600, color: "#202020" }}>
+                      {activeCatalogInspo.name}
+                    </span>
+                    <span style={{ fontSize: "12.5px", color: "#6e6659", fontWeight: 700 }}>
+                      {money(activeCatalogInspo.price)}
+                    </span>
+                  </div>
+                  <p style={{ margin: "6px 0 0", fontSize: "12.5px", color: "#6e6659", lineHeight: 1.5 }}>
+                    {activeCatalogInspo.description || `Crafted to order in ${activeCatalogInspo.category}. Customize colours, size, or details on the right.`}
+                  </p>
+                </>
               ) : (
                 <div
                   style={{
@@ -4589,6 +4631,68 @@ function App() {
                 </div>
               )}
             </div>
+
+            {customCatalogInspirations.length > 0 && (
+              <div
+                style={{
+                  background: "#fbf9f5",
+                  border: "1px solid #e4ddd3",
+                  borderRadius: "10px",
+                  padding: "16px",
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px", flexWrap: "wrap", gap: "6px" }}>
+                  <span className="eyebrow" style={{ margin: 0 }}>STUDIO CATALOG INSPIRATION</span>
+                  <span style={{ fontSize: "11.5px", color: "#6e6659" }}>Tap any uploaded product to customize</span>
+                </div>
+                <div className="studio-inspo-grid">
+                  {customCatalogInspirations.map((prod) => {
+                    const isSel = !customRefImage && String(activeCatalogInspo?.id) === String(prod.id);
+                    return (
+                      <button
+                        key={prod.id}
+                        type="button"
+                        onClick={() => {
+                          setCustomRefImage("");
+                          setSelectedCustomProductId(String(prod.id));
+                          if (prod.category) {
+                            selectCustomStudioCategory(prod.category);
+                          }
+                        }}
+                        style={{
+                          textAlign: "left",
+                          background: "#ffffff",
+                          border: isSel ? "2px solid #202020" : "1px solid #e4ddd3",
+                          borderRadius: "8px",
+                          padding: "6px",
+                          cursor: "pointer",
+                          transition: "border-color 0.15s ease",
+                        }}
+                      >
+                        <img
+                          src={img(prod.image)}
+                          alt={prod.name}
+                          loading="lazy"
+                          style={{
+                            width: "100%",
+                            height: "84px",
+                            objectFit: "cover",
+                            borderRadius: "5px",
+                            display: "block",
+                          }}
+                        />
+                        <div style={{ fontSize: "11px", fontWeight: 700, color: "#202020", marginTop: "6px", lineHeight: 1.25 }}>
+                          {prod.name}
+                        </div>
+                        <div style={{ fontSize: "10.5px", color: "#6e6659", marginTop: "2px" }}>
+                          {money(prod.price)}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
 
           {customReceipt ? (
@@ -4812,10 +4916,13 @@ function App() {
                                   : 3490,
                               image:
                                 customRefImage ||
-                                products.find((p) =>
-                                  /bouquet|flower|rose|tulip/i.test(`${p.category} ${p.name}`)
-                                )?.image ||
-                                "/images/bouquet-editorial.png",
+                                img(
+                                  activeCatalogInspo?.image ||
+                                    products.find((p) =>
+                                      /bouquet|flower|rose|tulip/i.test(`${p.category} ${p.name}`)
+                                    )?.image ||
+                                    products[0]?.image
+                                ),
                             },
                             1,
                             `${studioPalette} · ${studioSize}`,
