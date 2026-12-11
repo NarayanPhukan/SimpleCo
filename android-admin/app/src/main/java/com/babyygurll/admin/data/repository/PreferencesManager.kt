@@ -13,6 +13,7 @@ class PreferencesManager(context: Context) {
         private const val KEY_ADMIN_PIN = "key_admin_pin"
         private const val KEY_ADMIN_EMAIL = "key_admin_email"
         private const val KEY_AUTH_PROVIDER = "key_auth_provider"
+        private const val KEY_ADMIN_TOKEN = "key_admin_token"
         const val DEFAULT_SERVER_URL = "https://simpleco.onrender.com/" // 24/7 Render Cloud Backend
     }
 
@@ -57,6 +58,10 @@ class PreferencesManager(context: Context) {
         get() = prefs.getString(KEY_AUTH_PROVIDER, "firebase") ?: "firebase"
         set(value) = prefs.edit().putString(KEY_AUTH_PROVIDER, value).apply()
 
+    var adminToken: String
+        get() = prefs.getString(KEY_ADMIN_TOKEN, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_ADMIN_TOKEN, value).apply()
+
     var dismissedUpdateVersion: Int
         get() = prefs.getInt("key_dismissed_update_version", 0)
         set(value) = prefs.edit().putInt("key_dismissed_update_version", value).apply()
@@ -69,6 +74,7 @@ class PreferencesManager(context: Context) {
         prefs.edit()
             .putBoolean(KEY_IS_LOGGED_IN, false)
             .remove(KEY_ADMIN_PIN)
+            .remove(KEY_ADMIN_TOKEN)
             .apply()
     }
 }

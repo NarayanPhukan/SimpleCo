@@ -497,6 +497,9 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
                 val rzpKey = orderData?.get("key_id")?.toString()
                     ?: viewModel.getRazorpayKey()
 
+                // Save pre-payment PendingCheckout draft before opening UPI / Razorpay sheet
+                viewModel.prepareCheckoutDraftForRazorpay(address, rzpOrderId)
+
                 val checkout = Checkout()
                 checkout.setKeyID(rzpKey)
 
@@ -539,6 +542,8 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
         val addr = pendingShippingAddress ?: return
         val rzpId = razorpayPaymentId ?: paymentData?.paymentId ?: "pay_simulated_${System.currentTimeMillis()}"
         val orderId = paymentData?.orderId ?: ""
+
+        viewModel.attachPaymentToPendingDraft(orderId, rzpId)
 
         viewModel.placeOrder(
             shippingAddress = addr,

@@ -1,10 +1,13 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { api } from "./services/api";
 import { openRazorpayStandardCheckout } from "./services/razorpay";
-import { AdminPanel } from "./components/AdminPanel";
 import { GoogleSignInButton } from "./components/GoogleSignInButton";
-import { formatGoogleAuthError, signInWithGooglePopup, signOutFirebaseSession } from "./services/firebaseAuth";
+import { Reviews } from "./components/Reviews";
+
+const AdminPanel = lazy(() =>
+  import("./components/AdminPanel").then((m) => ({ default: m.AdminPanel }))
+);
 
 type IconName =
   | "search"
@@ -2601,12 +2604,50 @@ function App() {
     }
   };
 
+  const openOrderInvoice = async (ord: any) => {
+    const orderId = String(ord?.orderId || "").trim();
+    if (!orderId) return;
+    const popup = window.open("", "_blank");
+    if (!popup) {
+      setToast("Please allow popups to open the printable invoice.");
+      return;
+    }
+    popup.document.write(
+      "<p style='font-family:sans-serif;padding:24px;color:#555;'>Generating BabyyGurll invoice…</p>"
+    );
+    try {
+      const html = await api.fetchOrderInvoiceHtml(orderId);
+      popup.document.open();
+      popup.document.write(html);
+      popup.document.close();
+    } catch {
+      const esc = (v: any) =>
+        String(v ?? "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;");
+      const items = Array.isArray(ord?.items) ? ord.items : [];
+      const rows = items
+        .map(
+          (it: any, idx: number) =>
+            `<tr><td style="padding:8px;border-bottom:1px solid #eee;">${idx + 1}</td><td style="padding:8px;border-bottom:1px solid #eee;"><strong>${esc(it.name)}</strong>${it.color ? ` · ${esc(it.color)}` : ""}</td><td style="padding:8px;border-bottom:1px solid #eee;text-align:center;">${Number(it.quantity || 1)}</td><td style="padding:8px;border-bottom:1px solid #eee;text-align:right;">₹${Math.round(Number(it.price || 0) * Number(it.quantity || 1)).toLocaleString("en-IN")}</td></tr>`
+        )
+        .join("");
+      const totalAmt = Math.round(Number(ord?.total || ord?.totals?.total || ord?.totalAmount || 0)).toLocaleString("en-IN");
+      popup.document.open();
+      popup.document.write(`<!doctype html><html><head><title>Invoice #${esc(orderId)}</title><style>body{font-family:sans-serif;padding:28px;color:#202020;max-width:720px;margin:0 auto;}table{width:100%;border-collapse:collapse;margin:18px 0;}th{text-align:left;border-bottom:2px solid #202020;padding:8px;font-size:12px;}@media print{.no-print{display:none;}}</style></head><body><div class="no-print" style="text-align:right;margin-bottom:12px;"><button onclick="window.print()" style="padding:8px 14px;background:#202020;color:#fff;border:none;border-radius:6px;cursor:pointer;">Print / Save PDF</button></div><h2 style="font-family:Georgia,serif;margin:0;">BabyyGurll — Order Invoice</h2><p style="color:#666;font-size:13px;">Order #${esc(orderId)} · ${esc(ord?.customerEmail || "")}</p><table><thead><tr><th>#</th><th>Item</th><th style="text-align:center;">Qty</th><th style="text-align:right;">Amount</th></tr></thead><tbody>${rows}</tbody></table><h3 style="text-align:right;">Total Paid: ₹${totalAmt}</h3></body></html>`);
+      popup.document.close();
+    }
+  };
+
   const handleGoogleCustomerAuth = async () => {
     setAuthError("");
     setAuthEmailFailed(null);
     setGoogleAuthLoading(true);
+    let firebaseAuthMod: typeof import("./services/firebaseAuth") | null = null;
     try {
-      const gAuth = await signInWithGooglePopup();
+      firebaseAuthMod = await import("./services/firebaseAuth");
+      const gAuth = await firebaseAuthMod.signInWithGooglePopup();
       const res = await api.googleSignIn(gAuth.idToken);
       const loggedInUser: UserProfile = res.user || res.data || {
         email: gAuth.email,
@@ -2623,8 +2664,13 @@ function App() {
         isAdminAccount
       );
     } catch (err: any) {
-      await signOutFirebaseSession();
-      setAuthError(formatGoogleAuthError(err));
+      try {
+        if (!firebaseAuthMod) firebaseAuthMod = await import("./services/firebaseAuth");
+        await firebaseAuthMod.signOutFirebaseSession();
+        setAuthError(firebaseAuthMod.formatGoogleAuthError(err));
+      } catch {
+        setAuthError(err?.message || "Google sign-in could not be completed.");
+      }
     } finally {
       setGoogleAuthLoading(false);
     }
@@ -3562,6 +3608,12 @@ function App() {
         </div>
         <p className="journal-caption">Small moments. Beautiful things. A life made by hand.</p>
       </section>
+      <Reviews
+        products={products}
+        user={user}
+        onShowToast={(msg: string) => setToast(msg)}
+        onReviewSubmitted={() => window.dispatchEvent(new Event("focus"))}
+      />
       <NewsletterSection onSubscribe={() => setToast("You’re on the list. Welcome to our world.")} />
     </>
   );
@@ -3847,6 +3899,15 @@ function App() {
           ))}
         </div>
       </div>
+      <Reviews
+        compact
+        productId={activeProduct.id}
+        productName={activeProduct.name}
+        products={products}
+        user={user}
+        onShowToast={(msg: string) => setToast(msg)}
+        onReviewSubmitted={() => window.dispatchEvent(new Event("focus"))}
+      />
       <div className="section-heading related-heading">
         <div>
           <span className="eyebrow">BETTER TOGETHER</span>
@@ -4559,6 +4620,12 @@ function App() {
             >
               Track package live
               <Icon name="arrow" size={17} />
+            </button>
+            <button
+              className="button button-light"
+              onClick={() => openOrderInvoice(placedOrder)}
+            >
+              Print / Save Invoice
             </button>
             <button
               className="button button-light"
@@ -5479,7 +5546,9 @@ function App() {
               sessionStorage.removeItem("bgc_admin_auth");
               sessionStorage.removeItem("bgc_admin_token");
               sessionStorage.removeItem("bgc_admin_profile");
-              signOutFirebaseSession();
+              import("./services/firebaseAuth")
+                .then((m) => m.signOutFirebaseSession())
+                .catch(() => {});
               navigate("home");
               setToast("You have been signed out.");
             }}
@@ -5852,6 +5921,29 @@ function App() {
                             Cancel Order
                           </button>
                         )}
+                        <button
+                          type="button"
+                          onClick={() => openOrderInvoice(ord)}
+                          style={{
+                            minHeight: "34px",
+                            height: "34px",
+                            padding: "0 12px",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            gap: "5px",
+                            fontSize: "11.5px",
+                            fontWeight: 600,
+                            borderRadius: "3px",
+                            border: "1px solid #d5cec5",
+                            background: "#fbf9f5",
+                            color: "#202020",
+                            cursor: "pointer",
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          Invoice
+                        </button>
                         {!statusMeta.isCancelled && (
                           <button
                             type="button"
@@ -7462,25 +7554,29 @@ function App() {
           </section>
         </div>
       )}
-      <AdminPanel
-        isOpen={showAdminPanel}
-        onClose={() => {
-          setShowAdminPanel(false);
-          try {
-            sessionStorage.removeItem("bgc_admin_open");
-          } catch {}
-          if (
-            window.location.hash === "#admin" ||
-            window.location.hash === "#/admin" ||
-            window.location.pathname === "/admin"
-          ) {
-            navigate("home", { replace: true });
-          }
-        }}
-        onShowToast={(msg: string) => setToast(msg)}
+      {showAdminPanel && (
+        <Suspense fallback={null}>
+          <AdminPanel
+            isOpen={showAdminPanel}
+            onClose={() => {
+              setShowAdminPanel(false);
+              try {
+                sessionStorage.removeItem("bgc_admin_open");
+              } catch {}
+              if (
+                window.location.hash === "#admin" ||
+                window.location.hash === "#/admin" ||
+                window.location.pathname === "/admin"
+              ) {
+                navigate("home", { replace: true });
+              }
+            }}
+            onShowToast={(msg: string) => setToast(msg)}
         onProductCatalogUpdated={() => window.dispatchEvent(new Event("focus"))}
         onSettingsUpdated={fetchStoreSettings}
-      />
+          />
+        </Suspense>
+      )}
       {cancelModalOrder && (
         <div
           style={{

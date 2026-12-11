@@ -12,6 +12,11 @@ interface AdminApiService {
         @Body request: VerifyAdminRequest
     ): Response<ApiResponse<Unit>>
 
+    @POST("api/settings/verify-admin-google")
+    suspend fun verifyAdminGoogle(
+        @Body request: Map<String, String>
+    ): Response<ApiResponse<Unit>>
+
     @GET("api/settings")
     suspend fun getSettings(): Response<ApiResponse<StoreSettings>>
 
@@ -62,7 +67,19 @@ interface AdminApiService {
 
     @POST("api/orders/{id}/advance")
     suspend fun advanceOrderStage(
-        @Path("id") id: String
+        @Path("id") id: String,
+        @Body body: Map<String, String> = emptyMap()
+    ): Response<ApiResponse<Order>>
+
+    @GET("api/orders/shiprocket-pickups")
+    suspend fun getShiprocketPickups(): Response<ApiResponse<List<ShiprocketPickup>>>
+
+    @GET("api/orders/unlinked-payments")
+    suspend fun getUnlinkedRazorpayPayments(): Response<ApiResponse<List<UnlinkedRazorpayPayment>>>
+
+    @POST("api/orders/record-razorpay-payment")
+    suspend fun recordRazorpayPayment(
+        @Body body: Map<String, @JvmSuppressWildcards Any?>
     ): Response<ApiResponse<Order>>
 
     @POST("api/orders")

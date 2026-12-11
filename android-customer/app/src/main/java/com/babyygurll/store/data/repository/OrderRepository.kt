@@ -97,5 +97,51 @@ class OrderRepository(private val context: Context) {
         } catch (_: Exception) {}
         "rzp_live_TmiLSHkOVIFPyZ"
     }
+
+    suspend fun preparePendingCheckout(payload: Map<String, Any?>): Result<String> = withContext(Dispatchers.IO) {
+        try {
+            val response = api.preparePendingCheckout(payload)
+            val draftId = response.body()?.data?.get("draftId")?.toString().orEmpty()
+            if (response.isSuccessful && draftId.isNotBlank()) {
+                Result.success(draftId)
+            } else {
+                Result.failure(Exception(response.body()?.message ?: "Could not save checkout draft"))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun attachPaymentToPending(draftId: String, rzpOrderId: String, rzpPaymentId: String) = withContext(Dispatchers.IO) {
+        try {
+            api.attachPaymentToPending(
+                mapOf(
+                    "draftId" to draftId,
+                    "razorpayOrderId" to rzpOrderId,
+                    "razorpayPaymentId" to rzpPaymentId
+                )
+            )
+        } catch (_: Exception) {}
+    }
+
+    suspend fun recoverPendingOrder(draftId: String = "", razorpayOrderId: String = "", razorpayPaymentId: String = ""): Result<Order> =
+        withContext(Dispatchers.IO) {
+            try {
+                val res = api.recoverPendingOrder(
+                    mapOf(
+                        "draftId" to draftId,
+                        "razorpayOrderId" to razorpayOrderId,
+                        "razorpayPaymentId" to razorpayPaymentId
+                    )
+                )
+                if (res.isSuccessful && res.body()?.data != null) {
+                    Result.success(res.body()!!.data!!)
+                } else {
+                    Result.failure(Exception(res.body()?.message ?: "No pending payment draft to recover"))
+                }
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
 }
 

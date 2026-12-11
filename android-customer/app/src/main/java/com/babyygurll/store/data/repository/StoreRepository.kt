@@ -266,5 +266,34 @@ class StoreRepository(private val context: Context) {
                 Result.failure(e)
             }
         }
+
+    // Global Collector Reviews
+    suspend fun getReviews(productId: String? = null, productName: String? = null): Result<List<ProductReview>> =
+        withContext(Dispatchers.IO) {
+            try {
+                val response = api.getReviews(productId = productId, productName = productName)
+                if (response.isSuccessful && response.body()?.data != null) {
+                    Result.success(response.body()!!.data!!)
+                } else {
+                    Result.failure(Exception(response.body()?.message ?: "Failed to load reviews"))
+                }
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+
+    suspend fun createReview(req: CreateReviewRequest): Result<ProductReview> =
+        withContext(Dispatchers.IO) {
+            try {
+                val response = api.createReview(req)
+                if (response.isSuccessful && response.body()?.data != null) {
+                    Result.success(response.body()!!.data!!)
+                } else {
+                    Result.failure(Exception(response.body()?.message ?: "Failed to post review"))
+                }
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
 }
 

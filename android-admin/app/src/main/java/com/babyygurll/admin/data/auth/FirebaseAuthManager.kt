@@ -74,6 +74,21 @@ object FirebaseAuthManager {
         }
 
     /**
+     * Fetches the current Firebase ID token for backend verification / JWT exchange.
+     */
+    suspend fun getIdToken(forceRefresh: Boolean = false): String? =
+        suspendCancellableCoroutine { cont ->
+            val user = auth.currentUser
+            if (user == null) {
+                cont.resume(null)
+                return@suspendCancellableCoroutine
+            }
+            user.getIdToken(forceRefresh)
+                .addOnSuccessListener { result -> cont.resume(result.token) }
+                .addOnFailureListener { cont.resume(null) }
+        }
+
+    /**
      * Signs out of Firebase Auth.
      */
     fun signOut() {

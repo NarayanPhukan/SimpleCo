@@ -428,8 +428,15 @@ exports.getSystemDiagnostics = async (req, res) => {
     }
 
     const hasRazorpay = !!(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET);
+    const hasWebhookSecret = Boolean(String(process.env.RAZORPAY_WEBHOOK_SECRET || '').trim());
     const hasShiprocket = !!(process.env.SHIPROCKET_EMAIL && process.env.SHIPROCKET_PASSWORD);
+    const hasGmailWebhook = Boolean(String(process.env.GMAIL_WEBHOOK_URL || process.env.EMAIL_WEBHOOK_URL || '').trim());
+    const hasSmtpPass = Boolean(String(process.env.SMTP_PASS || process.env.EMAIL_PASS || process.env.GMAIL_APP_PASSWORD || '').trim());
     const mem = process.memoryUsage();
+
+    const hostHeader = req.get?.('host') || 'simpleco.onrender.com';
+    const proto = req.get?.('x-forwarded-proto') || req.protocol || 'https';
+    const webhookEndpointUrl = `${proto}://${hostHeader}/api/payment/webhook`;
 
     res.json({
       success: true,
@@ -446,11 +453,18 @@ exports.getSystemDiagnostics = async (req, res) => {
         services: {
           razorpay: {
             configured: hasRazorpay,
-            mode: (process.env.RAZORPAY_KEY_ID || '').startsWith('rzp_live') ? 'live' : 'test'
+            mode: (process.env.RAZORPAY_KEY_ID || '').startsWith('rzp_live') ? 'live' : 'test',
+            webhookSecretConfigured: hasWebhookSecret,
+            webhookEndpointUrl
           },
           shiprocket: {
             configured: hasShiprocket,
             account: process.env.SHIPROCKET_EMAIL || 'not_configured'
+          },
+          email: {
+            configured: hasGmailWebhook || hasSmtpPass,
+            provider: hasGmailWebhook ? 'gmail_webhook' : (hasSmtpPass ? 'smtp' : 'unconfigured'),
+            sender: (process.env.EMAIL_FROM || process.env.SMTP_USER || process.env.GMAIL_USER || 'babygurlcrochet@gmail.com').trim()
           },
           firebase: {
             projectId: process.env.FIREBASE_PROJECT_ID || 'babygurl-crochet-dev',

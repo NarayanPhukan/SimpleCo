@@ -2187,3 +2187,180 @@ exports.syncRecentPendingCheckoutsJob = async () => {
     pendingSyncRunning = false;
   }
 };
+
+const escapeInvoiceHtml = (val) =>
+  String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
+const formatInr = (num) => {
+  const n = Number(num || 0);
+  return '₹' + Math.round(Number.isFinite(n) ? n : 0).toLocaleString('en-IN');
+};
+
+// @desc    Generate printable / downloadable HTML Invoice for an order
+// @route   GET /api/orders/:orderId/invoice
+// @access  Owner or Admin
+exports.getOrderInvoice = async (req, res) => {
+  try {
+    const rawId = (req.params.orderId || '').trim();
+    const cleanId = rawId.replace(/^#/, '').toUpperCase();
+
+    let order = await Order.findOne({
+      $or: [
+        { orderId: cleanId },
+        { orderId: rawId }
+      ]
+    });
+    if (!order) {
+      order = await Order.findOne({
+        orderId: { $regex: new RegExp(`^${cleanId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') }
+      });
+    }
+    if (!order) {
+      return res.status(404).json({ success: false, message: `Order #${rawId} not found` });
+    }
+    if (!isAuthorizedOrderAccess(req, order)) {
+      return res.status(403).json({ success: false, message: 'Forbidden: you are not authorized to view this invoice.' });
+    }
+
+    const safeOrder = sanitizeOrderShippingFields(order);
+    const items = Array.isArray(safeOrder.items) ? safeOrder.items : [];
+    const totals = safeOrder.totals || {};
+    const subtotalVal = Number(totals.subtotal ?? safeOrder.subtotal ?? items.reduce((s, i) => s + Number(i.price || 0) * Number(i.quantity || 1), 0));
+    const discountVal = Number(totals.discount ?? 0);
+    const giftFee = safeOrder.giftPackaging?.enabled ? Number(safeOrder.giftPackaging?.price ?? 99) : 0;
+    const shippingFee = Number(totals.shippingFee ?? (safeOrder.shippingMethod === 'express' ? 120 : 0));
+    const grandTotal = Number(safeOrder.total ?? totals.total ?? Math.max(0, subtotalVal - discountVal + giftFee + shippingFee));
+
+    const addr = safeOrder.shippingAddress || {};
+    const recipient = addr.recipientName || safeOrder.customerName || 'Valued Collector';
+    const orderDate = safeOrder.dateFormatted || (safeOrder.createdAt ? new Date(safeOrder.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '');
+
+    const rowsHtml = items.map((it, idx) => {
+      const qty = Math.max(1, Number(it.quantity || 1));
+      const unitPrice = Number(it.price || 0);
+      return `
+        <tr>
+          <td style="padding:10px 8px;border-bottom:1px solid #ece5db;">${idx + 1}</td>
+          <td style="padding:10px 8px;border-bottom:1px solid #ece5db;">
+            <strong>${escapeInvoiceHtml(it.name || 'Handmade Piece')}</strong>
+            ${it.color ? `<div style="font-size:12px;color:#6b655d;">Colour: ${escapeInvoiceHtml(it.color)}</div>` : ''}
+            ${it.itemNumber || it.sku ? `<div style="font-size:11px;color:#8b847a;">SKU: ${escapeInvoiceHtml(it.itemNumber || it.sku)}</div>` : ''}
+          </td>
+          <td style="padding:10px 8px;border-bottom:1px solid #ece5db;text-align:center;">${qty}</td>
+          <td style="padding:10px 8px;border-bottom:1px solid #ece5db;text-align:right;">${formatInr(unitPrice)}</td>
+          <td style="padding:10px 8px;border-bottom:1px solid #ece5db;text-align:right;font-weight:600;">${formatInr(unitPrice * qty)}</td>
+        </tr>
+      `;
+    }).join('');
+
+    const html = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Invoice #${escapeInvoiceHtml(safeOrder.orderId)} — BabyyGurll Crochet</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background:#f7f3ec; color:#202020; margin:0; padding:24px; }
+    .sheet { max-width:760px; margin:0 auto; background:#ffffff; border:1px solid #e4ddd3; border-radius:10px; padding:32px; box-shadow:0 12px 32px rgba(0,0,0,0.06); }
+    .header { display:flex; justify-content:space-between; align-items:flex-start; gap:16px; border-bottom:2px solid #202020; padding-bottom:18px; margin-bottom:22px; flex-wrap:wrap; }
+    .brand { font-family: Georgia, serif; font-size:24px; letter-spacing:0.03em; margin:0; }
+    .sub { font-size:11px; letter-spacing:0.14em; color:#6b655d; text-transform:uppercase; margin-top:4px; }
+    .meta-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:18px; margin-bottom:24px; }
+    .box { background:#faf7f2; border:1px solid #ece5db; border-radius:8px; padding:14px; font-size:13px; line-height:1.55; }
+    .box h4 { margin:0 0 6px; font-size:11px; text-transform:uppercase; letter-spacing:0.08em; color:#6b655d; }
+    table { width:100%; border-collapse:collapse; font-size:13.5px; margin-bottom:20px; }
+    th { text-align:left; padding:10px 8px; border-bottom:2px solid #202020; font-size:11px; text-transform:uppercase; letter-spacing:0.06em; color:#524c45; }
+    .totals { max-width:300px; margin-left:auto; font-size:13.5px; }
+    .totals-row { display:flex; justify-content:space-between; padding:5px 0; }
+    .totals-grand { border-top:2px solid #202020; margin-top:8px; padding-top:10px; font-size:16px; font-weight:700; }
+    .actions { display:flex; justify-content:flex-end; gap:10px; margin-bottom:16px; }
+    .btn { background:#202020; color:#ffffff; border:none; padding:10px 18px; border-radius:6px; font-weight:600; font-size:13px; cursor:pointer; }
+    @media print {
+      body { background:#ffffff; padding:0; }
+      .sheet { border:none; box-shadow:none; padding:12px; }
+      .no-print { display:none !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="sheet">
+    <div class="actions no-print">
+      <button class="btn" onclick="window.print()">Print / Save as PDF</button>
+    </div>
+    <div class="header">
+      <div>
+        <h1 class="brand">BabyyGurll</h1>
+        <div class="sub">The Crochet Atelier · Assam, India</div>
+        <div style="font-size:12px;color:#524c45;margin-top:8px;">
+          North Lakhimpur, Assam 787001 · babygurlcrochet@gmail.com
+        </div>
+      </div>
+      <div style="text-align:right;">
+        <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.08em;color:#6b655d;">Order Confirmation &amp; Invoice</div>
+        <div style="font-size:18px;font-weight:700;margin-top:4px;">#${escapeInvoiceHtml(safeOrder.orderId)}</div>
+        <div style="font-size:12px;color:#524c45;margin-top:3px;">Date: ${escapeInvoiceHtml(orderDate)}</div>
+        <div style="font-size:12px;color:#524c45;">Status: ${escapeInvoiceHtml((safeOrder.statusLabel || safeOrder.statusCode || 'Confirmed').toUpperCase())}</div>
+      </div>
+    </div>
+
+    <div class="meta-grid">
+      <div class="box">
+        <h4>Billed &amp; Shipped To</h4>
+        <div><strong>${escapeInvoiceHtml(recipient)}</strong></div>
+        <div>${escapeInvoiceHtml(addr.street || '')}</div>
+        <div>${escapeInvoiceHtml([addr.city, addr.state, addr.zip].filter(Boolean).join(', '))}</div>
+        <div>${escapeInvoiceHtml(addr.country || 'India')}</div>
+        ${addr.phone || safeOrder.customerPhone ? `<div>Phone: ${escapeInvoiceHtml(addr.phone || safeOrder.customerPhone)}</div>` : ''}
+        ${safeOrder.userEmail || safeOrder.customerEmail ? `<div>Email: ${escapeInvoiceHtml(safeOrder.userEmail || safeOrder.customerEmail)}</div>` : ''}
+      </div>
+      <div class="box">
+        <h4>Payment &amp; Dispatch</h4>
+        <div>Method: <strong>${escapeInvoiceHtml(safeOrder.paymentMethod || 'Razorpay Online')}</strong></div>
+        <div>Payment Status: <strong>${escapeInvoiceHtml(safeOrder.paymentStatus || 'Paid')}</strong></div>
+        ${safeOrder.paymentId ? `<div>Transaction ID: <code>${escapeInvoiceHtml(safeOrder.paymentId)}</code></div>` : ''}
+        <div>Courier: ${escapeInvoiceHtml(safeOrder.shiprocketCourier || 'Pending studio dispatch')}</div>
+        ${safeOrder.trackingNumber ? `<div>AWB: <code>${escapeInvoiceHtml(safeOrder.trackingNumber)}</code></div>` : ''}
+      </div>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th style="width:40px;">#</th>
+          <th>Handcrafted Piece</th>
+          <th style="text-align:center;width:60px;">Qty</th>
+          <th style="text-align:right;width:100px;">Price</th>
+          <th style="text-align:right;width:110px;">Amount</th>
+        </tr>
+      </thead>
+      <tbody>${rowsHtml}</tbody>
+    </table>
+
+    <div class="totals">
+      <div class="totals-row"><span>Items Subtotal</span><span>${formatInr(subtotalVal)}</span></div>
+      ${discountVal > 0 ? `<div class="totals-row" style="color:#166534;"><span>Promo Savings${safeOrder.couponCode ? ` (${escapeInvoiceHtml(safeOrder.couponCode)})` : ''}</span><span>−${formatInr(discountVal)}</span></div>` : ''}
+      ${giftFee > 0 ? `<div class="totals-row"><span>Gift Wrapping</span><span>${formatInr(giftFee)}</span></div>` : ''}
+      <div class="totals-row"><span>Delivery</span><span>${shippingFee > 0 ? formatInr(shippingFee) : 'Complimentary'}</span></div>
+      <div class="totals-row totals-grand"><span>Total Paid</span><span>${formatInr(grandTotal)}</span></div>
+    </div>
+
+    <div style="margin-top:28px;padding-top:16px;border-top:1px solid #ece5db;font-size:12px;color:#6b655d;text-align:center;">
+      Every BabyyGurll piece is handmade to order with care. Thank you for supporting slow, artisanal craft.<br/>
+      Questions? Reach us anytime at babygurlcrochet@gmail.com
+    </div>
+  </div>
+</body>
+</html>`;
+
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Content-Disposition', `inline; filename="BabyyGurll-Invoice-${String(safeOrder.orderId || 'order').replace(/[^a-zA-Z0-9_-]/g, '')}.html"`);
+    res.send(html);
+  } catch (error) {
+    res.status(500).json({ success: false, message: 'Failed to generate invoice: ' + error.message });
+  }
+};

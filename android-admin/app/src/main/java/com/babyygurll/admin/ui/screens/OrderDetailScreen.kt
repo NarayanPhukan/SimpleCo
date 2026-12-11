@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.babyygurll.admin.data.model.Order
+import com.babyygurll.admin.data.model.ShiprocketPickup
 import com.babyygurll.admin.ui.theme.*
 import com.babyygurll.admin.util.AdminProductImage
 import java.text.NumberFormat
@@ -43,7 +44,9 @@ fun OrderDetailScreen(
     internalNotes: List<String> = emptyList(),
     onAddInternalNote: (orderId: String, note: String) -> Unit = { _, _ -> },
     checklist: Map<String, Boolean> = emptyMap(),
-    onToggleChecklistItem: (orderId: String, item: String, isDone: Boolean) -> Unit = { _, _, _ -> }
+    onToggleChecklistItem: (orderId: String, item: String, isDone: Boolean) -> Unit = { _, _, _ -> },
+    pickups: List<ShiprocketPickup> = emptyList(),
+    onAdvanceWithPickup: (orderId: String, pickupLocation: String?) -> Unit = { id, _ -> onAdvanceStage(id) }
 ) {
     if (order == null) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -60,6 +63,14 @@ fun OrderDetailScreen(
     }
 
     var showStatusDialog by remember { mutableStateOf(false) }
+    var showPickupSelectDialog by remember { mutableStateOf(false) }
+    var selectedPickupLocation by remember(pickups) {
+        mutableStateOf(
+            pickups.firstOrNull { it.isPrimaryLocation }?.pickupLocation
+                ?: pickups.firstOrNull()?.pickupLocation
+                ?: ""
+        )
+    }
     var showTrackingDialog by remember { mutableStateOf(false) }
     var showAddNoteDialog by remember { mutableStateOf(false) }
     var showDocumentsDialog by remember { mutableStateOf(false) }
@@ -961,8 +972,12 @@ fun OrderDetailScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
-                                    onAdvanceStage(order.orderId)
                                     showStatusDialog = false
+                                    if (code in listOf("packed", "shipped") && order.shiprocketOrderId.isNullOrBlank() && pickups.isNotEmpty()) {
+                                        showPickupSelectDialog = true
+                                    } else {
+                                        onAdvanceWithPickup(order.orderId, null)
+                                    }
                                 }
                         ) {
                             Text(
@@ -979,6 +994,60 @@ fun OrderDetailScreen(
             dismissButton = {
                 TextButton(onClick = { showStatusDialog = false }) {
                     Text("Close")
+                }
+            }
+        )
+    }
+
+    if (showPickupSelectDialog) {
+        AlertDialog(
+            onDismissRequest = { showPickupSelectDialog = false },
+            title = { Text("Select Shiprocket Pickup Point", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Choose the dispatch address for Order #${order.orderId} before creating it in Shiprocket:",
+                        fontSize = 13.sp,
+                        color = TextMuted
+                    )
+                    pickups.forEach { p ->
+                        val isChosen = selectedPickupLocation == p.pickupLocation
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (isChosen) Color(0xFFEEF2FF) else Color(0xFFF8FAFC),
+                            border = androidx.compose.foundation.BorderStroke(
+                                if (isChosen) 1.5.dp else 1.dp,
+                                if (isChosen) RoyalBlue else BrandBorder
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { selectedPickupLocation = p.pickupLocation }
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Text(p.pickupLocation, fontWeight = FontWeight.Bold, color = MidnightNavy, fontSize = 14.sp)
+                                Text(
+                                    "${p.city}, ${p.state} ${p.pinCode}",
+                                    fontSize = 12.sp,
+                                    color = CharcoalGray
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showPickupSelectDialog = false
+                        onAdvanceWithPickup(order.orderId, selectedPickupLocation.ifBlank { null })
+                    }
+                ) {
+                    Text("Confirm & Create Shipment")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPickupSelectDialog = false }) {
+                    Text("Cancel")
                 }
             }
         )

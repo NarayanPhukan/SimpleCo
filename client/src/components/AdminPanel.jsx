@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, lazy, Suspense } from 'react';
 import { api } from '../services/api';
 import { useCart } from '../context/CartContext';
 import {
@@ -22,10 +22,12 @@ import {
   IconPrinter,
   IconGift
 } from './Icons';
-import { BirthdayCardStudio } from './BirthdayCardStudio';
 import { BOUTIQUE_CATEGORIES } from '../constants/categories';
-import { formatGoogleAuthError, signInWithGooglePopup, signOutFirebaseSession } from '../services/firebaseAuth';
 import { GoogleSignInButton } from './GoogleSignInButton';
+
+const BirthdayCardStudio = lazy(() =>
+  import('./BirthdayCardStudio').then((m) => ({ default: m.BirthdayCardStudio }))
+);
 
 export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdated, onSettingsUpdated }) => {
   const cartCtx = useCart();
@@ -146,10 +148,16 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
   const [invoiceOrder, setInvoiceOrder] = useState(null);
   const [labelViewMode, setLabelViewMode] = useState('shipping_label'); // 'shipping_label' or 'packing_slip'
 
-  // Customer Management State
+  // Customer Management & Reviews Moderation State
   const [customerSearch, setCustomerSearch] = useState('');
   const [selectedCustomer, setSelectedCustomer] = useState(null);
   const [birthdayCardPreset, setBirthdayCardPreset] = useState(null);
+  const [reviewsList, setReviewsList] = useState([]);
+  const [loadingReviews, setLoadingReviews] = useState(false);
+
+  // System Diagnostics & Webhook Status
+  const [diagnosticsData, setDiagnosticsData] = useState(null);
+  const [loadingDiagnostics, setLoadingDiagnostics] = useState(false);
 
   // Coupons State
   const [coupons, setCoupons] = useState([]);
@@ -363,6 +371,29 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
     }
   };
 
+  const fetchReviewsAdmin = async () => {
+    try {
+      setLoadingReviews(true);
+      const res = await api.getReviews({ limit: 50 });
+      setReviewsList(Array.isArray(res?.data) ? res.data : []);
+    } catch (_) {
+    } finally {
+      setLoadingReviews(false);
+    }
+  };
+
+  const fetchDiagnosticsAdmin = async () => {
+    try {
+      setLoadingDiagnostics(true);
+      const res = await api.getSystemDiagnostics();
+      if (res?.data) setDiagnosticsData(res.data);
+    } catch (err) {
+      onShowToast?.(`Diagnostics error: ${err.message}`, '!');
+    } finally {
+      setLoadingDiagnostics(false);
+    }
+  };
+
   useEffect(() => {
     if (isOpen && isAuthenticated) {
       fetchProducts();
@@ -370,6 +401,8 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
       fetchCoupons();
       fetchSettings();
       fetchShiprocketPickups();
+      fetchReviewsAdmin();
+      fetchDiagnosticsAdmin();
     }
   }, [isOpen, isAuthenticated]);
 
@@ -417,8 +450,10 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
   const handleGoogleAdminLogin = async () => {
     setAuthError('');
     setGoogleSigningIn(true);
+    let firebaseAuthMod = null;
     try {
-      const gAuth = await signInWithGooglePopup();
+      firebaseAuthMod = await import('../services/firebaseAuth');
+      const gAuth = await firebaseAuthMod.signInWithGooglePopup();
       const res = await api.verifyAdminGoogleToken(gAuth.idToken);
       if (res.success) {
         const profile = res.admin || { email: gAuth.email, name: gAuth.name || 'BabyyGurll Studio' };
@@ -429,13 +464,18 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
         onShowToast(`Signed in with Google (${profile.email})`, '✓');
       }
     } catch (err) {
-      await signOutFirebaseSession();
-      setAuthError(
-        formatGoogleAuthError(
-          err,
-          'Google sign-in failed. Only authorized studio Google accounts are permitted.'
-        )
-      );
+      try {
+        if (!firebaseAuthMod) firebaseAuthMod = await import('../services/firebaseAuth');
+        await firebaseAuthMod.signOutFirebaseSession();
+        setAuthError(
+          firebaseAuthMod.formatGoogleAuthError(
+            err,
+            'Google sign-in failed. Only authorized studio Google accounts are permitted.'
+          )
+        );
+      } catch {
+        setAuthError(err?.message || 'Google sign-in failed.');
+      }
     } finally {
       setGoogleSigningIn(false);
     }
@@ -447,7 +487,9 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
     sessionStorage.removeItem('bgc_admin_auth');
     sessionStorage.removeItem('bgc_admin_token');
     sessionStorage.removeItem('bgc_admin_profile');
-    signOutFirebaseSession();
+    import('../services/firebaseAuth')
+      .then((m) => m.signOutFirebaseSession())
+      .catch(() => {});
     onClose();
   };
 
@@ -843,19 +885,31 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
     }
   };
 
-  const handleFileUpload = (e) => {
+  const handleFileUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
     if (!file.type.startsWith('image/')) {
       onShowToast('Please select a valid image file (JPG, PNG, WEBP)', '!');
       return;
     }
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      setProductForm(prev => ({ ...prev, image: event.target.result }));
-      onShowToast('Photo uploaded and preview ready', '✓');
-    };
-    reader.readAsDataURL(file);
+    try {
+      onShowToast('Optimizing & uploading image...', '✓');
+      const { uploadImageAsset } = await import('../services/firebaseStorage');
+      const uploaded = await uploadImageAsset(file, {
+        folder: 'products',
+        maxSide: 1280,
+        quality: 0.84
+      });
+      setProductForm(prev => ({ ...prev, image: uploaded.url }));
+      onShowToast(
+        uploaded.source === 'firebase-storage'
+          ? 'Photo uploaded to Firebase Storage!'
+          : 'Photo compressed and ready',
+        '✓'
+      );
+    } catch (err) {
+      onShowToast(`Image upload failed: ${err.message}`, '!');
+    }
   };
 
   const handleAutoGenerateTags = () => {
@@ -4349,6 +4403,73 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                     </div>
                   )}
 
+                  {/* Customer Reviews Moderation */}
+                  <div style={{ background: C.surface, padding: '1.5rem', borderRadius: '14px', border: `1px solid ${C.border}`, marginTop: '0.5rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1rem' }}>
+                      <div>
+                        <h4 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: C.navy }}>
+                          Collector Reviews ({reviewsList.length})
+                        </h4>
+                        <span style={{ fontSize: '0.78rem', color: C.textSecondary }}>
+                          Live public reviews visible across the storefront and product pages
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={fetchReviewsAdmin}
+                        style={{ padding: '0.4rem 0.8rem', borderRadius: '8px', border: `1px solid ${C.border}`, background: C.bg, fontSize: '0.76rem', fontWeight: 700, cursor: 'pointer' }}
+                      >
+                        {loadingReviews ? 'Refreshing...' : '↻ Refresh Reviews'}
+                      </button>
+                    </div>
+                    {reviewsList.length === 0 ? (
+                      <p style={{ fontSize: '0.82rem', color: C.textSecondary, margin: 0 }}>
+                        No customer reviews published yet.
+                      </p>
+                    ) : (
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: '0.85rem' }}>
+                        {reviewsList.map((rev) => (
+                          <div key={rev.id || rev._id} style={{ border: `1px solid ${C.border}`, borderRadius: '10px', padding: '0.85rem', background: C.bg, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '0.6rem' }}>
+                            <div>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+                                <span style={{ color: '#D97706', fontWeight: 700, fontSize: '0.85rem' }}>
+                                  {'★'.repeat(Number(rev.rating || 5))}
+                                </span>
+                                {rev.verified && (
+                                  <span style={{ fontSize: '0.68rem', background: '#ECFDF5', color: '#047857', padding: '2px 7px', borderRadius: '999px', fontWeight: 700 }}>
+                                    Verified Buyer
+                                  </span>
+                                )}
+                              </div>
+                              <p style={{ margin: '0.4rem 0', fontSize: '0.82rem', color: C.textPrimary, lineHeight: 1.45 }}>
+                                &ldquo;{rev.quote}&rdquo;
+                              </p>
+                              <div style={{ fontSize: '0.72rem', color: C.textSecondary }}>
+                                <strong>{rev.name}</strong> ({rev.city}) · {rev.productName || rev.product}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  await api.deleteReview(rev.id || rev._id);
+                                  setReviewsList(prev => prev.filter(item => (item.id || item._id) !== (rev.id || rev._id)));
+                                  onShowToast?.('Review removed', '✓');
+                                  onProductCatalogUpdated?.();
+                                } catch (err) {
+                                  onShowToast?.(err.message || 'Could not remove review', '!');
+                                }
+                              }}
+                              style={{ alignSelf: 'flex-end', background: '#FEF2F2', color: '#B91C1C', border: '1px solid #FECACA', padding: '0.28rem 0.65rem', borderRadius: '6px', fontSize: '0.72rem', fontWeight: 700, cursor: 'pointer' }}
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
                 </div>
               )}
 
@@ -5041,6 +5162,87 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                         </button>
                       </form>
                     </div>
+
+                    {/* Razorpay Webhook & Live Integration Diagnostics Card */}
+                    <div style={{ background: C.surface, padding: '1.75rem', borderRadius: '14px', border: `1px solid ${C.border}`, gridColumn: '1 / -1' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '0.85rem' }}>
+                        <div>
+                          <h4 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: C.navy }}>
+                            Razorpay Webhook &amp; System Diagnostics
+                          </h4>
+                          <span style={{ fontSize: '0.78rem', color: C.textSecondary }}>
+                            Live verification of database latency, Razorpay gateway/webhook keys, Shiprocket sync &amp; email service
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={fetchDiagnosticsAdmin}
+                          disabled={loadingDiagnostics}
+                          style={{ background: C.navy, color: '#FFFFFF', border: 'none', padding: '0.5rem 0.95rem', borderRadius: '8px', fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer' }}
+                        >
+                          {loadingDiagnostics ? 'Checking...' : '↻ Run Diagnostics'}
+                        </button>
+                      </div>
+
+                      {(() => {
+                        const rzp = diagnosticsData?.services?.razorpay || {};
+                        const sr = diagnosticsData?.services?.shiprocket || {};
+                        const em = diagnosticsData?.services?.email || {};
+                        const db = diagnosticsData?.database || {};
+                        const webhookUrl = rzp.webhookEndpointUrl || 'https://simpleco.onrender.com/api/payment/webhook';
+
+                        return (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '0.75rem' }}>
+                              <div style={{ padding: '0.85rem', borderRadius: '10px', border: `1px solid ${C.border}`, background: C.bg }}>
+                                <div style={{ fontSize: '0.72rem', fontWeight: 700, color: C.textSecondary, textTransform: 'uppercase' }}>Razorpay API Gateway</div>
+                                <div style={{ fontSize: '0.92rem', fontWeight: 800, color: rzp.configured ? C.success : C.danger, marginTop: '4px' }}>
+                                  {rzp.configured ? `● Connected (${String(rzp.mode || 'live').toUpperCase()})` : '● Not Configured'}
+                                </div>
+                              </div>
+                              <div style={{ padding: '0.85rem', borderRadius: '10px', border: `1px solid ${C.border}`, background: C.bg }}>
+                                <div style={{ fontSize: '0.72rem', fontWeight: 700, color: C.textSecondary, textTransform: 'uppercase' }}>Webhook Secret (RAZORPAY_WEBHOOK_SECRET)</div>
+                                <div style={{ fontSize: '0.92rem', fontWeight: 800, color: rzp.webhookSecretConfigured ? C.success : '#B45309', marginTop: '4px' }}>
+                                  {rzp.webhookSecretConfigured ? '● Verified & Active' : '⚠ Missing on Server'}
+                                </div>
+                              </div>
+                              <div style={{ padding: '0.85rem', borderRadius: '10px', border: `1px solid ${C.border}`, background: C.bg }}>
+                                <div style={{ fontSize: '0.72rem', fontWeight: 700, color: C.textSecondary, textTransform: 'uppercase' }}>MongoDB &amp; Latency</div>
+                                <div style={{ fontSize: '0.92rem', fontWeight: 800, color: db.status === 'connected' ? C.success : C.navy, marginTop: '4px' }}>
+                                  {db.status || 'Checking...'} {db.latencyMs !== null && db.latencyMs !== undefined ? `(${db.latencyMs}ms)` : ''}
+                                </div>
+                              </div>
+                              <div style={{ padding: '0.85rem', borderRadius: '10px', border: `1px solid ${C.border}`, background: C.bg }}>
+                                <div style={{ fontSize: '0.72rem', fontWeight: 700, color: C.textSecondary, textTransform: 'uppercase' }}>Email &amp; Shiprocket</div>
+                                <div style={{ fontSize: '0.86rem', fontWeight: 700, color: C.navy, marginTop: '4px' }}>
+                                  Email: {em.configured ? `✓ (${em.provider})` : '✗ Off'} · SR: {sr.configured ? '✓ Active' : '✗ Off'}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.6rem', background: '#F8FAFC', border: `1px solid ${C.border}`, padding: '0.75rem 1rem', borderRadius: '8px' }}>
+                              <div style={{ fontSize: '0.78rem', color: C.textPrimary }}>
+                                <strong>Razorpay Webhook Endpoint:</strong> <code style={{ background: '#E2E8F0', padding: '2px 6px', borderRadius: '4px' }}>{webhookUrl}</code>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  try {
+                                    await navigator.clipboard.writeText(webhookUrl);
+                                    onShowToast?.('Webhook URL copied for Razorpay Dashboard', '✓');
+                                  } catch {
+                                    onShowToast?.(webhookUrl, '✓');
+                                  }
+                                }}
+                                style={{ padding: '0.38rem 0.8rem', borderRadius: '6px', border: `1px solid ${C.border}`, background: '#FFFFFF', fontSize: '0.74rem', fontWeight: 700, cursor: 'pointer' }}
+                              >
+                                Copy Endpoint URL
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })()}
+                    </div>
                   </div>
 
                 </div>
@@ -5118,23 +5320,25 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
               {/* VIEW 10: BIRTHDAY CARD STUDIO */}
               {/* ============================================================= */}
               {activeNav === 'birthday_cards' && (
-                <BirthdayCardStudio
-                  key={birthdayCardPreset ? `${birthdayCardPreset.toName}-${birthdayCardPreset.orderId || 'cust'}` : 'default'}
-                  customers={customersList}
-                  orders={orders}
-                  coupons={coupons}
-                  initialPreset={birthdayCardPreset}
-                  savedCustomTemplates={settings.customBirthdayTemplates || []}
-                  savedCustomEmblems={settings.customBirthdayEmblems || []}
-                  onCustomTemplatesSaved={(nextList) =>
-                    setSettings(prev => ({ ...prev, customBirthdayTemplates: nextList }))
-                  }
-                  onCustomEmblemsSaved={(nextList) =>
-                    setSettings(prev => ({ ...prev, customBirthdayEmblems: nextList }))
-                  }
-                  onShowToast={onShowToast}
-                  C={C}
-                />
+                <Suspense fallback={<div style={{ padding: '2rem', color: C.textSecondary }}>Loading Birthday Card Studio...</div>}>
+                  <BirthdayCardStudio
+                    key={birthdayCardPreset ? `${birthdayCardPreset.toName}-${birthdayCardPreset.orderId || 'cust'}` : 'default'}
+                    customers={customersList}
+                    orders={orders}
+                    coupons={coupons}
+                    initialPreset={birthdayCardPreset}
+                    savedCustomTemplates={settings.customBirthdayTemplates || []}
+                    savedCustomEmblems={settings.customBirthdayEmblems || []}
+                    onCustomTemplatesSaved={(nextList) =>
+                      setSettings(prev => ({ ...prev, customBirthdayTemplates: nextList }))
+                    }
+                    onCustomEmblemsSaved={(nextList) =>
+                      setSettings(prev => ({ ...prev, customBirthdayEmblems: nextList }))
+                    }
+                    onShowToast={onShowToast}
+                    C={C}
+                  />
+                </Suspense>
               )}
 
             </div>

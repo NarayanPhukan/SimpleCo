@@ -821,6 +821,62 @@ export const api = {
     });
     if (!res.ok) throw new Error('Failed to create notification');
     return res.json();
+  },
+
+  // Reviews (Global MongoDB collector reviews)
+  async getReviews(params = {}) {
+    const query = new URLSearchParams();
+    if (params.productId) query.append('productId', params.productId);
+    if (params.productName) query.append('productName', params.productName);
+    if (params.limit) query.append('limit', params.limit);
+    const qs = query.toString();
+    const res = await requestWithFallback(`/reviews${qs ? `?${qs}` : ''}`, {
+      authScope: 'auto'
+    });
+    if (!res.ok) throw new Error('Failed to load customer reviews');
+    return res.json();
+  },
+
+  async createReview(payload) {
+    const res = await requestWithFallback('/reviews', {
+      method: 'POST',
+      authScope: 'customer',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.message || 'Failed to publish review');
+    return data;
+  },
+
+  async deleteReview(id) {
+    const res = await requestWithFallback(`/reviews/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      authScope: 'admin'
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.message || 'Failed to delete review');
+    return data;
+  },
+
+  async fetchOrderInvoiceHtml(orderId) {
+    const res = await requestWithFallback(`/orders/${encodeURIComponent(orderId)}/invoice`, {
+      authScope: 'auto'
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.message || 'Could not load order invoice');
+    }
+    return res.text();
+  },
+
+  async getSystemDiagnostics() {
+    const res = await requestWithFallback('/settings/diagnostics', {
+      authScope: 'admin'
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.message || 'Failed to run diagnostics');
+    return data;
   }
 };
 

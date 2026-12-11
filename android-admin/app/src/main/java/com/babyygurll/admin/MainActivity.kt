@@ -281,6 +281,9 @@ class MainActivity : ComponentActivity() {
                                     },
                                     onOpenMoreMenu = {
                                         navController.navigate(Screen.More.route)
+                                    },
+                                    onRecordUnlinkedPayment = { pay, prod, rName, phone, email, street, city, st, zip ->
+                                        viewModel.recordUnlinkedPayment(pay, prod, rName, phone, email, street, city, st, zip)
                                     }
                                 )
                             }
@@ -308,6 +311,10 @@ class MainActivity : ComponentActivity() {
                                     checklist = uiState.orderChecklistMap[orderId] ?: emptyMap(),
                                     onToggleChecklistItem = { id, task, isDone ->
                                         viewModel.toggleOrderChecklistItem(id, task, isDone)
+                                    },
+                                    pickups = uiState.shiprocketPickups,
+                                    onAdvanceWithPickup = { id, pickup ->
+                                        viewModel.advanceOrder(id, pickup)
                                     }
                                 )
                             }

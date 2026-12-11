@@ -205,7 +205,7 @@ function saveLocalCustomEmblems(list) {
   }
 }
 
-function processTemplateImageFile(file, maxDim = 1600) {
+function processTemplateImageFile(file, maxDim = 1200) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('Could not read image file.'));
@@ -235,7 +235,7 @@ function processTemplateImageFile(file, maxDim = 1600) {
         const isPng = file.type === 'image/png' || file.name.toLowerCase().endsWith('.png');
         const dataUrl = isPng
           ? offscreen.toDataURL('image/png')
-          : offscreen.toDataURL('image/jpeg', 0.88);
+          : offscreen.toDataURL('image/jpeg', 0.82);
         resolve({
           dataUrl,
           orientation: targetH >= targetW ? 'portrait' : 'landscape'

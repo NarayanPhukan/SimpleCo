@@ -26,6 +26,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.babyygurll.admin.data.model.Order
+import com.babyygurll.admin.data.model.Product
+import com.babyygurll.admin.data.model.UnlinkedRazorpayPayment
 import com.babyygurll.admin.ui.theme.*
 import com.babyygurll.admin.ui.viewmodel.AdminUiState
 import com.babyygurll.admin.util.AdminProductImage
@@ -42,7 +44,8 @@ fun OrdersScreen(
     onSelectOrder: (Order) -> Unit,
     onCreateManualOrder: () -> Unit = {},
     onOpenShippingChecker: () -> Unit = {},
-    onOpenMoreMenu: () -> Unit = {}
+    onOpenMoreMenu: () -> Unit = {},
+    onRecordUnlinkedPayment: (UnlinkedRazorpayPayment, Product, String, String, String, String, String, String, String) -> Unit = { _, _, _, _, _, _, _, _, _ -> }
 ) {
     val currencyFormat = remember {
         NumberFormat.getCurrencyInstance(Locale("en", "IN")).apply {
@@ -67,6 +70,7 @@ fun OrdersScreen(
 
     var isAscendingSort by remember { mutableStateOf(false) }
     var showNewOrderDialog by remember { mutableStateOf(false) }
+    var recoveringPayment by remember { mutableStateOf<UnlinkedRazorpayPayment?>(null) }
 
     // Sort filtered orders
     val sortedOrders = remember(state.filteredOrders, isAscendingSort) {
@@ -238,6 +242,55 @@ fun OrdersScreen(
                     }
                 }
 
+                // Unlinked Razorpay Payments Reconciliation Alert
+                if (state.unlinkedPayments.isNotEmpty()) {
+                    Surface(
+                        color = Color(0xFFFFFBEB),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFDE68A)),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "Captured Razorpay Payments Missing Order (${state.unlinkedPayments.size})",
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF92400E),
+                                fontSize = 13.sp
+                            )
+                            state.unlinkedPayments.take(3).forEach { pay ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "₹${pay.amountRupees.toInt()} · ${pay.email.ifBlank { pay.contact }}",
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 12.5.sp,
+                                            color = MidnightNavy
+                                        )
+                                        Text(
+                                            text = pay.id,
+                                            fontSize = 11.sp,
+                                            color = TextMuted
+                                        )
+                                    }
+                                    Button(
+                                        onClick = { recoveringPayment = pay },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                        modifier = Modifier.height(32.dp)
+                                    ) {
+                                        Text("Record", fontSize = 11.5.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Orders List
                 if (sortedOrders.isEmpty()) {
                     Box(
@@ -342,6 +395,49 @@ fun OrdersScreen(
                     }
                 }
             }
+        }
+    }
+
+    recoveringPayment?.let { pay ->
+        var recName by remember(pay.id) { mutableStateOf(pay.customerName.ifBlank { "Customer" }) }
+        var recPhone by remember(pay.id) { mutableStateOf(pay.contact) }
+        var recEmail by remember(pay.id) { mutableStateOf(pay.email) }
+        var recStreet by remember(pay.id) { mutableStateOf("") }
+        var recCity by remember(pay.id) { mutableStateOf("") }
+        var recState by remember(pay.id) { mutableStateOf("Assam") }
+        var recZip by remember(pay.id) { mutableStateOf("") }
+        val defaultProd = state.products.firstOrNull { it.price.toInt() == pay.amountRupees.toInt() }
+            ?: state.products.firstOrNull()
+
+        if (defaultProd != null) {
+            AlertDialog(
+                onDismissRequest = { recoveringPayment = null },
+                title = { Text("Record Razorpay ₹${pay.amountRupees.toInt()}", fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Item matched: ${defaultProd.name}", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                        OutlinedTextField(value = recName, onValueChange = { recName = it }, label = { Text("Customer Name") }, singleLine = true)
+                        OutlinedTextField(value = recPhone, onValueChange = { recPhone = it }, label = { Text("Phone") }, singleLine = true)
+                        OutlinedTextField(value = recEmail, onValueChange = { recEmail = it }, label = { Text("Email") }, singleLine = true)
+                        OutlinedTextField(value = recStreet, onValueChange = { recStreet = it }, label = { Text("Delivery Street") }, singleLine = true)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(value = recCity, onValueChange = { recCity = it }, label = { Text("City") }, modifier = Modifier.weight(1f), singleLine = true)
+                            OutlinedTextField(value = recZip, onValueChange = { recZip = it }, label = { Text("PIN") }, modifier = Modifier.weight(1f), singleLine = true)
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(onClick = {
+                        onRecordUnlinkedPayment(pay, defaultProd, recName, recPhone, recEmail, recStreet, recCity, recState, recZip)
+                        recoveringPayment = null
+                    }) {
+                        Text("Save Order")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { recoveringPayment = null }) { Text("Cancel") }
+                }
+            )
         }
     }
 

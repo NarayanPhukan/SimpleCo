@@ -62,6 +62,15 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
     private val _isLoadingNotifications = MutableStateFlow(false)
     val isLoadingNotifications = _isLoadingNotifications.asStateFlow()
 
+    // Global Collector Reviews State
+    private val _productReviews = MutableStateFlow<List<ProductReview>>(emptyList())
+    val productReviews = _productReviews.asStateFlow()
+
+    private val _isLoadingReviews = MutableStateFlow(false)
+    val isLoadingReviews = _isLoadingReviews.asStateFlow()
+
+    private var pendingDraftId: String? = null
+
     // Derived filtered and sorted products
     val products: StateFlow<List<Product>> = combine(
         _rawProducts,
@@ -585,6 +594,96 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
 
     suspend fun getRazorpayKey(): String {
         return orderRepo.getRazorpayKey()
+    }
+
+    suspend fun prepareCheckoutDraftForRazorpay(shippingAddress: ShippingAddress, razorpayOrderId: String): String? {
+        val userEmail = currentUser.value?.email ?: "guest@babyygurll.in"
+        val items = cartItems.value.map {
+            val variantDesc = it.selectedVariant?.name ?: it.selectedColor
+            mapOf(
+                "id" to (it.selectedVariant?.id ?: it.product.effectiveId),
+                "name" to if (variantDesc != null) "${it.product.name} ($variantDesc)" else it.product.name,
+                "color" to (it.selectedColor ?: it.selectedVariant?.color ?: "Default"),
+                "price" to it.unitPrice,
+                "quantity" to it.quantity,
+                "image" to (it.selectedVariant?.image?.ifBlank { null } ?: it.product.image)
+            )
+        }
+        val payload = mapOf(
+            "userEmail" to userEmail,
+            "customerName" to shippingAddress.recipientName,
+            "customerPhone" to shippingAddress.phone,
+            "shippingMethod" to if (cartShipping.value > 0.0) "standard" else "free",
+            "shippingAddress" to mapOf(
+                "recipientName" to shippingAddress.recipientName,
+                "phone" to shippingAddress.phone,
+                "street" to shippingAddress.street,
+                "city" to shippingAddress.city,
+                "state" to shippingAddress.state,
+                "zip" to shippingAddress.zip,
+                "country" to "India"
+            ),
+            "items" to items,
+            "razorpayOrderId" to razorpayOrderId,
+            "totals" to mapOf(
+                "subtotal" to cartSubtotal.value,
+                "shipping" to cartShipping.value,
+                "discount" to cartDiscount.value,
+                "total" to cartGrandTotal.value
+            )
+        )
+        val draftRes = orderRepo.preparePendingCheckout(payload)
+        val id = draftRes.getOrNull()
+        pendingDraftId = id
+        return id
+    }
+
+    fun attachPaymentToPendingDraft(razorpayOrderId: String, razorpayPaymentId: String) {
+        val draftId = pendingDraftId ?: return
+        viewModelScope.launch {
+            orderRepo.attachPaymentToPending(draftId, razorpayOrderId, razorpayPaymentId)
+        }
+    }
+
+    fun fetchProductReviews(productId: String, productName: String) {
+        viewModelScope.launch {
+            _isLoadingReviews.value = true
+            storeRepo.getReviews(productId = productId, productName = productName).onSuccess { list ->
+                _productReviews.value = list
+            }
+            _isLoadingReviews.value = false
+        }
+    }
+
+    fun submitProductReview(
+        productId: String,
+        productName: String,
+        name: String,
+        city: String,
+        rating: Int,
+        quote: String,
+        onDone: (Boolean) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val email = currentUser.value?.email ?: ""
+            val req = CreateReviewRequest(
+                productId = productId,
+                productName = productName,
+                name = name.trim(),
+                city = city.trim().ifBlank { "India" },
+                email = email,
+                rating = rating.coerceIn(1, 5),
+                quote = quote.trim()
+            )
+            storeRepo.createReview(req).onSuccess { saved ->
+                _productReviews.value = listOf(saved) + _productReviews.value
+                _eventMessage.emit("Thank you! Your review is now live for all collectors.")
+                onDone(true)
+            }.onFailure { err ->
+                _eventMessage.emit(err.message ?: "Could not publish review")
+                onDone(false)
+            }
+        }
     }
 
     fun fetchCustomerOrders(email: String? = null) {

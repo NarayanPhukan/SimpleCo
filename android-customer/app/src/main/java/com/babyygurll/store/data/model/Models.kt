@@ -420,4 +420,28 @@ data class CustomerNotificationsResponse(
     @SerializedName("data") val data: List<StoreNotification> = emptyList()
 )
 
+data class ProductReview(
+    @SerializedName("id") val id: String = "",
+    @SerializedName("_id") val mongoId: String? = null,
+    @SerializedName("productId") val productId: String = "",
+    @SerializedName("productName") val productName: String = "",
+    @SerializedName("name") val name: String = "",
+    @SerializedName("city") val city: String = "India",
+    @SerializedName("rating") val rating: Int = 5,
+    @SerializedName("quote") val quote: String = "",
+    @SerializedName("initials") val initials: String = "BG",
+    @SerializedName("verified") val verified: Boolean = false,
+    @SerializedName("createdAt") val createdAt: String? = null
+)
+
+data class CreateReviewRequest(
+    @SerializedName("productId") val productId: String,
+    @SerializedName("productName") val productName: String,
+    @SerializedName("name") val name: String,
+    @SerializedName("city") val city: String,
+    @SerializedName("email") val email: String = "",
+    @SerializedName("rating") val rating: Int,
+    @SerializedName("quote") val quote: String
+)
+
 

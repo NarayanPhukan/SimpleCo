@@ -37,6 +37,33 @@ interface StoreApiService {
         @Body req: OrderCreateRequest
     ): Response<ApiResponse<Order>>
 
+    @POST("orders/prepare")
+    suspend fun preparePendingCheckout(
+        @Body body: Map<String, @JvmSuppressWildcards Any?>
+    ): Response<ApiResponse<Map<String, Any?>>>
+
+    @POST("orders/attach-payment")
+    suspend fun attachPaymentToPending(
+        @Body body: Map<String, @JvmSuppressWildcards Any?>
+    ): Response<ApiResponse<Map<String, Any?>>>
+
+    @POST("orders/recover-pending")
+    suspend fun recoverPendingOrder(
+        @Body body: Map<String, @JvmSuppressWildcards Any?>
+    ): Response<ApiResponse<Order>>
+
+    @GET("reviews")
+    suspend fun getReviews(
+        @Query("productId") productId: String? = null,
+        @Query("productName") productName: String? = null,
+        @Query("limit") limit: Int = 20
+    ): Response<ApiResponse<List<ProductReview>>>
+
+    @POST("reviews")
+    suspend fun createReview(
+        @Body req: CreateReviewRequest
+    ): Response<ApiResponse<ProductReview>>
+
     @GET("orders")
     suspend fun getCustomerOrders(
         @Query("email") email: String

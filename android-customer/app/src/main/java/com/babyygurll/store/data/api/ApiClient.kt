@@ -39,11 +39,28 @@ object ApiClient {
                 level = HttpLoggingInterceptor.Level.BASIC
             }
 
+            val authInterceptor = okhttp3.Interceptor { chain ->
+                val userToken = context
+                    .getSharedPreferences("babyygurll_user_prefs", Context.MODE_PRIVATE)
+                    .getString("auth_jwt_token", "")
+                    .orEmpty()
+                val original = chain.request()
+                val req = if (userToken.isNotBlank() && original.header("Authorization") == null) {
+                    original.newBuilder()
+                        .header("Authorization", "Bearer $userToken")
+                        .build()
+                } else {
+                    original
+                }
+                chain.proceed(req)
+            }
+
             val client = OkHttpClient.Builder()
                 .connectTimeout(60, TimeUnit.SECONDS)
                 .readTimeout(60, TimeUnit.SECONDS)
                 .writeTimeout(60, TimeUnit.SECONDS)
                 .retryOnConnectionFailure(true)
+                .addInterceptor(authInterceptor)
                 .addInterceptor(logging)
                 .build()
 

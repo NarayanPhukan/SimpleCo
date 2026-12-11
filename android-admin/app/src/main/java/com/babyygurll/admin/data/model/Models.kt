@@ -6,6 +6,7 @@ import com.google.gson.annotations.SerializedName
 data class ApiResponse<T>(
     @SerializedName("success") val success: Boolean,
     @SerializedName("message") val message: String? = null,
+    @SerializedName("token") val token: String? = null,
     @SerializedName("count") val count: Int? = null,
     @SerializedName("data") val data: T? = null
 )
@@ -568,6 +569,28 @@ data class NotificationsResponse(
     @SerializedName("count") val count: Int = 0,
     @SerializedName("unreadCount") val unreadCount: Int = 0,
     @SerializedName("data") val data: List<AdminNotification> = emptyList()
+)
+
+data class ShiprocketPickup(
+    @SerializedName("id") val id: String? = null,
+    @SerializedName("pickup_location") val pickupLocation: String = "",
+    @SerializedName("name") val name: String = "",
+    @SerializedName("city") val city: String = "",
+    @SerializedName("state") val state: String = "",
+    @SerializedName("pin_code") val pinCode: String = "",
+    @SerializedName("phone") val phone: String = "",
+    @SerializedName("is_primary_location") val isPrimaryLocation: Boolean = false
+)
+
+data class UnlinkedRazorpayPayment(
+    @SerializedName("id") val id: String = "",
+    @SerializedName("orderId") val orderId: String? = null,
+    @SerializedName("amountRupees") val amountRupees: Double = 0.0,
+    @SerializedName("email") val email: String = "",
+    @SerializedName("contact") val contact: String = "",
+    @SerializedName("method") val method: String = "",
+    @SerializedName("customerName") val customerName: String = "",
+    @SerializedName("createdAt") val createdAt: String? = null
 )
 
 data class CreateNotificationRequest(

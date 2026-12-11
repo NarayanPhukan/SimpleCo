@@ -13,9 +13,13 @@ class AdminRepository(
     suspend fun verifyPassword(password: String): Result<Boolean> = withContext(Dispatchers.IO) {
         try {
             val response = api.verifyAdmin(VerifyAdminRequest(password))
-            if (response.isSuccessful && response.body()?.success == true) {
+            val body = response.body()
+            if (response.isSuccessful && body?.success == true) {
                 prefs.isLoggedIn = true
                 prefs.savedAdminPin = password
+                if (!body.token.isNullOrBlank()) {
+                    prefs.adminToken = body.token
+                }
                 Result.success(true)
             } else {
                 val errorMsg = response.errorBody()?.string() ?: "Invalid administrator credentials"
@@ -23,6 +27,23 @@ class AdminRepository(
             }
         } catch (e: Exception) {
             Result.failure(Exception("Cannot reach server at ${prefs.serverUrl}. ${e.localizedMessage ?: "Check connection."}"))
+        }
+    }
+
+    suspend fun exchangeFirebaseAdminToken(idToken: String): Result<Boolean> = withContext(Dispatchers.IO) {
+        try {
+            val response = api.verifyAdminGoogle(mapOf("idToken" to idToken))
+            val body = response.body()
+            if (response.isSuccessful && body?.success == true) {
+                if (!body.token.isNullOrBlank()) {
+                    prefs.adminToken = body.token
+                }
+                Result.success(true)
+            } else {
+                Result.failure(Exception(body?.message ?: "Backend admin verification declined"))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
         }
     }
 
@@ -149,14 +170,59 @@ class AdminRepository(
         }
     }
 
-    suspend fun advanceOrderStage(orderId: String): Result<Order> = withContext(Dispatchers.IO) {
+    suspend fun advanceOrderStage(orderId: String, pickupLocation: String? = null): Result<Order> = withContext(Dispatchers.IO) {
         try {
-            val response = api.advanceOrderStage(orderId)
+            val bodyMap = if (!pickupLocation.isNullOrBlank()) {
+                mapOf("shiprocketPickupLocation" to pickupLocation)
+            } else emptyMap()
+            val response = api.advanceOrderStage(orderId, bodyMap)
             val body = response.body()
             if (response.isSuccessful && body?.data != null) {
                 Result.success(body.data)
             } else {
                 Result.failure(Exception(body?.message ?: "Failed to advance stage"))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchShiprocketPickups(): Result<List<ShiprocketPickup>> = withContext(Dispatchers.IO) {
+        try {
+            val response = api.getShiprocketPickups()
+            val body = response.body()
+            if (response.isSuccessful && body?.data != null) {
+                Result.success(body.data)
+            } else {
+                Result.failure(Exception(body?.message ?: "Failed to load Shiprocket pickup points"))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchUnlinkedPayments(): Result<List<UnlinkedRazorpayPayment>> = withContext(Dispatchers.IO) {
+        try {
+            val response = api.getUnlinkedRazorpayPayments()
+            val body = response.body()
+            if (response.isSuccessful && body?.data != null) {
+                Result.success(body.data)
+            } else {
+                Result.failure(Exception(body?.message ?: "Failed to fetch unlinked Razorpay payments"))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun recordUnlinkedPayment(payload: Map<String, Any?>): Result<Order> = withContext(Dispatchers.IO) {
+        try {
+            val response = api.recordRazorpayPayment(payload)
+            val body = response.body()
+            if (response.isSuccessful && body?.data != null) {
+                Result.success(body.data)
+            } else {
+                Result.failure(Exception(body?.message ?: "Failed to record Razorpay payment as order"))
             }
         } catch (e: Exception) {
             Result.failure(e)

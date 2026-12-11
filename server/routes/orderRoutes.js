@@ -11,6 +11,7 @@ const {
   getShiprocketPickupAddresses,
   getOrders,
   getOrderById,
+  getOrderInvoice,
   advanceOrderStage,
   updateOrderStatus,
   requestOrderReturn,
@@ -29,6 +30,7 @@ router.post('/record-razorpay-payment', requireAdmin, recordUnlinkedRazorpayPaym
 router.post('/track-verified', trackOrderWithOtp);
 router.post('/', createOrder);
 router.get('/', requireAuth, getOrders);
+router.get('/:orderId/invoice', requireAuth, getOrderInvoice);
 router.get('/:orderId', requireAuth, getOrderById);
 
 // Support both POST and PATCH for advance stage (Admin only)

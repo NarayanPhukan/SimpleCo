@@ -50,12 +50,26 @@ object NetworkModule {
         }
     }
 
+    private val authInterceptor = Interceptor { chain ->
+        val token = preferencesManager.adminToken
+        val original = chain.request()
+        val req = if (token.isNotBlank() && original.header("Authorization") == null) {
+            original.newBuilder()
+                .header("Authorization", "Bearer $token")
+                .build()
+        } else {
+            original
+        }
+        chain.proceed(req)
+    }
+
     private val okHttpClient by lazy {
         val logging = HttpLoggingInterceptor().apply {
             level = HttpLoggingInterceptor.Level.BODY
         }
 
         OkHttpClient.Builder()
+            .addInterceptor(authInterceptor)
             .addInterceptor(errorDetectionInterceptor)
             .addInterceptor(logging)
             .connectTimeout(60, TimeUnit.SECONDS)

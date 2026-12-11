@@ -42,6 +42,8 @@ data class AdminUiState(
     val selectedOrder: Order? = null,
     val orderNotesMap: Map<String, List<String>> = emptyMap(),
     val orderChecklistMap: Map<String, Map<String, Boolean>> = emptyMap(),
+    val shiprocketPickups: List<ShiprocketPickup> = emptyList(),
+    val unlinkedPayments: List<UnlinkedRazorpayPayment> = emptyList(),
 
     // Customers
     val customers: List<Customer> = emptyList(),
@@ -146,6 +148,9 @@ class AdminViewModel : ViewModel() {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             val result = FirebaseAuthManager.signIn(email, pass)
             result.onSuccess { user ->
+                FirebaseAuthManager.getIdToken()?.let { idTok ->
+                    repository.exchangeFirebaseAdminToken(idTok)
+                }
                 prefs.isLoggedIn = true
                 prefs.adminEmail = user.email ?: email
                 prefs.authProvider = "firebase"
@@ -178,6 +183,9 @@ class AdminViewModel : ViewModel() {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             val result = FirebaseAuthManager.createAccount(email, pass)
             result.onSuccess { user ->
+                FirebaseAuthManager.getIdToken()?.let { idTok ->
+                    repository.exchangeFirebaseAdminToken(idTok)
+                }
                 prefs.isLoggedIn = true
                 prefs.adminEmail = user.email ?: email
                 prefs.authProvider = "firebase"
@@ -275,6 +283,78 @@ class AdminViewModel : ViewModel() {
         fetchDiagnostics()
         fetchRefunds()
         fetchNotifications()
+        fetchShiprocketPickups()
+        fetchUnlinkedPayments()
+    }
+
+    fun fetchShiprocketPickups() {
+        viewModelScope.launch {
+            repository.fetchShiprocketPickups().onSuccess { pickups ->
+                _uiState.update { it.copy(shiprocketPickups = pickups) }
+            }
+        }
+    }
+
+    fun fetchUnlinkedPayments() {
+        viewModelScope.launch {
+            repository.fetchUnlinkedPayments().onSuccess { list ->
+                _uiState.update { it.copy(unlinkedPayments = list) }
+            }
+        }
+    }
+
+    fun recordUnlinkedPayment(
+        payment: UnlinkedRazorpayPayment,
+        product: Product,
+        recipientName: String,
+        phone: String,
+        email: String,
+        street: String,
+        city: String,
+        state: String,
+        zip: String
+    ) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true) }
+            val payload = mapOf(
+                "razorpayPaymentId" to payment.id,
+                "razorpayOrderId" to (payment.orderId ?: ""),
+                "userEmail" to email.trim().lowercase(),
+                "shippingMethod" to "standard",
+                "shippingAddress" to mapOf(
+                    "recipientName" to recipientName.trim().ifBlank { "Customer" },
+                    "phone" to phone.trim(),
+                    "street" to street.trim(),
+                    "city" to city.trim(),
+                    "state" to state.trim().ifBlank { "India" },
+                    "zip" to zip.trim(),
+                    "country" to "India"
+                ),
+                "items" to listOf(
+                    mapOf(
+                        "id" to product.id,
+                        "name" to product.name,
+                        "color" to (product.colors.firstOrNull()?.name ?: "Default"),
+                        "quantity" to 1,
+                        "price" to product.price,
+                        "image" to product.resolvedPrimaryImage
+                    )
+                ),
+                "totals" to mapOf(
+                    "subtotal" to product.price,
+                    "shippingFee" to (payment.amountRupees - product.price).coerceAtLeast(0.0),
+                    "total" to payment.amountRupees
+                )
+            )
+            repository.recordUnlinkedPayment(payload).onSuccess { ord ->
+                _eventMessage.emit("Recorded Razorpay payment into Order #${ord.orderId} ✓")
+                fetchDashboardAndOrders()
+                fetchUnlinkedPayments()
+            }.onFailure { err ->
+                _uiState.update { it.copy(isLoading = false) }
+                _eventMessage.emit(err.message ?: "Could not record Razorpay payment")
+            }
+        }
     }
 
     // Orders & Dashboard
@@ -648,9 +728,9 @@ class AdminViewModel : ViewModel() {
         }
     }
 
-    fun advanceOrder(orderId: String) {
+    fun advanceOrder(orderId: String, pickupLocation: String? = null) {
         viewModelScope.launch {
-            val result = repository.advanceOrderStage(orderId)
+            val result = repository.advanceOrderStage(orderId, pickupLocation)
             result.onSuccess { updated ->
                 _eventMessage.emit("Order #${updated.orderId} advanced to: ${updated.statusLabel}")
                 fetchDashboardAndOrders()

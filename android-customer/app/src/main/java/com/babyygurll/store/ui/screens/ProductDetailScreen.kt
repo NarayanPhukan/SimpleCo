@@ -48,6 +48,13 @@ fun ProductDetailScreen(
     val context = LocalContext.current
     val wishlistIds by viewModel.wishlistIds.collectAsState()
     val isWishlisted = wishlistIds.contains(product.effectiveId)
+    val reviews by viewModel.productReviews.collectAsState()
+    val currentUser by viewModel.currentUser.collectAsState()
+    var showReviewModal by remember { mutableStateOf(false) }
+
+    LaunchedEffect(product.effectiveId, product.name) {
+        viewModel.fetchProductReviews(product.effectiveId, product.name)
+    }
 
     val variants = remember(product) { product.effectiveVariants }
     var selectedVariantIndex by remember(product.effectiveId) { mutableIntStateOf(0) }
@@ -437,7 +444,12 @@ fun ProductDetailScreen(
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "${product.rating} (${product.reviewsCount.coerceAtLeast(24)} reviews)",
+                            text = if (reviews.isNotEmpty()) {
+                                val avg = reviews.map { it.rating }.average()
+                                String.format("%.1f (%d reviews)", avg, reviews.size)
+                            } else {
+                                "${product.rating} (${product.reviewsCount} reviews)"
+                            },
                             fontSize = 13.sp,
                             color = TextSecondary,
                             fontWeight = FontWeight.Medium
@@ -619,9 +631,132 @@ fun ProductDetailScreen(
                     Text("💬 Chat with Crafter on WhatsApp", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 }
 
+                // Customer Reviews Section
+                Spacer(modifier = Modifier.height(22.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Collector Reviews (${reviews.size})",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = BrandDarkNavy
+                    )
+                    TextButton(onClick = { showReviewModal = true }) {
+                        Text("Write a Review", fontWeight = FontWeight.Bold, color = BrandPrimary)
+                    }
+                }
+                if (reviews.isEmpty()) {
+                    Text(
+                        text = "No collector notes yet for this piece. Share yours first!",
+                        fontSize = 13.sp,
+                        color = TextSecondary
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        reviews.take(6).forEach { rev ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = BrandBackground,
+                                border = BorderStroke(1.dp, SurfaceBorder),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = "★".repeat(rev.rating.coerceIn(1, 5)),
+                                            color = Color(0xFFD97706),
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        if (rev.verified) {
+                                            Text(
+                                                text = "Verified Buyer",
+                                                color = Color(0xFF166534),
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = "\"${rev.quote}\"",
+                                        fontSize = 13.sp,
+                                        color = BrandDarkNavy
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = "${rev.name} · ${rev.city}",
+                                        fontSize = 11.5.sp,
+                                        color = TextSecondary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 Spacer(modifier = Modifier.height(20.dp))
             }
         }
+    }
+
+    if (showReviewModal) {
+        var rName by remember { mutableStateOf(currentUser?.name.orEmpty()) }
+        var rCity by remember { mutableStateOf("") }
+        var rQuote by remember { mutableStateOf("") }
+        var rRating by remember { mutableIntStateOf(5) }
+        AlertDialog(
+            onDismissRequest = { showReviewModal = false },
+            title = { Text("Share Your Review", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        (1..5).forEach { star ->
+                            IconButton(
+                                onClick = { rRating = star },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Star,
+                                    contentDescription = "$star stars",
+                                    tint = if (star <= rRating) Color(0xFFF59E0B) else Color(0xFFCBD5E1)
+                                )
+                            }
+                        }
+                    }
+                    OutlinedTextField(value = rName, onValueChange = { rName = it }, label = { Text("Your Name") }, singleLine = true)
+                    OutlinedTextField(value = rCity, onValueChange = { rCity = it }, label = { Text("City") }, singleLine = true)
+                    OutlinedTextField(value = rQuote, onValueChange = { rQuote = it }, label = { Text("Your Review") }, minLines = 3)
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (rName.isNotBlank() && rQuote.isNotBlank()) {
+                            viewModel.submitProductReview(
+                                productId = product.effectiveId,
+                                productName = product.name,
+                                name = rName,
+                                city = rCity,
+                                rating = rRating,
+                                quote = rQuote
+                            ) { ok -> if (ok) showReviewModal = false }
+                        }
+                    }
+                ) {
+                    Text("Publish")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showReviewModal = false }) { Text("Cancel") }
+            }
+        )
     }
 }
 
