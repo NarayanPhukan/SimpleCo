@@ -8,16 +8,151 @@ const isLocalhost = typeof window !== 'undefined' &&
 export const API_BASE = isLocalhost ? '/api' : ((typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_URL) || CLOUD_API_BASE);
 
 const ADMIN_TOKEN_KEY = 'bgc_admin_token';
+const ADMIN_AUTH_KEY = 'bgc_admin_auth';
+const ADMIN_PROFILE_KEY = 'bgc_admin_profile';
 const CUSTOMER_TOKEN_KEY = 'bgc_auth_token_v2';
+
+function readPersistentItem(key) {
+  if (typeof window === 'undefined') return '';
+  try {
+    const localVal = localStorage.getItem(key);
+    if (localVal) return localVal;
+    const sessVal = sessionStorage.getItem(key);
+    if (sessVal) {
+      try {
+        localStorage.setItem(key, sessVal);
+      } catch {}
+      return sessVal;
+    }
+  } catch {}
+  return '';
+}
+
+export function decodeJwtPayload(token) {
+  try {
+    const raw = String(token || '').trim();
+    const parts = raw.split('.');
+    if (parts.length !== 3) return null;
+    const base64Url = parts[1];
+    const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=');
+    const jsonStr =
+      typeof globalThis !== 'undefined' && typeof globalThis.atob === 'function'
+        ? decodeURIComponent(
+            Array.prototype.map
+              .call(globalThis.atob(padded), (c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
+              .join('')
+          )
+        : '';
+    return jsonStr ? JSON.parse(jsonStr) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function isActiveJwt(token, requiredRole = null) {
+  const payload = decodeJwtPayload(token);
+  if (!payload || typeof payload !== 'object') return false;
+  if (payload.exp && Number(payload.exp) * 1000 <= Date.now()) return false;
+  if (requiredRole && payload.role !== requiredRole) return false;
+  return true;
+}
+
+export function saveAdminSession(token, profile) {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(ADMIN_AUTH_KEY, 'true');
+    sessionStorage.setItem(ADMIN_AUTH_KEY, 'true');
+    if (token) {
+      localStorage.setItem(ADMIN_TOKEN_KEY, token);
+      sessionStorage.setItem(ADMIN_TOKEN_KEY, token);
+    }
+    if (profile && typeof profile === 'object') {
+      const serialized = JSON.stringify(profile);
+      localStorage.setItem(ADMIN_PROFILE_KEY, serialized);
+      sessionStorage.setItem(ADMIN_PROFILE_KEY, serialized);
+    }
+  } catch {}
+}
+
+export function clearAdminSession() {
+  if (typeof window === 'undefined') return;
+  [ADMIN_TOKEN_KEY, ADMIN_AUTH_KEY, ADMIN_PROFILE_KEY].forEach((k) => {
+    try {
+      localStorage.removeItem(k);
+    } catch {}
+    try {
+      sessionStorage.removeItem(k);
+    } catch {}
+  });
+}
+
+export function getValidAdminSession() {
+  if (typeof window === 'undefined') {
+    return { isAuthenticated: false, token: '', profile: null };
+  }
+  try {
+    const adminTok = readPersistentItem(ADMIN_TOKEN_KEY);
+    const custTok = localStorage.getItem(CUSTOMER_TOKEN_KEY) || '';
+    const activeToken = isActiveJwt(adminTok, 'admin')
+      ? adminTok
+      : isActiveJwt(custTok, 'admin')
+      ? custTok
+      : '';
+
+    if (!activeToken) {
+      return { isAuthenticated: false, token: '', profile: null };
+    }
+
+    const payload = decodeJwtPayload(activeToken) || {};
+    let profile = null;
+    try {
+      const rawProf = readPersistentItem(ADMIN_PROFILE_KEY);
+      if (rawProf) profile = JSON.parse(rawProf);
+    } catch {}
+    if (!profile) {
+      try {
+        const rawUser = localStorage.getItem('bgc_auth_user_v2');
+        if (rawUser) {
+          const parsedUser = JSON.parse(rawUser);
+          if (parsedUser && (parsedUser.isAdmin || parsedUser.email === payload.email)) {
+            profile = { email: parsedUser.email, name: parsedUser.name || payload.name || 'Tanaya Narayan' };
+          }
+        }
+      } catch {}
+    }
+    if (!profile) {
+      profile = {
+        email: payload.email || '',
+        name: payload.name || 'BabyyGurll Studio'
+      };
+    }
+
+    // Ensure token & auth flag are promoted into persistent localStorage across reloads
+    saveAdminSession(activeToken, profile);
+    return { isAuthenticated: true, token: activeToken, profile };
+  } catch {
+    return { isAuthenticated: false, token: '', profile: null };
+  }
+}
 
 export function getStoredToken(scope = 'auto') {
   if (typeof window === 'undefined') return '';
   try {
-    const adminTok = sessionStorage.getItem(ADMIN_TOKEN_KEY) || '';
+    const adminTok = readPersistentItem(ADMIN_TOKEN_KEY);
     const custTok = localStorage.getItem(CUSTOMER_TOKEN_KEY) || '';
-    if (scope === 'admin') return adminTok || custTok;
-    if (scope === 'customer') return custTok || adminTok;
-    return adminTok || custTok;
+    if (scope === 'admin') {
+      if (isActiveJwt(adminTok, 'admin')) return adminTok;
+      if (isActiveJwt(custTok, 'admin')) return custTok;
+      return isActiveJwt(adminTok) ? adminTok : '';
+    }
+    if (scope === 'customer') {
+      if (isActiveJwt(custTok)) return custTok;
+      return isActiveJwt(adminTok) ? adminTok : '';
+    }
+    if (isActiveJwt(adminTok)) return adminTok;
+    if (isActiveJwt(custTok)) return custTok;
+    return adminTok || custTok || '';
   } catch {
     return '';
   }
@@ -62,12 +197,11 @@ export async function requestWithFallback(path, options = {}) {
     const isVerifyEndpoint = /^\/(settings\/verify-admin|auth\/(login|register|google))/.test(path);
     if (!isVerifyEndpoint) {
       if (authScope === 'admin') {
-        try {
-          sessionStorage.removeItem(ADMIN_TOKEN_KEY);
-          sessionStorage.removeItem('bgc_admin_auth');
-          sessionStorage.removeItem('bgc_admin_profile');
-        } catch {}
-        window.dispatchEvent(new Event('bgc:admin-session-expired'));
+        const currentAdminTok = getStoredToken('admin');
+        if (!token || !currentAdminTok || token === currentAdminTok) {
+          clearAdminSession();
+          window.dispatchEvent(new Event('bgc:admin-session-expired'));
+        }
       } else if (authScope === 'customer') {
         try {
           localStorage.removeItem(CUSTOMER_TOKEN_KEY);
@@ -164,7 +298,9 @@ export const api = {
     if (data?.token && typeof window !== 'undefined') {
       try {
         localStorage.setItem(CUSTOMER_TOKEN_KEY, data.token);
-        if (data.isAdmin) sessionStorage.setItem(ADMIN_TOKEN_KEY, data.token);
+        if (data.isAdmin || isActiveJwt(data.token, 'admin')) {
+          saveAdminSession(data.token, data.user || data.data);
+        }
       } catch {}
     }
     return data;
@@ -184,7 +320,9 @@ export const api = {
     if (data?.token && typeof window !== 'undefined') {
       try {
         localStorage.setItem(CUSTOMER_TOKEN_KEY, data.token);
-        if (data.isAdmin) sessionStorage.setItem(ADMIN_TOKEN_KEY, data.token);
+        if (data.isAdmin || isActiveJwt(data.token, 'admin')) {
+          saveAdminSession(data.token, data.user || data.data);
+        }
       } catch {}
     }
     return data;
@@ -664,9 +802,7 @@ export const api = {
     }
     const data = await res.json();
     if (data?.token && typeof window !== 'undefined') {
-      try {
-        sessionStorage.setItem(ADMIN_TOKEN_KEY, data.token);
-      } catch {}
+      saveAdminSession(data.token, data.admin);
     }
     return data;
   },
@@ -683,9 +819,7 @@ export const api = {
       throw new Error(data.message || 'Google account is not authorized for Studio Portal.');
     }
     if (data?.token && typeof window !== 'undefined') {
-      try {
-        sessionStorage.setItem(ADMIN_TOKEN_KEY, data.token);
-      } catch {}
+      saveAdminSession(data.token, data.admin);
     }
     return data;
   },

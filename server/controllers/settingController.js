@@ -247,12 +247,15 @@ exports.verifyAdmin = async (req, res) => {
 
     if (passwordMatches && emailMatches) {
       const adminEmail = configuredEmail || cleanInputEmail;
-      const token = signAuthToken({
-        sub: adminEmail,
-        email: adminEmail,
-        role: 'admin',
-        name: 'Tanaya Narayan'
-      });
+      const token = signAuthToken(
+        {
+          sub: adminEmail,
+          email: adminEmail,
+          role: 'admin',
+          name: 'Tanaya Narayan'
+        },
+        30 * 24 * 60 * 60
+      );
       return res.json({
         success: true,
         message: 'Admin verified successfully',
@@ -316,12 +319,15 @@ exports.verifyAdminGoogle = async (req, res) => {
     }
 
     const adminName = payload.name || 'BabyyGurll Studio';
-    const token = signAuthToken({
-      sub: payload.sub || cleanEmail,
-      email: cleanEmail,
-      role: 'admin',
-      name: adminName
-    });
+    const token = signAuthToken(
+      {
+        sub: payload.sub || cleanEmail,
+        email: cleanEmail,
+        role: 'admin',
+        name: adminName
+      },
+      30 * 24 * 60 * 60
+    );
 
     return res.json({
       success: true,

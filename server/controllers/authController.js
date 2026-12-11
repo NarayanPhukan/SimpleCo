@@ -11,15 +11,36 @@ function sanitizeUser(user) {
   return obj;
 }
 
+const ADMIN_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;
+
+function isConfiguredAdminEmail(email) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail) return false;
+  const adminEmail = String(process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+  const envGoogleEmails = String(process.env.ADMIN_GOOGLE_EMAILS || '')
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+  const allowed = new Set([
+    'babygurlcrochet@gmail.com',
+    ...envGoogleEmails,
+    ...(adminEmail ? [adminEmail] : [])
+  ]);
+  return allowed.has(cleanEmail);
+}
+
 function buildUserAuthToken(user, isAdmin = false) {
   const cleanEmail = String(user?.email || '').trim().toLowerCase();
   const isAdminRole = Boolean(isAdmin || user?.memberTier === 'Master Artisan & Admin');
-  return signAuthToken({
-    sub: String(user?._id || cleanEmail),
-    email: cleanEmail,
-    role: isAdminRole ? 'admin' : 'customer',
-    name: user?.name || ''
-  });
+  return signAuthToken(
+    {
+      sub: String(user?._id || cleanEmail),
+      email: cleanEmail,
+      role: isAdminRole ? 'admin' : 'customer',
+      name: user?.name || ''
+    },
+    isAdminRole ? ADMIN_TOKEN_TTL_SECONDS : undefined
+  );
 }
 
 function isAuthorizedForEmail(req, targetEmail) {
@@ -227,7 +248,9 @@ exports.login = async (req, res) => {
     }
 
     const safeUser = sanitizeUser(user);
-    const isAdminUser = user?.memberTier === 'Master Artisan & Admin';
+    const isAdminUser = Boolean(
+      user?.memberTier === 'Master Artisan & Admin' || isConfiguredAdminEmail(cleanEmail)
+    );
     const token = buildUserAuthToken(user, isAdminUser);
 
     res.json({
@@ -235,7 +258,8 @@ exports.login = async (req, res) => {
       message: 'Logged in successfully',
       token,
       data: safeUser,
-      user: safeUser
+      user: safeUser,
+      isAdmin: isAdminUser
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -269,7 +293,6 @@ exports.googleLogin = async (req, res) => {
       });
     }
 
-    const adminEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
     let user = await User.findOne({ email: cleanEmail });
     let isNewUser = false;
 
@@ -298,7 +321,7 @@ exports.googleLogin = async (req, res) => {
     }
 
     const isAdmin = Boolean(
-      (adminEmail && cleanEmail === adminEmail) || user?.memberTier === 'Master Artisan & Admin'
+      isConfiguredAdminEmail(cleanEmail) || user?.memberTier === 'Master Artisan & Admin'
     );
     const safeUser = sanitizeUser(user);
     const token = buildUserAuthToken(user, isAdmin);

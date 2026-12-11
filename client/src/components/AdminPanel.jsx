@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, lazy, Suspense } from 'react';
-import { api } from '../services/api';
+import { api, getValidAdminSession, saveAdminSession, clearAdminSession } from '../services/api';
 import { useCart } from '../context/CartContext';
 import {
   IconClose,
@@ -34,31 +34,23 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
   const formatPrice = cartCtx?.formatPrice || ((val) => '₹' + Math.round(Number(val) || 0).toLocaleString('en-IN'));
   const fileInputRef = useRef(null);
 
-  // Authentication State
+  // Authentication State (persisted in localStorage so page refreshes never log admin out)
   const [isAuthenticated, setIsAuthenticated] = useState(() => {
-    return (
-      sessionStorage.getItem('bgc_admin_auth') === 'true' &&
-      Boolean(sessionStorage.getItem('bgc_admin_token'))
-    );
+    return getValidAdminSession().isAuthenticated;
   });
   const [adminEmail, setAdminEmail] = useState('');
   const [adminPassword, setAdminPassword] = useState('');
   const [authError, setAuthError] = useState('');
   const [googleSigningIn, setGoogleSigningIn] = useState(false);
   const [adminProfile, setAdminProfile] = useState(() => {
-    try {
-      const raw = sessionStorage.getItem('bgc_admin_profile');
-      return raw ? JSON.parse(raw) : null;
-    } catch {
-      return null;
-    }
+    return getValidAdminSession().profile;
   });
   const [sidebarOpen, setSidebarOpen] = useState(true);
 
   // Navigation View: 'dashboard', 'products', 'orders', 'inventory', 'customers', 'coupons', 'shipping', 'settings', 'reports'
   const [activeNav, setActiveNav] = useState(() => {
     try {
-      return sessionStorage.getItem('bgc_admin_nav') || 'dashboard';
+      return localStorage.getItem('bgc_admin_nav') || sessionStorage.getItem('bgc_admin_nav') || 'dashboard';
     } catch {
       return 'dashboard';
     }
@@ -409,6 +401,17 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
   };
 
   useEffect(() => {
+    if (isOpen && !isAuthenticated) {
+      const session = getValidAdminSession();
+      if (session.isAuthenticated) {
+        setIsAuthenticated(true);
+        if (session.profile) setAdminProfile(session.profile);
+        setAuthError('');
+      }
+    }
+  }, [isOpen, isAuthenticated]);
+
+  useEffect(() => {
     if (isOpen && isAuthenticated) {
       fetchProducts();
       fetchOrders();
@@ -433,6 +436,7 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
 
   useEffect(() => {
     try {
+      localStorage.setItem('bgc_admin_nav', activeNav);
       sessionStorage.setItem('bgc_admin_nav', activeNav);
     } catch {}
     if (isOpen && isAuthenticated && activeNav === 'dashboard') {
@@ -451,10 +455,9 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
       const res = await api.verifyAdminPassword(adminPassword, adminEmail);
       if (res.success) {
         const profile = res.admin || { email: adminEmail, name: 'Tanaya Narayan' };
+        saveAdminSession(res.token, profile);
         setAdminProfile(profile);
         setIsAuthenticated(true);
-        sessionStorage.setItem('bgc_admin_auth', 'true');
-        sessionStorage.setItem('bgc_admin_profile', JSON.stringify(profile));
         onShowToast('Signed in to Studio Management Portal', '✓');
       }
     } catch (err) {
@@ -472,10 +475,9 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
       const res = await api.verifyAdminGoogleToken(gAuth.idToken);
       if (res.success) {
         const profile = res.admin || { email: gAuth.email, name: gAuth.name || 'BabyyGurll Studio' };
+        saveAdminSession(res.token, profile);
         setAdminProfile(profile);
         setIsAuthenticated(true);
-        sessionStorage.setItem('bgc_admin_auth', 'true');
-        sessionStorage.setItem('bgc_admin_profile', JSON.stringify(profile));
         onShowToast(`Signed in with Google (${profile.email})`, '✓');
       }
     } catch (err) {
@@ -499,9 +501,7 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
   const handleLogout = () => {
     setIsAuthenticated(false);
     setAdminProfile(null);
-    sessionStorage.removeItem('bgc_admin_auth');
-    sessionStorage.removeItem('bgc_admin_token');
-    sessionStorage.removeItem('bgc_admin_profile');
+    clearAdminSession();
     import('../services/firebaseAuth')
       .then((m) => m.signOutFirebaseSession())
       .catch(() => {});

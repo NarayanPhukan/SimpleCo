@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { api } from "./services/api";
+import { api, saveAdminSession, clearAdminSession } from "./services/api";
 import { openRazorpayStandardCheckout } from "./services/razorpay";
 import { GoogleSignInButton } from "./components/GoogleSignInButton";
 import { Reviews } from "./components/Reviews";
@@ -2037,7 +2037,15 @@ function App() {
   useEffect(() => {
     const handlePopState = () => {
       const parsed = parseAppRoute(window.location.pathname, window.location.search, window.location.hash);
-      setShowAdminPanel(Boolean(parsed.isAdmin));
+      const isNextAdmin = Boolean(parsed.isAdmin);
+      setShowAdminPanel(isNextAdmin);
+      try {
+        if (isNextAdmin) {
+          sessionStorage.setItem("bgc_admin_open", "1");
+        } else {
+          sessionStorage.removeItem("bgc_admin_open");
+        }
+      } catch {}
       setPanel(null);
       setPage(parsed.page);
       if (parsed.category) setCategory(parsed.category);
@@ -2639,10 +2647,10 @@ function App() {
   ) => {
     if (isAdminAccount) {
       loggedInUser.isAdmin = true;
-      sessionStorage.setItem("bgc_admin_auth", "true");
+      saveAdminSession(undefined, loggedInUser);
     } else {
       loggedInUser.isAdmin = false;
-      sessionStorage.removeItem("bgc_admin_auth");
+      clearAdminSession();
     }
 
     if (Array.isArray(loggedInUser.savedAddresses)) {
@@ -5983,9 +5991,11 @@ function App() {
               setCustomer("");
               localStorage.removeItem("bgc_auth_user_v2");
               localStorage.removeItem("bgc_auth_token_v2");
-              sessionStorage.removeItem("bgc_admin_auth");
-              sessionStorage.removeItem("bgc_admin_token");
-              sessionStorage.removeItem("bgc_admin_profile");
+              clearAdminSession();
+              try {
+                localStorage.removeItem("bgc_admin_open");
+                sessionStorage.removeItem("bgc_admin_open");
+              } catch {}
               import("./services/firebaseAuth")
                 .then((m) => m.signOutFirebaseSession())
                 .catch(() => {});
@@ -8035,6 +8045,7 @@ function App() {
             onClose={() => {
               setShowAdminPanel(false);
               try {
+                localStorage.removeItem("bgc_admin_open");
                 sessionStorage.removeItem("bgc_admin_open");
               } catch {}
               if (
