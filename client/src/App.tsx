@@ -3681,6 +3681,93 @@ function App() {
         onShowToast={(msg: string) => setToast(msg)}
         onReviewSubmitted={() => window.dispatchEvent(new Event("focus"))}
       />
+      <section
+        aria-label="BabyyGurll Android App Download"
+        style={{
+          padding: "0 min(6vw, 72px)",
+          margin: "12px 0 42px",
+        }}
+      >
+        <div
+          style={{
+            maxWidth: "1240px",
+            margin: "0 auto",
+            background: "#202020",
+            color: "#faf7f2",
+            borderRadius: "14px",
+            padding: "28px clamp(20px, 4vw, 44px)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "24px",
+            flexWrap: "wrap",
+            boxShadow: "0 18px 42px rgba(32, 32, 32, 0.14)",
+          }}
+        >
+          <div style={{ maxWidth: "640px" }}>
+            <span
+              style={{
+                display: "inline-block",
+                fontSize: "10.5px",
+                fontWeight: 700,
+                letterSpacing: "0.1em",
+                textTransform: "uppercase",
+                padding: "4px 10px",
+                borderRadius: "999px",
+                background: "#d7c3a8",
+                color: "#202020",
+                marginBottom: "10px",
+              }}
+            >
+              ANDROID APP · v1.6.0
+            </span>
+            <h2
+              style={{
+                fontFamily: "var(--serif, Georgia, serif)",
+                fontSize: "clamp(1.45rem, 2.6vw, 2rem)",
+                fontWeight: 500,
+                color: "#ffffff",
+                margin: "0 0 8px",
+                lineHeight: 1.2,
+              }}
+            >
+              Carry BabyyGurll in your pocket.
+            </h2>
+            <p
+              style={{
+                margin: 0,
+                fontSize: "0.92rem",
+                color: "#dfd8cd",
+                lineHeight: 1.55,
+              }}
+            >
+              Get real-time order &amp; dispatch notifications, one-tap Razorpay UPI checkout, and live Shiprocket tracking right on your Android phone.
+            </p>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
+            <a
+              href="/babyygurll-boutique.apk"
+              download="babyygurll-boutique.apk"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "10px",
+                background: "#faf7f2",
+                color: "#202020",
+                padding: "13px 22px",
+                borderRadius: "999px",
+                fontWeight: 700,
+                fontSize: "0.9rem",
+                textDecoration: "none",
+                boxShadow: "0 6px 18px rgba(0, 0, 0, 0.2)",
+              }}
+            >
+              <span>Download Android App (.apk)</span>
+              <Icon name="arrow" size={16} />
+            </a>
+          </div>
+        </div>
+      </section>
       <NewsletterSection onSubscribe={() => setToast("You’re on the list. Welcome to our world.")} />
     </>
   );
@@ -7441,8 +7528,27 @@ function App() {
       {storeSettings.announcementActive !== false && (
         <div className="announcement">
           <span>{storeSettings.announcementText || "Thoughtfully handmade. Beautifully yours."}</span>
-          <span className="announcement-delivery">
-            {storeSettings.announcementBadge || "Complimentary shipping on orders above ₹2,500"} <Icon name="arrow" size={13} />
+          <span style={{ display: "inline-flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
+            <span className="announcement-delivery">
+              {storeSettings.announcementBadge || "Complimentary shipping on orders above ₹2,500"} <Icon name="arrow" size={13} />
+            </span>
+            <a
+              href="/babyygurll-boutique.apk"
+              download="babyygurll-boutique.apk"
+              style={{
+                background: "#faf7f2",
+                color: "#202020",
+                padding: "2px 10px",
+                borderRadius: "999px",
+                fontWeight: 700,
+                fontSize: "10.5px",
+                letterSpacing: "0.02em",
+                textDecoration: "none",
+                whiteSpace: "nowrap",
+              }}
+            >
+              Get Android App v1.6.0
+            </a>
           </span>
         </div>
       )}
@@ -7635,9 +7741,23 @@ function App() {
             <a
               href="/babyygurll-boutique.apk"
               download="babyygurll-boutique.apk"
-              style={{ fontSize: "10px", color: "var(--muted)", textAlign: "left", transition: "color 0.2s" }}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+                fontSize: "11px",
+                fontWeight: 700,
+                color: "#202020",
+                background: "#efe8dc",
+                border: "1px solid #d7c9b4",
+                padding: "6px 11px",
+                borderRadius: "999px",
+                textDecoration: "none",
+                marginTop: "4px",
+                width: "fit-content",
+              }}
             >
-              Customer Android App (.apk)
+              Download Android App v1.6.0 (.apk)
             </a>
             <button
               onClick={openAdminPortal}
@@ -7894,8 +8014,9 @@ function App() {
                     href="/babyygurll-boutique.apk"
                     download="babyygurll-boutique.apk"
                     className="mobile-apk-download-btn"
+                    style={{ background: "#202020", color: "#faf7f2", fontWeight: 700 }}
                   >
-                    <span>📱 Download Android App (.apk)</span>
+                    <span>Download Android App v1.6.0 (.apk)</span>
                     <Icon name="arrow" size={14} />
                   </a>
                   <p className="mobile-studio-origin">

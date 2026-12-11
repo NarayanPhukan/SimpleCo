@@ -44,6 +44,7 @@ data class AdminUiState(
     val orderChecklistMap: Map<String, Map<String, Boolean>> = emptyMap(),
     val shiprocketPickups: List<ShiprocketPickup> = emptyList(),
     val unlinkedPayments: List<UnlinkedRazorpayPayment> = emptyList(),
+    val customOrderRequests: List<CustomOrderRequest> = emptyList(),
 
     // Customers
     val customers: List<Customer> = emptyList(),
@@ -96,10 +97,10 @@ class AdminViewModel : ViewModel() {
 
     private val _uiState = MutableStateFlow(
         AdminUiState(
-            isAuthenticated = true,
+            isAuthenticated = prefs.adminToken.isNotBlank(),
             serverUrl = prefs.serverUrl,
-            adminEmail = "Studio Administrator",
-            authProvider = "direct"
+            adminEmail = prefs.adminEmail.ifBlank { "Studio Administrator" },
+            authProvider = prefs.authProvider
         )
     )
     val uiState: StateFlow<AdminUiState> = _uiState.asStateFlow()
@@ -115,16 +116,30 @@ class AdminViewModel : ViewModel() {
             }
         }
 
-        // Direct access: immediately fetch store data without login
-        refreshAll()
+        viewModelScope.launch {
+            if (prefs.adminToken.isBlank()) {
+                if (prefs.savedAdminPin.isNotBlank()) {
+                    repository.verifyPassword(prefs.savedAdminPin)
+                } else if (FirebaseAuthManager.isLoggedIn) {
+                    FirebaseAuthManager.getIdToken()?.let { repository.exchangeFirebaseAdminToken(it) }
+                }
+            }
+            if (prefs.adminToken.isNotBlank()) {
+                prefs.isLoggedIn = true
+                _uiState.update { it.copy(isAuthenticated = true) }
+                refreshAll()
+            }
+        }
 
-        // Real-time periodic dynamic sync loop (polls every 12 seconds in background)
+        // Real-time periodic dynamic sync loop (polls every 12 seconds while app is open)
         viewModelScope.launch {
             while (true) {
                 kotlinx.coroutines.delay(12_000)
-                fetchDashboardAndOrders(silent = true)
-                fetchProducts(silent = true)
-                fetchNotifications(silent = true)
+                if (_uiState.value.isAuthenticated) {
+                    fetchDashboardAndOrders(silent = true)
+                    fetchProducts(silent = true)
+                    fetchNotifications(silent = true)
+                }
             }
         }
 
@@ -285,6 +300,15 @@ class AdminViewModel : ViewModel() {
         fetchNotifications()
         fetchShiprocketPickups()
         fetchUnlinkedPayments()
+        fetchCustomOrderRequests()
+    }
+
+    fun fetchCustomOrderRequests() {
+        viewModelScope.launch {
+            repository.fetchCustomOrderRequests().onSuccess { list ->
+                _uiState.update { it.copy(customOrderRequests = list) }
+            }
+        }
     }
 
     fun fetchShiprocketPickups() {
@@ -1126,17 +1150,18 @@ class AdminViewModel : ViewModel() {
             val result = repository.fetchNotifications()
             result.onSuccess { (list, unread) ->
                 val alreadyNotified = prefs.notifiedNotificationIds
-                // Only notify for new real order events, never spam for general/system/config notices
-                val unnotifiedOrders = list.filter { !it.isRead && it.type == "order" && it.id !in alreadyNotified }
-                if (unnotifiedOrders.isNotEmpty()) {
-                    val latest = unnotifiedOrders.first()
-                    prefs.notifiedNotificationIds = alreadyNotified + latest.id
-                    NotificationHelper.showNotification(
+                val unnotifiedAlerts = list.filter { !it.isRead && it.id.isNotBlank() && it.id !in alreadyNotified }
+                if (unnotifiedAlerts.isNotEmpty()) {
+                    val latest = unnotifiedAlerts.first()
+                    val displayed = NotificationHelper.showNotification(
                         BabyyGurllAdminApp.instance,
                         latest.id.hashCode(),
                         latest.title,
                         latest.message
                     )
+                    if (displayed) {
+                        prefs.notifiedNotificationIds = alreadyNotified + unnotifiedAlerts.map { it.id }
+                    }
                 }
                 _uiState.update {
                     it.copy(

@@ -82,6 +82,7 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
         super.onCreate(savedInstanceState)
         NotificationHelper.initChannel(this)
         Checkout.preload(applicationContext)
+        com.babyygurll.store.service.RenderKeepAliveManager.startKeepAlive(this)
 
         setContent {
             BabyyGurllCustomerTheme {

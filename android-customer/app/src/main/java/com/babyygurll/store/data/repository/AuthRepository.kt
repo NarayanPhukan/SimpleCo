@@ -231,5 +231,32 @@ class AuthRepository(private val context: Context) {
             Result.failure(e)
         }
     }
+
+    suspend fun updateProfile(name: String, phone: String): Result<User> = withContext(Dispatchers.IO) {
+        try {
+            val cleanName = name.trim()
+            val cleanPhone = phone.trim()
+            val response = api.updateProfile(mapOf("name" to cleanName, "phone" to cleanPhone))
+            val body = response.body()
+            val updated = body?.effectiveUser
+            if (response.isSuccessful && updated != null) {
+                val existingToken = prefs.getString(KEY_TOKEN, "") ?: ""
+                saveUserSession(updated, existingToken)
+                Result.success(updated)
+            } else {
+                val current = _currentUser.value
+                if (current != null && response.code() == 404) {
+                    val localUpdated = current.copy(name = cleanName, phone = cleanPhone)
+                    val existingToken = prefs.getString(KEY_TOKEN, "") ?: ""
+                    saveUserSession(localUpdated, existingToken)
+                    Result.success(localUpdated)
+                } else {
+                    Result.failure(Exception(extractErrorMessage(response, "Could not update profile")))
+                }
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
 }
 

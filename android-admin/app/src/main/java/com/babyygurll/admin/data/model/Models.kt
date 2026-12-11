@@ -593,6 +593,23 @@ data class UnlinkedRazorpayPayment(
     @SerializedName("createdAt") val createdAt: String? = null
 )
 
+data class CustomOrderRequest(
+    @SerializedName("_id") val mongoId: String = "",
+    @SerializedName("requestId") val requestId: String = "",
+    @SerializedName("name") val name: String = "",
+    @SerializedName("whatsapp") val whatsapp: String = "",
+    @SerializedName("location") val location: String = "",
+    @SerializedName("email") val email: String = "",
+    @SerializedName("category") val category: String = "",
+    @SerializedName("budget") val budget: String = "",
+    @SerializedName("description") val description: String = "",
+    @SerializedName("demoTitle") val demoTitle: String = "",
+    @SerializedName("demoImage") val demoImage: String = "",
+    @SerializedName("referenceImage") val referenceImage: String = "",
+    @SerializedName("status") val status: String = "new",
+    @SerializedName("createdAt") val createdAt: String? = null
+)
+
 data class CreateNotificationRequest(
     @SerializedName("title") val title: String,
     @SerializedName("message") val message: String,

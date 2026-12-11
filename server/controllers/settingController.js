@@ -33,21 +33,21 @@ const DEFAULT_CONFIG = {
   customBirthdayTemplates: [],
   customBirthdayEmblems: [],
   appVersion: {
-    latestVersionCode: 26,
-    latestVersionName: '1.8.0',
+    latestVersionCode: 27,
+    latestVersionName: '1.9.0',
     minRequiredVersionCode: 1,
-    releaseNotes: '• Website Atelier Luxury Theme: Ivory linen, artisanal taupe & ink black palette\n• Real-time order shipping tracking & automated dispatch waybills\n• Instant inventory synchronization and live revenue analytics\n• Performance optimizations and enhanced order status controls',
+    releaseNotes: '• JWT-authenticated admin sessions with Firebase & PIN exchange\n• Background Keep-Alive sync service keeping Render online 24/7 + instant notifications for all order & custom request alerts\n• Deferred Shiprocket pickup selector, unlinked Razorpay payment recovery, and Bespoke Custom Orders view',
     downloadUrl: 'https://raw.githubusercontent.com/NarayanPhukan/SimpleCo/main/android-admin/babyygurll-admin.apk',
-    releaseDate: '2026-11-30',
+    releaseDate: '2026-12-12',
     critical: false
   },
   customerAppVersion: {
-    latestVersionCode: 23,
-    latestVersionName: '1.5.0',
+    latestVersionCode: 24,
+    latestVersionName: '1.6.0',
     minRequiredVersionCode: 1,
-    releaseNotes: '• Website Atelier Luxury Theme: Ivory linen, artisanal taupe & ink black palette\n• Automated Shipping Calculation: Real-time route distance & delivery partner rates\n• Dynamic Checkout: Auto-calculates total amount (Product price + Shipping charge)\n• Enhanced performance and live order tracking',
+    releaseNotes: '• Persistent background Render keep-alive & instant order/dispatch notifications\n• Live global collector reviews & rating submission right inside product pages\n• PendingCheckout Razorpay protection, working Edit Profile save, and faster updates',
     downloadUrl: 'https://raw.githubusercontent.com/NarayanPhukan/SimpleCo/main/android-customer/babyygurll-boutique.apk',
-    releaseDate: '2026-11-30',
+    releaseDate: '2026-12-12',
     critical: false
   }
 };

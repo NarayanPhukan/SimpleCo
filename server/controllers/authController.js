@@ -866,3 +866,34 @@ exports.forgotPassword = async (req, res) => {
     res.status(500).json({ success: false, message: error.message });
   }
 };
+
+// @desc    Update authenticated user profile (name / phone)
+// @route   PUT /api/auth/profile
+// @access  Private
+exports.updateProfile = async (req, res) => {
+  try {
+    const cleanEmail = String(req.authUser?.email || '').trim().toLowerCase();
+    const user = await User.findOne({ email: cleanEmail });
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'Account not found' });
+    }
+    const { name, phone } = req.body || {};
+    if (typeof name === 'string' && name.trim()) {
+      user.name = name.trim().slice(0, 100);
+    }
+    if (typeof phone === 'string') {
+      user.phone = phone.trim().slice(0, 30);
+    }
+    await user.save();
+    const safeUser = typeof user.toJSON === 'function' ? user.toJSON() : { ...user };
+    delete safeUser.password;
+    res.json({
+      success: true,
+      message: 'Profile updated successfully',
+      user: safeUser,
+      data: safeUser
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};

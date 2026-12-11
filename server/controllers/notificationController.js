@@ -35,6 +35,9 @@ exports.getNotifications = async (req, res) => {
     let query = {};
 
     if (role === 'admin') {
+      if (!req.authUser) {
+        return res.status(401).json({ success: false, message: 'Admin authentication required.' });
+      }
       if (!isAdmin) {
         return res.status(403).json({ success: false, message: 'Admin privileges required.' });
       }
@@ -45,22 +48,33 @@ exports.getNotifications = async (req, res) => {
         ]
       };
     } else if (userEmail || req.authUser?.email) {
-      const requestedEmail = String(userEmail || req.authUser.email).trim().toLowerCase();
-      if (!isAdmin && requestedEmail !== req.authUser.email) {
-        return res.status(403).json({ success: false, message: 'Forbidden: cannot access another user notifications' });
+      const requestedEmail = String(userEmail || req.authUser?.email || '').trim().toLowerCase();
+      if (requestedEmail && requestedEmail !== 'guest@babyygurll.in' && requestedEmail !== 'all') {
+        if (!req.authUser) {
+          return res.status(401).json({ success: false, message: 'Authentication required to view personal notifications.' });
+        }
+        if (!isAdmin && requestedEmail !== req.authUser.email) {
+          return res.status(403).json({ success: false, message: 'Forbidden: cannot access another user notifications' });
+        }
+        query = {
+          $or: [
+            { recipient: requestedEmail },
+            { recipient: 'all' },
+            { role: 'all' }
+          ]
+        };
+      } else {
+        query = {
+          $or: [
+            { recipient: 'all' },
+            { role: 'all' }
+          ]
+        };
       }
-      query = {
-        $or: [
-          { recipient: requestedEmail },
-          { recipient: 'all' },
-          { role: 'all' }
-        ]
-      };
     } else {
       query = {
         $or: [
           { recipient: 'all' },
-          { role: 'customer' },
           { role: 'all' }
         ]
       };

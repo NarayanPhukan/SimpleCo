@@ -21,6 +21,9 @@ class BabyyGurllStoreApp : Application(), ImageLoaderFactory {
 
         // Preload Razorpay Checkout
         Checkout.preload(applicationContext)
+
+        // Schedule persistent Render backend keep-alive & notification job
+        com.babyygurll.store.service.RenderKeepAliveManager.schedulePeriodicJob(applicationContext)
     }
 
     override fun newImageLoader(): ImageLoader {

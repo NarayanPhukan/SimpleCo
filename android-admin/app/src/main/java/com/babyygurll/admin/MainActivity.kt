@@ -63,6 +63,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         NotificationHelper.initChannel(this)
+        com.babyygurll.admin.service.AdminKeepAliveManager.startKeepAlive(this)
 
         setContent {
             BabyyGurllAdminTheme {
@@ -108,6 +109,19 @@ class MainActivity : ComponentActivity() {
                     val navController = rememberNavController()
                     val navBackStackEntry by navController.currentBackStackEntryAsState()
                     val currentRoute = navBackStackEntry?.destination?.route
+
+                    if (!uiState.isAuthenticated) {
+                        LoginScreen(
+                            isLoading = uiState.isLoading,
+                            serverUrl = uiState.serverUrl,
+                            errorMessage = uiState.errorMessage,
+                            onFirebaseLogin = { email, pass -> viewModel.loginWithFirebase(email, pass) },
+                            onFirebaseRegister = { email, pass -> viewModel.registerWithFirebase(email, pass) },
+                            onForgotPassword = { email -> viewModel.sendPasswordReset(email) },
+                            onServerPinLogin = { pin -> viewModel.loginWithServerPassword(pin) },
+                            onUpdateServerUrl = { url -> viewModel.updateServerUrl(url) }
+                        )
+                    } else {
 
                     val bottomNavItems = remember {
                         listOf(
@@ -588,6 +602,7 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                         }
+                    }
                     }
 
                     // Server Config Dialog

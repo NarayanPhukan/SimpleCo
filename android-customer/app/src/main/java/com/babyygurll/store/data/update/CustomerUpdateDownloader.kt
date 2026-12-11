@@ -47,14 +47,17 @@ object CustomerUpdateDownloader {
             try {
                 _downloadState.value = UpdateDownloadState.Downloading(0, 0, 0)
 
-                // Reliable direct download endpoints (bypassing blocking CDNs and sleeping servers)
+                // Reliable direct download endpoints (with cache-busting query + Render endpoint fallback)
+                val ts = System.currentTimeMillis()
                 val candidates = mutableListOf<String>()
-                val directGitUrl = "https://raw.githubusercontent.com/NarayanPhukan/SimpleCo/main/android-customer/babyygurll-boutique.apk"
+                val directGitUrl = "https://raw.githubusercontent.com/NarayanPhukan/SimpleCo/main/android-customer/babyygurll-boutique.apk?v=$versionName&t=$ts"
                 candidates.add(directGitUrl)
 
-                if (rawUrl.isNotBlank() && !rawUrl.contains("onrender.com") && !rawUrl.contains("jsdelivr.net") && rawUrl.trim() != directGitUrl) {
-                    candidates.add(rawUrl.trim())
+                if (rawUrl.isNotBlank() && !rawUrl.contains("jsdelivr.net") && !rawUrl.startsWith(directGitUrl.substringBefore("?"))) {
+                    val sep = if (rawUrl.contains("?")) "&" else "?"
+                    candidates.add("${rawUrl.trim()}${sep}t=$ts")
                 }
+                candidates.add("https://simpleco.onrender.com/download/app?t=$ts")
 
                 var response: okhttp3.Response? = null
                 var lastErr: Exception? = null

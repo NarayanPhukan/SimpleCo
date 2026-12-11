@@ -82,6 +82,9 @@ interface AdminApiService {
         @Body body: Map<String, @JvmSuppressWildcards Any?>
     ): Response<ApiResponse<Order>>
 
+    @GET("api/custom-orders")
+    suspend fun getCustomOrderRequests(): Response<ApiResponse<List<CustomOrderRequest>>>
+
     @POST("api/orders")
     suspend fun createOrder(
         @Body request: ManualOrderCreateRequest

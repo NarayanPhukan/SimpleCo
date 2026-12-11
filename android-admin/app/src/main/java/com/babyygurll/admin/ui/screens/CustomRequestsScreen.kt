@@ -43,12 +43,33 @@ fun CustomRequestsScreen(
     var selectedRequestForDetail by remember { mutableStateOf<CustomRequestItem?>(null) }
     var showNewRequestDialog by remember { mutableStateOf(false) }
 
-    // Real custom requests and personalized instructions extracted from customer orders
-    val realRequests = remember(state.orders) {
+    // Real bespoke custom order enquiries + personalized order notes
+    val realRequests = remember(state.customOrderRequests, state.orders) {
+        val webCustomRequests = state.customOrderRequests.map { cr ->
+            val mappedStatus = when (cr.status.lowercase()) {
+                "new" -> "New"
+                "contacted", "in_progress" -> "Reviewing"
+                else -> "Quoted"
+            }
+            CustomRequestItem(
+                id = cr.requestId.ifBlank { cr.mongoId.takeLast(6) },
+                title = cr.demoTitle.ifBlank { cr.category.ifBlank { "Custom Commission" } },
+                customerName = cr.name.ifBlank { "Customer" },
+                customerPhone = cr.whatsapp,
+                customerEmail = cr.email,
+                status = mappedStatus,
+                budget = cr.budget.ifBlank { "TBD" },
+                notes = listOfNotNull(
+                    cr.location.takeIf { it.isNotBlank() }?.let { "Location: $it" },
+                    cr.description.takeIf { it.isNotBlank() }
+                ).joinToString(" · "),
+                requestedDate = cr.createdAt?.take(10) ?: "Recent"
+            )
+        }
         val ordersWithCustomizations = state.orders.filter { ord ->
             ord.items.any { !it.customNote.isNullOrBlank() }
         }
-        ordersWithCustomizations.flatMap { ord ->
+        val orderNotesRequests = ordersWithCustomizations.flatMap { ord ->
             ord.items.filter { !it.customNote.isNullOrBlank() }.mapIndexed { idx, itm ->
                 val note = itm.customNote.orEmpty()
                 val status = when (ord.statusStage) {
@@ -70,6 +91,7 @@ fun CustomRequestsScreen(
                 )
             }
         }
+        webCustomRequests + orderNotesRequests
     }
 
     val filteredList = remember(realRequests, searchQuery, selectedFilter) {

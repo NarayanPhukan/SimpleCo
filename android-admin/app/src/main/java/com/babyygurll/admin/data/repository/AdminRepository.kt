@@ -312,7 +312,7 @@ class AdminRepository(
         }
 
         try {
-            val rawUrl = "https://raw.githubusercontent.com/NarayanPhukan/SimpleCo/main/client/public/android-admin-version.json"
+            val rawUrl = "https://raw.githubusercontent.com/NarayanPhukan/SimpleCo/main/client/public/android-admin-version.json?t=${System.currentTimeMillis()}"
             val connection = java.net.URL(rawUrl).openConnection() as java.net.HttpURLConnection
             connection.connectTimeout = 8000
             connection.readTimeout = 8000
@@ -489,6 +489,20 @@ class AdminRepository(
                 Result.success(body.data)
             } else {
                 Result.failure(Exception(body?.message ?: "Failed to send broadcast"))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchCustomOrderRequests(): Result<List<CustomOrderRequest>> = withContext(Dispatchers.IO) {
+        try {
+            val response = api.getCustomOrderRequests()
+            val body = response.body()
+            if (response.isSuccessful && body?.data != null) {
+                Result.success(body.data)
+            } else {
+                Result.failure(Exception(body?.message ?: "Failed to load custom orders"))
             }
         } catch (e: Exception) {
             Result.failure(e)

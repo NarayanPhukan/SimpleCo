@@ -6,6 +6,7 @@ const {
   login,
   googleLogin,
   getMe,
+  updateProfile,
   addAddress,
   updateAddress,
   deleteAddress,
@@ -30,6 +31,7 @@ router.get('/email-status', getEmailStatus);
 router.post('/test-email', requireAdmin, sendTestEmail);
 router.post('/contact', sendContactMessage);
 router.get('/me', requireAuth, getMe);
+router.put('/profile', requireAuth, updateProfile);
 
 // Saved Addresses Endpoints
 router.post('/addresses', requireAuth, addAddress);

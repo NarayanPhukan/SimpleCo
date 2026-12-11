@@ -103,7 +103,7 @@ class StoreRepository(private val context: Context) {
             }
 
             try {
-                val rawUrl = "https://raw.githubusercontent.com/NarayanPhukan/SimpleCo/main/client/public/android-customer-version.json"
+                val rawUrl = "https://raw.githubusercontent.com/NarayanPhukan/SimpleCo/main/client/public/android-customer-version.json?t=${System.currentTimeMillis()}"
                 val connection = java.net.URL(rawUrl).openConnection() as java.net.HttpURLConnection
                 connection.connectTimeout = 8000
                 connection.readTimeout = 8000

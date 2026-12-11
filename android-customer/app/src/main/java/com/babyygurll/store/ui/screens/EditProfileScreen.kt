@@ -35,11 +35,16 @@ fun EditProfileScreen(
 ) {
     val currentUser by viewModel.currentUser.collectAsState()
 
-    var name by remember { mutableStateOf(currentUser?.name ?: "Ananya Sharma") }
-    var email by remember { mutableStateOf(currentUser?.email ?: "ananya@example.com") }
-    var phone by remember { mutableStateOf(currentUser?.phone ?: "+91 98765 43210") }
+    var name by remember(currentUser) { mutableStateOf(currentUser?.name ?: "") }
+    var email by remember(currentUser) { mutableStateOf(currentUser?.email ?: "") }
+    var phone by remember(currentUser) { mutableStateOf(currentUser?.phone ?: "") }
     var dob by remember { mutableStateOf("12 Aug 1998") }
     var gender by remember { mutableStateOf("Female") }
+    val saveAction = {
+        viewModel.updateProfile(name, phone) { ok ->
+            if (ok) onBack()
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -77,7 +82,7 @@ fun EditProfileScreen(
                     )
 
                     TextButton(
-                        onClick = onBack,
+                        onClick = saveAction,
                         contentPadding = PaddingValues(horizontal = 8.dp)
                     ) {
                         Text(
@@ -502,7 +507,7 @@ fun EditProfileScreen(
 
             // Action Buttons matching Screenshot
             Button(
-                onClick = onBack,
+                onClick = saveAction,
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = BrandPrimary),
                 modifier = Modifier

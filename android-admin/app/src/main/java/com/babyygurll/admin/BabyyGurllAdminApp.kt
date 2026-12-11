@@ -15,6 +15,9 @@ class BabyyGurllAdminApp : Application(), ImageLoaderFactory {
         // Initialize Global Error Detection & Crash Handler
         AppCrashHandler.install(this)
         ErrorLogManager.logInfo("APPLICATION", "BabyyGurll Admin App initialized with DataUriFetcher")
+
+        // Schedule persistent Render backend keep-alive & admin alert sync
+        com.babyygurll.admin.service.AdminKeepAliveManager.schedulePeriodicJob(applicationContext)
     }
 
     override fun newImageLoader(): ImageLoader {

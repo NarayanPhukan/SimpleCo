@@ -182,7 +182,12 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         fetchSettings()
         fetchCoupons()
         fetchNotifications()
+        checkUpdatesOnLaunch()
         checkPendingCrashReport()
+    }
+
+    private fun checkUpdatesOnLaunch() {
+        checkForUpdatesManual(silent = true)
     }
 
     fun fetchProducts(retryCount: Int = 0) {
@@ -244,9 +249,9 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun checkForUpdatesManual() {
+    fun checkForUpdatesManual(silent: Boolean = false) {
         viewModelScope.launch {
-            _isLoading.value = true
+            if (!silent) _isLoading.value = true
             var foundUpdate: AppVersionInfo? = null
 
             val directRes = storeRepo.getCustomerAppVersion()
@@ -269,10 +274,10 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
 
             if (foundUpdate != null) {
                 _availableUpdate.value = foundUpdate
-            } else {
+            } else if (!silent) {
                 _eventMessage.emit("You're already on the latest version (v${BuildConfig.VERSION_NAME})! 🌸")
             }
-            _isLoading.value = false
+            if (!silent) _isLoading.value = false
         }
     }
 
@@ -727,7 +732,24 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private val notifiedNotificationIds = mutableSetOf<String>()
+    fun updateProfile(name: String, phone: String, onDone: (Boolean) -> Unit = {}) {
+        viewModelScope.launch {
+            _isLoading.value = true
+            val res = authRepo.updateProfile(name, phone)
+            _isLoading.value = false
+            res.onSuccess {
+                _eventMessage.emit("Profile saved successfully ✓")
+                onDone(true)
+            }.onFailure { err ->
+                _eventMessage.emit(err.message ?: "Could not save profile")
+                onDone(false)
+            }
+        }
+    }
+
+    private val userPrefs by lazy {
+        getApplication<Application>().getSharedPreferences("babyygurll_user_prefs", Context.MODE_PRIVATE)
+    }
 
     // Customer Notification Actions
     fun fetchNotifications(silent: Boolean = false) {
@@ -736,16 +758,20 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
             if (!silent) _isLoadingNotifications.value = true
             val result = storeRepo.getNotifications(email)
             result.onSuccess { (list, unread) ->
-                val unnotified = list.filter { !it.isRead && it.id !in notifiedNotificationIds }
+                val alreadyNotified = userPrefs.getStringSet("notified_notification_ids", emptySet())?.toMutableSet() ?: mutableSetOf()
+                val unnotified = list.filter { !it.isRead && it.id.isNotBlank() && it.id !in alreadyNotified }
                 if (unnotified.isNotEmpty()) {
                     val latest = unnotified.first()
-                    notifiedNotificationIds.add(latest.id)
-                    NotificationHelper.showNotification(
+                    val displayed = NotificationHelper.showNotification(
                         getApplication(),
                         latest.id.hashCode(),
                         latest.title,
                         latest.message
                     )
+                    if (displayed) {
+                        alreadyNotified.addAll(unnotified.map { it.id })
+                        userPrefs.edit().putStringSet("notified_notification_ids", alreadyNotified).apply()
+                    }
                 }
                 _notifications.value = list
                 _unreadNotificationCount.value = unread

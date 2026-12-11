@@ -115,6 +115,11 @@ interface StoreApiService {
         @Query("email") email: String
     ): Response<AuthResponse>
 
+    @PUT("auth/profile")
+    suspend fun updateProfile(
+        @Body body: Map<String, String>
+    ): Response<AuthResponse>
+
     @GET("shipping/serviceability")
     suspend fun checkPincode(
         @Query("delivery_postcode") deliveryPostcode: String
