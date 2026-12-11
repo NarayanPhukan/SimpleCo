@@ -1599,6 +1599,31 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                 )}
               </div>
 
+              <a
+                href="/babyygurll-admin.apk"
+                download="babyygurll-admin.apk"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '0.45rem',
+                  width: '100%',
+                  padding: '0.5rem 0.65rem',
+                  marginBottom: '0.55rem',
+                  borderRadius: '8px',
+                  background: C.navy,
+                  color: '#FFFFFF',
+                  fontSize: '0.76rem',
+                  fontWeight: 700,
+                  textDecoration: 'none',
+                  boxShadow: '0 2px 8px rgba(34, 37, 43, 0.14)'
+                }}
+                title="Download BabyyGurll Studio Admin Android App (.apk)"
+              >
+                <span>📱</span>
+                {sidebarOpen && <span>Download Admin App (v1.9.0)</span>}
+              </a>
+
               <div style={{ display: 'flex', gap: '0.4rem' }}>
                 <button
                   type="button"
@@ -5271,6 +5296,66 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                           Change Admin Password
                         </button>
                       </form>
+                    </div>
+
+                    {/* BabyyGurll Studio Admin Android App Download Card */}
+                    <div style={{ background: C.surface, padding: '1.75rem', borderRadius: '14px', border: `1px solid ${C.border}`, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '1rem' }}>
+                      <div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', marginBottom: '0.45rem' }}>
+                          <h4 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: C.navy }}>
+                            Studio Admin Android App
+                          </h4>
+                          <span style={{ fontSize: '0.7rem', background: '#EEF2FF', color: C.navy, padding: '3px 9px', borderRadius: '999px', fontWeight: 700 }}>
+                            v1.9.0 (.apk)
+                          </span>
+                        </div>
+                        <p style={{ fontSize: '0.82rem', color: C.textSecondary, margin: '0 0 0.75rem', lineHeight: 1.5 }}>
+                          Manage live orders, confirm Shiprocket pickup points, track custom commission requests, and receive instant order alerts directly on your Android device.
+                        </p>
+                      </div>
+                      <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
+                        <a
+                          href="/babyygurll-admin.apk"
+                          download="babyygurll-admin.apk"
+                          style={{
+                            flex: 1,
+                            minWidth: '170px',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: '0.45rem',
+                            background: C.navy,
+                            color: '#FFFFFF',
+                            padding: '0.68rem 1rem',
+                            borderRadius: '8px',
+                            fontWeight: 700,
+                            fontSize: '0.84rem',
+                            textDecoration: 'none'
+                          }}
+                        >
+                          📱 Download Admin App (.apk)
+                        </a>
+                        <a
+                          href="https://simpleco.onrender.com/download/admin"
+                          target="_blank"
+                          rel="noreferrer"
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            padding: '0.68rem 0.9rem',
+                            borderRadius: '8px',
+                            border: `1px solid ${C.border}`,
+                            background: C.bg,
+                            color: C.textPrimary,
+                            fontWeight: 600,
+                            fontSize: '0.8rem',
+                            textDecoration: 'none'
+                          }}
+                        >
+                          Mirror Link ↗
+                        </a>
+                      </div>
                     </div>
 
                     {/* Razorpay Webhook & Live Integration Diagnostics Card */}
