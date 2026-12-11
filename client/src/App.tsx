@@ -1316,63 +1316,6 @@ function App() {
   const [studioSize, setStudioSize] = useState("Classic · 5 stems");
   const [customMainCategory, setCustomMainCategory] = useState<string>("Flowers & Bouquets");
   const [customSubcategory, setCustomSubcategory] = useState<string>("Crochet Roses");
-  const customDemoSamples = [
-    {
-      id: "demo-bouquet",
-      title: "Forever Rose & Tulip Bouquet",
-      category: "Flowers & Bouquets",
-      subcategory: "Crochet Roses",
-      image: "/images/bouquet-editorial.png",
-      priceHint: "₹1,490 – ₹3,490",
-      notes: "Everlasting roses & tulips wrapped with pastel tissue and satin ribbon.",
-    },
-    {
-      id: "demo-tote",
-      title: "Daisy Granny Square Tote",
-      category: "Bags & Purses",
-      subcategory: "Crochet Tote Bags",
-      image: "/images/bag.jpg",
-      priceHint: "₹1,200 – ₹2,400",
-      notes: "Hand-joined floral cotton squares with sturdy shoulder straps.",
-    },
-    {
-      id: "demo-bear",
-      title: "Pastel Amigurumi Bear Plushie",
-      category: "Amigurumi & Plushies",
-      subcategory: "Crochet Teddy Bears",
-      image: "/images/bear.jpg",
-      priceHint: "₹850 – ₹1,800",
-      notes: "Soft milk-cotton cuddle buddy crafted in your chosen yarn shades.",
-    },
-    {
-      id: "demo-cardigan",
-      title: "Heirloom Lace Cardigan",
-      category: "Clothing & Wearables",
-      subcategory: "Crochet Cardigans",
-      image: "/images/cardigan.jpg",
-      priceHint: "₹2,800 – ₹5,500",
-      notes: "Custom-fitted handmade cardigan tailored to your preferred colours.",
-    },
-    {
-      id: "demo-cow",
-      title: "Strawberry Cow Companion",
-      category: "Amigurumi & Plushies",
-      subcategory: "Character Plushies",
-      image: "/assets/images/strawberry-cow.jpg",
-      priceHint: "₹950 – ₹1,950",
-      notes: "Berry-toned crochet keepsake with delicate stitched berry leaves.",
-    },
-    {
-      id: "demo-basket",
-      title: "Bloom Basket & Home Set",
-      category: "Home & Living",
-      subcategory: "Decorative Baskets",
-      image: "/images/basket.jpg",
-      priceHint: "₹650 – ₹1,600",
-      notes: "Tabletop floral basket, coasters, or bedside organizer crocheted to match your decor.",
-    },
-  ];
-  const [selectedCustomDemoId, setSelectedCustomDemoId] = useState<string>("demo-bouquet");
   const [customName, setCustomName] = useState<string>("");
   const [customWhatsapp, setCustomWhatsapp] = useState<string>("");
   const [customLocation, setCustomLocation] = useState<string>("");
@@ -4516,9 +4459,6 @@ function App() {
     setCustomCategory(`${found?.name || catName}${nextSub ? ` — ${nextSub}` : ""}`);
   };
 
-  const activeCustomDemo =
-    customDemoSamples.find((d) => d.id === selectedCustomDemoId) || customDemoSamples[0];
-
   const handleSubmitCustomEnquiry = async (event: React.FormEvent, mode: "bouquet" | "commission") => {
     event.preventDefault();
     const resolvedName = (customName || user?.name || "").trim();
@@ -4543,10 +4483,10 @@ function App() {
     const selectionSummary = isBouquetSelection
       ? `${customMainCategory} (${customSubcategory || studioFlowers}) · Palette: ${studioPalette} · Size: ${studioSize}. `
       : `Category: ${customMainCategory}${customSubcategory ? ` (${customSubcategory})` : ""} · Palette: ${studioPalette}. `;
-    const composedNotes = `${selectionSummary}${(customNotes || "").trim() || activeCustomDemo.notes}`;
     const resolvedCategoryLabel = isBouquetSelection
       ? `${customMainCategory} — ${customSubcategory || studioFlowers}`
       : `${customMainCategory}${customSubcategory ? ` — ${customSubcategory}` : ""}`;
+    const composedNotes = `${selectionSummary}${(customNotes || "").trim() || `Bespoke ${resolvedCategoryLabel} request`}`;
 
     setCustomSubmitting(true);
     try {
@@ -4558,9 +4498,6 @@ function App() {
         category: resolvedCategoryLabel || customCategory,
         budget: customBudget,
         description: composedNotes,
-        demoId: activeCustomDemo.id,
-        demoTitle: activeCustomDemo.title,
-        demoImage: activeCustomDemo.image,
         referenceImage: customRefImage || "",
       });
       setCustomReceipt(res?.data || {
@@ -4568,7 +4505,7 @@ function App() {
         name: resolvedName,
         whatsapp: resolvedWhatsapp,
         location: resolvedLocation,
-        demoTitle: activeCustomDemo.title,
+        category: resolvedCategoryLabel || customCategory,
       });
       setToast("Custom order request sent! Our studio will WhatsApp you shortly.");
     } catch (err: any) {
@@ -4585,8 +4522,8 @@ function App() {
         <h1>{page === "bouquet" ? "The Bouquet Studio." : "The Commission Studio."}</h1>
         <p>
           {page === "bouquet"
-            ? "Browse handcrafted demos, pick your blooms & palette, and share your WhatsApp & location for your bespoke piece."
-            : "Pick a demo inspiration or upload your own photo, and share your WhatsApp details so our maker can stitch it for you."}
+            ? "Pick a category, style & yarn palette, and share your WhatsApp & location for a bespoke handmade creation."
+            : "Choose a boutique category, upload a reference photo if you have one, and share your WhatsApp details."}
         </p>
         <div style={{ display: "flex", justifyContent: "center", gap: "10px", marginTop: "18px", flexWrap: "wrap" }}>
           <button
@@ -4638,88 +4575,106 @@ function App() {
         <div className="studio-layout">
           <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
             <div className="studio-preview">
-              <img
-                src={customRefImage || activeCustomDemo.image}
-                alt={customRefImage ? "Your uploaded custom crochet reference" : activeCustomDemo.title}
-                style={{ width: "100%", borderRadius: "10px", objectFit: "cover", maxHeight: "420px" }}
-              />
-              <div style={{ marginTop: "10px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
-                <span style={{ fontWeight: 600, color: "#202020" }}>
-                  {customRefImage ? "Your Uploaded Inspiration Photo" : activeCustomDemo.title}
-                </span>
-                {!customRefImage && (
-                  <span style={{ fontSize: "12px", color: "#6e6659", fontWeight: 600 }}>
-                    Est. {activeCustomDemo.priceHint}
-                  </span>
-                )}
-              </div>
-              <p style={{ margin: "6px 0 0", fontSize: "12.5px", color: "#6e6659", lineHeight: 1.5 }}>
-                {customRefImage
-                  ? "Uploaded photo will be sent straight to our maker with your WhatsApp details."
-                  : activeCustomDemo.notes}
-              </p>
-            </div>
-
-            {/* Interactive Demo Gallery */}
-            <div
-              style={{
-                background: "#fbf9f5",
-                border: "1px solid #e4ddd3",
-                borderRadius: "10px",
-                padding: "16px",
-              }}
-            >
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px", flexWrap: "wrap", gap: "6px" }}>
-                <span className="eyebrow" style={{ margin: 0 }}>DEMO INSPIRATION GALLERY</span>
-                <span style={{ fontSize: "11.5px", color: "#6e6659" }}>Tap any demo to preview &amp; select</span>
-              </div>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: "10px" }}>
-                {customDemoSamples.map((demo) => {
-                  const isSel = !customRefImage && selectedCustomDemoId === demo.id;
-                  return (
+              {customRefImage ? (
+                <>
+                  <img
+                    src={customRefImage}
+                    alt="Your uploaded custom crochet reference"
+                    style={{ width: "100%", borderRadius: "10px", objectFit: "cover", maxHeight: "420px" }}
+                  />
+                  <div style={{ marginTop: "12px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+                    <span style={{ fontWeight: 600, color: "#202020" }}>
+                      Your Uploaded Inspiration Photo
+                    </span>
                     <button
-                      key={demo.id}
                       type="button"
-                      onClick={() => {
-                        setCustomRefImage("");
-                        setSelectedCustomDemoId(demo.id);
-                        selectCustomStudioCategory(demo.category, demo.subcategory);
-                        if (demo.id === "demo-bouquet") {
-                          setStudioFlowers("Roses");
+                      onClick={() => setCustomRefImage("")}
+                      style={{ fontSize: "11.5px", padding: "4px 10px", borderRadius: "999px", border: "1px solid #fecdd3", background: "#fff1f2", color: "#be123c", cursor: "pointer" }}
+                    >
+                      Remove Photo
+                    </button>
+                  </div>
+                  <p style={{ margin: "6px 0 0", fontSize: "12.5px", color: "#6e6659", lineHeight: 1.5 }}>
+                    Your photo will be sent straight to our maker along with your WhatsApp details and category selection.
+                  </p>
+                </>
+              ) : (
+                <div
+                  style={{
+                    background: "#fbf9f5",
+                    border: "1px dashed #cfc5b6",
+                    borderRadius: "12px",
+                    padding: "28px 22px",
+                    textAlign: "center",
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "center",
+                    gap: "12px",
+                  }}
+                >
+                  <div style={{ fontSize: "2.25rem", lineHeight: 1 }}>
+                    {activeCustomCategoryObj?.icon || "🧶"}
+                  </div>
+                  <span className="eyebrow" style={{ margin: 0, color: "#9a856b" }}>
+                    BESPOKE STUDIO BRIEF
+                  </span>
+                  <h3 style={{ margin: 0, fontFamily: "var(--serif)", fontSize: "1.45rem", color: "#202020" }}>
+                    {customMainCategory}
+                  </h3>
+                  <p style={{ margin: 0, fontSize: "13px", color: "#524c45", lineHeight: 1.55, maxWidth: "360px" }}>
+                    Selected style: <strong>{customSubcategory}</strong>
+                    <br />
+                    Palette: <strong>{studioPalette}</strong> · Budget: <strong>{customBudget}</strong>
+                  </p>
+                  <label
+                    style={{
+                      marginTop: "6px",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "8px",
+                      padding: "10px 18px",
+                      borderRadius: "999px",
+                      background: "#202020",
+                      color: "#ffffff",
+                      fontSize: "12px",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                    }}
+                  >
+                    <span>Upload Inspiration Photo (Optional)</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      style={{
+                        position: "absolute",
+                        clipPath: "inset(50%)",
+                        overflow: "hidden",
+                        width: "1px",
+                        height: "1px",
+                        margin: "-1px",
+                        padding: 0,
+                        border: 0,
+                        whiteSpace: "nowrap",
+                      }}
+                      onChange={async (ev) => {
+                        const file = ev.target.files?.[0];
+                        if (!file || !file.type.startsWith("image/")) return;
+                        try {
+                          const { prepareCompressedImage } = await import("./services/firebaseStorage");
+                          const compressed = await prepareCompressedImage(file, { maxSide: 960, quality: 0.78 });
+                          setCustomRefImage(compressed.dataUrl);
+                          setToast("Reference photo attached!");
+                        } catch {
+                          setToast("Could not read image file.");
                         }
                       }}
-                      style={{
-                        textAlign: "left",
-                        background: "#ffffff",
-                        border: isSel ? "2px solid #202020" : "1px solid #e4ddd3",
-                        borderRadius: "8px",
-                        padding: "6px",
-                        cursor: "pointer",
-                        transition: "border-color 0.15s ease",
-                      }}
-                    >
-                      <img
-                        src={demo.image}
-                        alt={demo.title}
-                        loading="lazy"
-                        style={{
-                          width: "100%",
-                          height: "84px",
-                          objectFit: "cover",
-                          borderRadius: "5px",
-                          display: "block",
-                        }}
-                      />
-                      <div style={{ fontSize: "11px", fontWeight: 700, color: "#202020", marginTop: "6px", lineHeight: 1.25 }}>
-                        {demo.title}
-                      </div>
-                      <div style={{ fontSize: "10.5px", color: "#6e6659", marginTop: "2px" }}>
-                        {demo.priceHint}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+                    />
+                  </label>
+                  <span style={{ fontSize: "11.5px", color: "#8a7e72" }}>
+                    Share a Pinterest photo, sketch, or colour idea — we&apos;ll preview the yarn shades on WhatsApp before crafting.
+                  </span>
+                </div>
+              )}
             </div>
           </div>
 
@@ -4746,7 +4701,7 @@ function App() {
                 <br />
                 Location: <strong>{customReceipt.location}</strong>
                 <br />
-                Style: <strong>{customReceipt.demoTitle || customCategory}</strong>
+                Style: <strong>{customReceipt.category || customCategory}</strong>
               </p>
               <p style={{ margin: 0, color: "#6e6659", fontSize: "13px" }}>
                 Our maker has been notified and will reach out on WhatsApp with yarn colours, exact quote &amp; timeline.
@@ -4754,7 +4709,7 @@ function App() {
               <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", marginTop: "8px" }}>
                 <a
                   href={`https://wa.me/${String(storeSettings.socialLinks?.whatsapp || storeSettings.supportPhone || "919820012345").replace(/\D/g, "")}?text=${encodeURIComponent(
-                    `Hi BabyyGurll! I just submitted Custom Order Request ${customReceipt.requestId} (${customReceipt.demoTitle || customCategory}) from ${customReceipt.location}. My name is ${customReceipt.name}.`
+                    `Hi BabyyGurll! I just submitted Custom Order Request ${customReceipt.requestId} (${customReceipt.category || customCategory}) from ${customReceipt.location}. My name is ${customReceipt.name}.`
                   )}`}
                   target="_blank"
                   rel="noreferrer"
@@ -4942,7 +4897,12 @@ function App() {
                                 : studioSize.startsWith("Classic")
                                   ? 2290
                                   : 3490,
-                              image: activeCustomDemo.image || "/images/bouquet-editorial.png",
+                              image:
+                                customRefImage ||
+                                products.find((p) =>
+                                  /bouquet|flower|rose|tulip/i.test(`${p.category} ${p.name}`)
+                                )?.image ||
+                                "/images/bouquet-editorial.png",
                             },
                             1,
                             `${studioPalette} · ${studioSize}`,
