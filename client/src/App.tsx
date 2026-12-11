@@ -3,6 +3,8 @@ import type { ReactNode } from "react";
 import { api } from "./services/api";
 import { openRazorpayStandardCheckout } from "./services/razorpay";
 import { AdminPanel } from "./components/AdminPanel";
+import { GoogleSignInButton } from "./components/GoogleSignInButton";
+import { formatGoogleAuthError, signInWithGooglePopup, signOutFirebaseSession } from "./services/firebaseAuth";
 
 type IconName =
   | "search"
@@ -1246,6 +1248,7 @@ function App() {
   const [authOtpInput, setAuthOtpInput] = useState("");
   const [authEmailFailed, setAuthEmailFailed] = useState<{ message: string; sellerEmail?: string } | null>(null);
   const [authOtpCooldown, setAuthOtpCooldown] = useState(0);
+  const [googleAuthLoading, setGoogleAuthLoading] = useState(false);
 
   // Real order and checkout states
   const [placingOrder, setPlacingOrder] = useState(false);
@@ -2522,6 +2525,74 @@ function App() {
     navigate("checkout");
   };
 
+  const completeCustomerLoginSuccess = (
+    loggedInUser: UserProfile,
+    defaultToastMsg: string,
+    isAdminAccount = false
+  ) => {
+    if (isAdminAccount) {
+      loggedInUser.isAdmin = true;
+      sessionStorage.setItem("bgc_admin_auth", "true");
+    } else {
+      loggedInUser.isAdmin = false;
+      sessionStorage.removeItem("bgc_admin_auth");
+    }
+
+    if (Array.isArray(loggedInUser.savedAddresses)) {
+      loggedInUser.savedAddresses = normalizeSavedAddresses(loggedInUser.savedAddresses);
+    }
+
+    setAuthStep("credentials");
+    setPendingAuthData(null);
+    setAuthOtpInput("");
+    setAuthEmailFailed(null);
+    setAuthError("");
+    setUser(loggedInUser);
+    setCustomer(loggedInUser.name || loggedInUser.email);
+    localStorage.setItem("bgc_auth_user_v2", JSON.stringify(loggedInUser));
+
+    if (authRedirect === "cart") {
+      setAuthRedirect(null);
+      setAuthNotice("");
+      setPage("cart");
+      setPanel("bag");
+      setToast(`Welcome back, ${loggedInUser.name || "friend"}! Proceeding to your shopping bag.`);
+    } else {
+      setPanel(null);
+      setPage("account");
+      setToast(defaultToastMsg);
+    }
+  };
+
+  const handleGoogleCustomerAuth = async () => {
+    setAuthError("");
+    setAuthEmailFailed(null);
+    setGoogleAuthLoading(true);
+    try {
+      const gAuth = await signInWithGooglePopup();
+      const res = await api.googleSignIn(gAuth.idToken);
+      const loggedInUser: UserProfile = res.user || res.data || {
+        email: gAuth.email,
+        name: gAuth.name || gAuth.email.split("@")[0],
+      };
+      const isAdminAccount = Boolean(
+        res.isAdmin === true || res.user?.memberTier === "Master Artisan & Admin"
+      );
+      completeCustomerLoginSuccess(
+        loggedInUser,
+        res.isNewUser
+          ? `Welcome to BabyyGurll, ${loggedInUser.name || "lovely"}!`
+          : `Signed in with Google as ${loggedInUser.name || loggedInUser.email}`,
+        isAdminAccount
+      );
+    } catch (err: any) {
+      await signOutFirebaseSession();
+      setAuthError(formatGoogleAuthError(err));
+    } finally {
+      setGoogleAuthLoading(false);
+    }
+  };
+
   const handleAuthSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setAuthError("");
@@ -2601,6 +2672,8 @@ function App() {
       });
 
       let loggedInUser: UserProfile;
+      let toastMessage = "";
+      let isAdminAccount = false;
       if (loginMode === "register") {
         const res = await api.register({
           name: target.name || "Customer",
@@ -2611,9 +2684,7 @@ function App() {
           verificationToken: verifyRes.verificationToken,
         });
         loggedInUser = res.user || res.data || { name: target.name, email: target.email, phone: target.phone };
-        loggedInUser.isAdmin = false;
-        sessionStorage.removeItem("bgc_admin_auth");
-        setToast("Email verified & account created! Welcome to BabyyGurll.");
+        toastMessage = "Email verified & account created! Welcome to BabyyGurll.";
       } else {
         const res = await api.login(target.email, target.password, {
           requireOtp: true,
@@ -2621,38 +2692,13 @@ function App() {
           verificationToken: verifyRes.verificationToken,
         });
         loggedInUser = res.user || res.data || { email: target.email, name: target.email.split("@")[0] };
-        if (res.isAdmin === true || res.user?.memberTier === "Master Artisan & Admin") {
-          loggedInUser.isAdmin = true;
-          sessionStorage.setItem("bgc_admin_auth", "true");
-        } else {
-          loggedInUser.isAdmin = false;
-          sessionStorage.removeItem("bgc_admin_auth");
-        }
-        setToast(`Welcome back, ${loggedInUser.name || "lovely"}!`);
+        isAdminAccount = Boolean(
+          res.isAdmin === true || res.user?.memberTier === "Master Artisan & Admin"
+        );
+        toastMessage = `Welcome back, ${loggedInUser.name || "lovely"}!`;
       }
 
-      if (Array.isArray(loggedInUser.savedAddresses)) {
-        loggedInUser.savedAddresses = normalizeSavedAddresses(loggedInUser.savedAddresses);
-      }
-
-      setAuthStep("credentials");
-      setPendingAuthData(null);
-      setAuthOtpInput("");
-      setAuthEmailFailed(null);
-      setUser(loggedInUser);
-      setCustomer(loggedInUser.name || loggedInUser.email);
-      localStorage.setItem("bgc_auth_user_v2", JSON.stringify(loggedInUser));
-
-      if (authRedirect === "cart") {
-        setAuthRedirect(null);
-        setAuthNotice("");
-        setPage("cart");
-        setPanel("bag");
-        setToast(`Welcome back, ${loggedInUser.name || "friend"}! Proceeding to your shopping bag.`);
-      } else {
-        setPanel(null);
-        setPage("account");
-      }
+      completeCustomerLoginSuccess(loggedInUser, toastMessage, isAdminAccount);
     } catch (err: any) {
       if (err?.emailFailed) {
         setAuthEmailFailed({
@@ -3997,6 +4043,24 @@ function App() {
                   : "Send sign-in OTP"}
             <Icon name="arrow" size={17} />
           </button>
+          {loginMode !== "forgot" && (
+            <>
+              <div style={{ display: "flex", alignItems: "center", gap: "10px", margin: "2px 0" }}>
+                <span style={{ flex: 1, height: "1px", background: "#e4ddd3" }} />
+                <span style={{ fontSize: "11px", color: "#8c8479", textTransform: "uppercase", letterSpacing: "0.08em" }}>
+                  or
+                </span>
+                <span style={{ flex: 1, height: "1px", background: "#e4ddd3" }} />
+              </div>
+              <GoogleSignInButton
+                onClick={handleGoogleCustomerAuth}
+                loading={googleAuthLoading}
+                label={loginMode === "register" ? "Sign up with Google" : "Continue with Google"}
+                loadingLabel="Signing in with Google..."
+                style={{ borderRadius: "4px", padding: "11px 16px" }}
+              />
+            </>
+          )}
         </>
       ) : (
         <>
@@ -5370,6 +5434,7 @@ function App() {
               setCustomer("");
               localStorage.removeItem("bgc_auth_user_v2");
               sessionStorage.removeItem("bgc_admin_auth");
+              signOutFirebaseSession();
               navigate("home");
               setToast("You have been signed out.");
             }}

@@ -109,6 +109,19 @@ export const api = {
     return res.json();
   },
 
+  async googleSignIn(idToken) {
+    const res = await requestWithFallback('/auth/google', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.message || 'Google sign-in failed');
+    }
+    return data;
+  },
+
   async sendOtp(payload) {
     const res = await requestWithFallback('/auth/send-otp', {
       method: 'POST',

@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const User = require('../models/User');
 const Order = require('../models/Order');
+const { verifyFirebaseIdToken } = require('../utils/firebaseAuthVerifier');
 const {
   sendOtpEmail,
   sendWelcomeEmail,
@@ -200,6 +201,78 @@ exports.login = async (req, res) => {
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// @desc    Sign in or auto-register customer using verified Google Firebase ID token
+// @route   POST /api/auth/google
+exports.googleLogin = async (req, res) => {
+  try {
+    const idToken = String(req.body?.idToken || '').trim();
+    if (!idToken) {
+      return res.status(400).json({ success: false, message: 'Google ID token is required' });
+    }
+
+    let payload;
+    try {
+      payload = await verifyFirebaseIdToken(idToken);
+    } catch (verifyErr) {
+      return res.status(401).json({
+        success: false,
+        message: verifyErr.message || 'Could not verify Google authentication token.'
+      });
+    }
+
+    const cleanEmail = String(payload.email || '').trim().toLowerCase();
+    if (!cleanEmail || payload.email_verified !== true) {
+      return res.status(401).json({
+        success: false,
+        message: 'A verified Google email address is required.'
+      });
+    }
+
+    const adminEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+    let user = await User.findOne({ email: cleanEmail });
+    let isNewUser = false;
+
+    if (!user) {
+      isNewUser = true;
+      const displayName = String(payload.name || '').trim() || cleanEmail.split('@')[0];
+      user = await User.create({
+        name: displayName,
+        email: cleanEmail,
+        phone: '',
+        password: crypto.randomBytes(24).toString('hex'),
+        memberTier: 'Boutique Collectors',
+        memberSince: new Date().toLocaleDateString('en-IN', {
+          timeZone: 'Asia/Kolkata',
+          month: 'long',
+          year: 'numeric'
+        }),
+        savedAddresses: []
+      });
+
+      sendWelcomeEmail({ name: user.name, email: user.email }).catch((err) => {
+        console.warn('[Email] Google welcome email skipped:', err.message);
+      });
+    } else if (ensureSingleDefaultAddress(user) && typeof user.save === 'function') {
+      await user.save();
+    }
+
+    const isAdmin = Boolean(
+      (adminEmail && cleanEmail === adminEmail) || user?.memberTier === 'Master Artisan & Admin'
+    );
+
+    return res.json({
+      success: true,
+      isNewUser,
+      message: isNewUser ? 'Account created with Google! Welcome to BabyyGurll.' : 'Signed in with Google',
+      data: user,
+      user,
+      isAdmin
+    });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
   }
 };
 

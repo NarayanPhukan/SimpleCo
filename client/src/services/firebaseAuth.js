@@ -41,3 +41,17 @@ export async function signOutFirebaseSession() {
     await signOut(auth);
   } catch (_) {}
 }
+
+export function formatGoogleAuthError(err, fallback = 'Google sign-in could not be completed.') {
+  const code = err?.code || '';
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+    return 'Google sign-in popup was closed before completing login.';
+  }
+  if (code === 'auth/popup-blocked') {
+    return 'Browser blocked the Google sign-in popup. Please allow popups and try again.';
+  }
+  if (code === 'auth/unauthorized-domain') {
+    return `Domain "${typeof window !== 'undefined' ? window.location.hostname : ''}" is not added in Firebase Authorized domains.`;
+  }
+  return err?.message || fallback;
+}
