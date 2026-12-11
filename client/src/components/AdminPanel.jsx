@@ -377,6 +377,13 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
     return () => window.removeEventListener('bgc:admin-session-expired', onExpired);
   }, []);
 
+  useEffect(() => {
+    if (isOpen && isAuthenticated && activeNav === 'dashboard') {
+      fetchOrders();
+      fetchProducts();
+    }
+  }, [activeNav]);
+
   // ---------------------------------------------------------------------------
   // Authentication Handlers
   // ---------------------------------------------------------------------------
@@ -438,28 +445,32 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
   // ---------------------------------------------------------------------------
   // Metrics & Financial Calculations
   // ---------------------------------------------------------------------------
-  const totalRevenue = orders.reduce((sum, o) => {
-    if (o.statusCode === 'cancelled') return sum;
+  const nonCancelledOrders = orders.filter(o => o.statusCode !== 'cancelled');
+  const cancelledOrdersCount = orders.length - nonCancelledOrders.length;
+
+  const totalRevenue = nonCancelledOrders.reduce((sum, o) => {
     return sum + (Number(o.total || o.subtotal) || 0);
   }, 0);
 
-  const totalCost = orders.reduce((sum, o) => {
-    if (o.statusCode === 'cancelled') return sum;
+  const totalCost = nonCancelledOrders.reduce((sum, o) => {
     const orderCost = (o.items || []).reduce((iSum, it) => {
       const cost = Number(it.costPrice) || 0;
       return iSum + (cost * (it.quantity || 1));
     }, 0);
-    return sum + orderCost;
+    return sum + (orderCost || Number(o.costTotal) || 0);
   }, 0);
 
-  const totalProfit = Math.max(0, totalRevenue - totalCost);
+  const rawNetProfit = totalRevenue - totalCost;
+  const totalProfit = Math.max(0, rawNetProfit);
   const profitMargin = totalRevenue > 0 ? Math.round((totalProfit / totalRevenue) * 100) : 0;
-  const aov = orders.length > 0 ? Math.round(totalRevenue / orders.filter(o => o.statusCode !== 'cancelled').length || 1) : 0;
-  const paidOrdersCount = orders.filter(o => o.paymentStatus === 'paid').length;
+  const aov = nonCancelledOrders.length > 0 ? Math.round(totalRevenue / nonCancelledOrders.length) : 0;
+  const paidOrdersCount = nonCancelledOrders.filter(
+    o => /^paid$/i.test(String(o.paymentStatus || '').trim())
+  ).length;
   const activeOrdersCount = orders.filter(o => ['received', 'crafted', 'packed', 'shipped'].includes(o.statusCode)).length;
   const outOfStockProducts = products.filter(p => !p.inStock);
-  const razorpayOrdersCount = orders.filter(o => o.paymentMethod && !o.paymentMethod.toLowerCase().includes('cash')).length;
-  const codOrdersCount = orders.filter(o => o.paymentMethod && o.paymentMethod.toLowerCase().includes('cash')).length;
+  const razorpayOrdersCount = nonCancelledOrders.filter(o => o.paymentMethod && !o.paymentMethod.toLowerCase().includes('cash')).length;
+  const codOrdersCount = nonCancelledOrders.filter(o => o.paymentMethod && o.paymentMethod.toLowerCase().includes('cash')).length;
 
   // Derive Customers list aggregated from orders
   const customersList = useMemo(() => {
@@ -1764,6 +1775,20 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
               {/* ============================================================= */}
               {activeNav === 'dashboard' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '1.75rem' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+                    <span style={{ fontSize: '0.78rem', color: C.textSecondary }}>
+                      Showing live totals from <strong>{nonCancelledOrders.length}</strong> non-cancelled order{nonCancelledOrders.length === 1 ? '' : 's'}
+                      {cancelledOrdersCount > 0 ? ` (${cancelledOrdersCount} cancelled excluded)` : ''}.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => { fetchOrders(); fetchProducts(); }}
+                      disabled={loadingOrders}
+                      style={{ padding: '0.4rem 0.8rem', borderRadius: '6px', border: `1px solid ${C.border}`, background: C.surface, fontSize: '0.78rem', fontWeight: 600, cursor: 'pointer' }}
+                    >
+                      {loadingOrders ? 'Refreshing...' : '🔄 Refresh Live Stats'}
+                    </button>
+                  </div>
 
                   {/* Low Stock Alert Banner (If Applicable) */}
                   {outOfStockProducts.length > 0 && (
@@ -1818,8 +1843,8 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                           {profitMargin}% Margin
                         </span>
                       </div>
-                      <div style={{ fontSize: '1.85rem', fontWeight: 900, color: C.success, letterSpacing: '-0.02em' }}>
-                        {formatPrice(totalProfit)}
+                      <div style={{ fontSize: '1.85rem', fontWeight: 900, color: rawNetProfit < 0 ? C.danger : C.success, letterSpacing: '-0.02em' }}>
+                        {rawNetProfit < 0 ? `-${formatPrice(Math.abs(rawNetProfit))}` : formatPrice(totalProfit)}
                       </div>
                       <div style={{ fontSize: '0.73rem', color: C.textSecondary, marginTop: '0.35rem' }}>
                         ● Formula: Selling Price − Material Cost
@@ -2019,20 +2044,20 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                           <div>
                             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', marginBottom: '0.35rem' }}>
                               <span style={{ color: C.textPrimary, fontWeight: 600 }}>Razorpay Online (UPI, Card, NetBanking)</span>
-                              <strong style={{ color: C.navy }}>{razorpayOrdersCount} orders ({orders.length ? Math.round((razorpayOrdersCount / orders.length) * 100) : 0}%)</strong>
+                              <strong style={{ color: C.navy }}>{razorpayOrdersCount} orders ({nonCancelledOrders.length ? Math.round((razorpayOrdersCount / nonCancelledOrders.length) * 100) : 0}%)</strong>
                             </div>
                             <div style={{ width: '100%', height: '8px', background: '#F1F5F9', borderRadius: '999px', overflow: 'hidden' }}>
-                              <div style={{ width: `${orders.length ? (razorpayOrdersCount / orders.length) * 100 : 0}%`, height: '100%', background: C.navy }}></div>
+                              <div style={{ width: `${nonCancelledOrders.length ? (razorpayOrdersCount / nonCancelledOrders.length) * 100 : 0}%`, height: '100%', background: C.navy }}></div>
                             </div>
                           </div>
 
                           <div>
                             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', marginBottom: '0.35rem' }}>
-                              <span style={{ color: C.textPrimary, fontWeight: 600 }}>Cash on Delivery (COD + ₹20 Handling)</span>
-                              <strong style={{ color: C.accent }}>{codOrdersCount} orders ({orders.length ? Math.round((codOrdersCount / orders.length) * 100) : 0}%)</strong>
+                              <span style={{ color: C.textPrimary, fontWeight: 600 }}>Cash on Delivery (COD)</span>
+                              <strong style={{ color: C.accent }}>{codOrdersCount} orders ({nonCancelledOrders.length ? Math.round((codOrdersCount / nonCancelledOrders.length) * 100) : 0}%)</strong>
                             </div>
                             <div style={{ width: '100%', height: '8px', background: '#F1F5F9', borderRadius: '999px', overflow: 'hidden' }}>
-                              <div style={{ width: `${orders.length ? (codOrdersCount / orders.length) * 100 : 0}%`, height: '100%', background: C.accent }}></div>
+                              <div style={{ width: `${nonCancelledOrders.length ? (codOrdersCount / nonCancelledOrders.length) * 100 : 0}%`, height: '100%', background: C.accent }}></div>
                             </div>
                           </div>
                         </div>
