@@ -19,22 +19,36 @@ import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.babyygurll.admin.MainActivity
+import com.babyygurll.admin.R
 import com.babyygurll.admin.data.api.NetworkModule
+import com.babyygurll.admin.data.model.AdminNotification
 import com.babyygurll.admin.data.repository.PreferencesManager
 import com.babyygurll.admin.util.NotificationHelper
+import com.google.gson.Gson
 import kotlinx.coroutines.*
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.BufferedReader
+import java.io.InputStreamReader
 import java.util.concurrent.TimeUnit
 
 object AdminKeepAliveManager {
     private const val TAG = "AdminKeepAlive"
     private const val JOB_ID = 5202
+    private val gson = Gson()
 
     private val pingClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private val sseClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(90, TimeUnit.SECONDS) // Backend heartbeat every 40s
+            .retryOnConnectionFailure(true)
             .build()
     }
 
@@ -48,7 +62,7 @@ object AdminKeepAliveManager {
                 context.startService(intent)
             }
         } catch (e: Exception) {
-            Log.w(TAG, "Foreground keep-alive defer to JobScheduler: ${e.message}")
+            Log.w(TAG, "Foreground keep-alive deferred to JobScheduler: ${e.message}")
         }
     }
 
@@ -70,9 +84,31 @@ object AdminKeepAliveManager {
         }
     }
 
-    suspend fun pingAndSyncAdminAlerts(context: Context) = withContext(Dispatchers.IO) {
+    private fun displayIfNew(context: Context, prefs: PreferencesManager, list: List<AdminNotification>) {
+        val alreadyNotified = prefs.notifiedNotificationIds.toMutableSet()
+        val unreadNew = list.filter { !it.isRead && it.id.isNotBlank() && it.id !in alreadyNotified }
+        if (unreadNew.isEmpty()) return
+
+        var changed = false
+        for (notif in unreadNew.take(3)) {
+            val displayed = NotificationHelper.showNotification(
+                context,
+                notif.id.hashCode(),
+                notif.title,
+                notif.message
+            )
+            if (displayed) {
+                alreadyNotified.add(notif.id)
+                changed = true
+            }
+        }
+        if (changed) {
+            prefs.notifiedNotificationIds = alreadyNotified
+        }
+    }
+
+    suspend fun pingHealth(context: Context) = withContext(Dispatchers.IO) {
         val prefs = PreferencesManager(context)
-        // 1. Keep Render awake via /api/health
         try {
             val baseUrl = prefs.serverUrl.trimEnd('/')
             val req = Request.Builder().url("$baseUrl/api/health").get().build()
@@ -82,43 +118,79 @@ object AdminKeepAliveManager {
         } catch (e: Exception) {
             Log.w(TAG, "Health ping warning: ${e.message}")
         }
+    }
 
-        // 2. Poll admin notifications when JWT session exists
+    suspend fun syncAdminAlerts(context: Context) = withContext(Dispatchers.IO) {
+        val prefs = PreferencesManager(context)
         if (prefs.adminToken.isBlank()) return@withContext
         try {
             val res = NetworkModule.getApiService().getNotifications(role = "admin")
             val body = res.body()
             if (res.isSuccessful && body != null) {
-                val alreadyNotified = prefs.notifiedNotificationIds.toMutableSet()
-                val unreadNew = body.data.filter { !it.isRead && it.id.isNotBlank() && it.id !in alreadyNotified }
-                if (unreadNew.isNotEmpty()) {
-                    val latest = unreadNew.first()
-                    val displayed = NotificationHelper.showNotification(
-                        context,
-                        latest.id.hashCode(),
-                        latest.title,
-                        latest.message
-                    )
-                    if (displayed) {
-                        alreadyNotified.addAll(unreadNew.map { it.id })
-                        prefs.notifiedNotificationIds = alreadyNotified
-                    }
-                }
+                displayIfNew(context, prefs, body.data)
             }
         } catch (e: Exception) {
             Log.w(TAG, "Admin notification sync warning: ${e.message}")
+        }
+    }
+
+    suspend fun runSseStream(context: Context) = withContext(Dispatchers.IO) {
+        val prefs = PreferencesManager(context)
+        val token = prefs.adminToken
+        if (token.isBlank()) return@withContext
+
+        val baseUrl = prefs.serverUrl.trimEnd('/')
+        val req = Request.Builder()
+            .url("$baseUrl/api/notifications/stream?role=admin")
+            .header("Accept", "text/event-stream")
+            .header("Cache-Control", "no-cache")
+            .header("Authorization", "Bearer $token")
+            .build()
+
+        sseClient.newCall(req).execute().use { response ->
+            if (!response.isSuccessful) {
+                Log.w(TAG, "Admin SSE connect HTTP ${response.code}")
+                return@withContext
+            }
+            val body = response.body ?: return@withContext
+            val reader = BufferedReader(InputStreamReader(body.byteStream()))
+            var currentEvent = ""
+            while (currentCoroutineContext().isActive) {
+                val line = reader.readLine() ?: break
+                when {
+                    line.startsWith("event:") -> currentEvent = line.substringAfter("event:").trim()
+                    line.startsWith("data:") -> {
+                        val jsonStr = line.substringAfter("data:").trim()
+                        if (jsonStr.startsWith("{") && (currentEvent.isEmpty() || currentEvent == "notification")) {
+                            try {
+                                val notif = gson.fromJson(jsonStr, AdminNotification::class.java)
+                                if (notif != null) {
+                                    displayIfNew(context, prefs, listOf(notif))
+                                }
+                            } catch (e: Exception) {
+                                Log.w(TAG, "Admin SSE parse note: ${e.message}")
+                            }
+                        }
+                        currentEvent = ""
+                    }
+                    line.isBlank() -> currentEvent = ""
+                }
+            }
         }
     }
 }
 
 class KeepAliveSyncService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var syncJob: Job? = null
+    private var sseJob: Job? = null
+    private var pollJob: Job? = null
+    private var healthJob: Job? = null
 
     companion object {
-        private const val CHANNEL_ID = "babyygurll_admin_keep_alive"
+        private const val CHANNEL_ID = "babyygurll_admin_keep_alive_v2"
         private const val NOTIF_ID = 5201
-        private const val PING_INTERVAL_MS = 7 * 60 * 1000L // Every 7 mins (Render stays active 24/7)
+        private const val POLL_INTERVAL_MS = 25_000L // Fast 25s backup poll when SSE disconnects
+        private const val HEALTH_PING_MS = 6 * 60 * 1000L // 6-min Render keep-alive ping
     }
 
     override fun onCreate() {
@@ -131,10 +203,13 @@ class KeepAliveSyncService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_notify_sync)
-            .setContentTitle("BabyyGurll Studio Live Monitor")
-            .setContentText("Listening for new orders & custom commission alerts")
+            .setSmallIcon(R.drawable.ic_brand_notif)
+            .setColor(0xFF091E61.toInt())
+            .setContentTitle("BabyyGurll Studio Admin")
+            .setContentText("Listening in real-time for orders & custom requests")
             .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setBadgeIconType(NotificationCompat.BADGE_ICON_NONE)
+            .setShowWhen(false)
             .setSilent(true)
             .setOngoing(true)
             .setContentIntent(openIntent)
@@ -146,10 +221,31 @@ class KeepAliveSyncService : Service() {
             startForeground(NOTIF_ID, notification)
         }
 
-        syncJob = serviceScope.launch {
+        sseJob = serviceScope.launch {
             while (isActive) {
-                AdminKeepAliveManager.pingAndSyncAdminAlerts(applicationContext)
-                delay(PING_INTERVAL_MS)
+                try {
+                    val prefs = PreferencesManager(applicationContext)
+                    if (prefs.adminToken.isNotBlank()) {
+                        AdminKeepAliveManager.runSseStream(applicationContext)
+                    }
+                } catch (e: Exception) {
+                    Log.w("AdminKeepAlive", "SSE stream interrupted, reconnecting: ${e.message}")
+                }
+                delay(6_000L)
+            }
+        }
+
+        pollJob = serviceScope.launch {
+            while (isActive) {
+                AdminKeepAliveManager.syncAdminAlerts(applicationContext)
+                delay(POLL_INTERVAL_MS)
+            }
+        }
+
+        healthJob = serviceScope.launch {
+            while (isActive) {
+                AdminKeepAliveManager.pingHealth(applicationContext)
+                delay(HEALTH_PING_MS)
             }
         }
     }
@@ -157,7 +253,9 @@ class KeepAliveSyncService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
 
     override fun onDestroy() {
-        syncJob?.cancel()
+        sseJob?.cancel()
+        pollJob?.cancel()
+        healthJob?.cancel()
         serviceScope.cancel()
         super.onDestroy()
     }
@@ -171,7 +269,7 @@ class KeepAliveSyncService : Service() {
                 "Studio Live Monitor",
                 NotificationManager.IMPORTANCE_MIN
             ).apply {
-                description = "Keeps Render backend warm and checks studio order alerts"
+                description = "Keeps Render backend warm and receives live studio order alerts"
                 setShowBadge(false)
                 setSound(null, null)
             }
@@ -186,7 +284,8 @@ class RenderPingJobService : JobService() {
 
     override fun onStartJob(params: JobParameters?): Boolean {
         scope.launch {
-            AdminKeepAliveManager.pingAndSyncAdminAlerts(applicationContext)
+            AdminKeepAliveManager.pingHealth(applicationContext)
+            AdminKeepAliveManager.syncAdminAlerts(applicationContext)
             jobFinished(params, false)
         }
         return true

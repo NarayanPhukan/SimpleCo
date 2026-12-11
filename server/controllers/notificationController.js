@@ -1,7 +1,19 @@
+const { EventEmitter } = require('events');
 const Notification = require('../models/Notification');
 const User = require('../models/User');
 const Order = require('../models/Order');
 const { sendCustomerUpdateEmail } = require('../services/emailService');
+
+const notificationBus = new EventEmitter();
+notificationBus.setMaxListeners(200);
+
+function emitLiveNotification(notif) {
+  if (!notif) return;
+  try {
+    const payload = typeof notif.toObject === 'function' ? notif.toObject() : notif;
+    notificationBus.emit('created', payload);
+  } catch (_) {}
+}
 
 // Internal helper to create notifications directly from server-side events
 exports.createNotificationInternal = async ({ recipient, role, title, message, type = 'general', data = {} }) => {
@@ -19,6 +31,7 @@ exports.createNotificationInternal = async ({ recipient, role, title, message, t
       isRead: false,
       createdAt: new Date()
     });
+    emitLiveNotification(notif);
     return notif;
   } catch (err) {
     console.warn('[Notification] Failed to create internal notification:', err.message);
@@ -119,6 +132,7 @@ exports.createNotification = async (req, res) => {
       isRead: false,
       createdAt: new Date()
     });
+    emitLiveNotification(notif);
 
     let emailStats = { requested: Boolean(sendEmail), sentCount: 0, targetCount: 0 };
 
@@ -252,9 +266,64 @@ exports.deleteNotification = async (req, res) => {
     if (!deleted) {
       return res.status(404).json({ success: false, message: 'Notification not found' });
     }
-    res.json({ success: true, message: 'Notification removed successfully' });
+    res.status(200).json({ success: true, message: 'Notification removed successfully' });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
+};
+
+// @desc    Real-time SSE stream for instant background Android/Web notifications
+// @route   GET /api/notifications/stream
+exports.streamNotifications = async (req, res) => {
+  const { role, userEmail } = req.query;
+  const isAdmin = req.authUser?.role === 'admin';
+  const requestedEmail = String(userEmail || req.authUser?.email || '').trim().toLowerCase();
+
+  if (role === 'admin') {
+    if (!req.authUser) return res.status(401).json({ success: false, message: 'Admin authentication required.' });
+    if (!isAdmin) return res.status(403).json({ success: false, message: 'Admin privileges required.' });
+  } else if (requestedEmail && requestedEmail !== 'guest@babyygurll.in' && requestedEmail !== 'all') {
+    if (!req.authUser) return res.status(401).json({ success: false, message: 'Authentication required.' });
+    if (!isAdmin && requestedEmail !== req.authUser.email) {
+      return res.status(403).json({ success: false, message: 'Forbidden' });
+    }
+  }
+
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders?.();
+  res.write(`: connected\n\n`);
+
+  const matchesClient = (notif) => {
+    const nRole = String(notif.role || '').toLowerCase();
+    const nRecip = String(notif.recipient || '').toLowerCase();
+    if (role === 'admin') {
+      return nRole === 'admin' || nRecip === 'admin';
+    }
+    if (nRole === 'all' || nRecip === 'all') return true;
+    if (requestedEmail && requestedEmail !== 'guest@babyygurll.in' && requestedEmail !== 'all') {
+      return nRecip === requestedEmail;
+    }
+    return false;
+  };
+
+  const onCreated = (notif) => {
+    if (matchesClient(notif)) {
+      res.write(`event: notification\ndata: ${JSON.stringify(notif)}\n\n`);
+    }
+  };
+
+  notificationBus.on('created', onCreated);
+  const heartbeat = setInterval(() => {
+    res.write(`: keepalive ${Date.now()}\n\n`);
+  }, 40000);
+
+  req.on('close', () => {
+    clearInterval(heartbeat);
+    notificationBus.off('created', onCreated);
+    res.end();
+  });
 };
 

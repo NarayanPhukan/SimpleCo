@@ -3719,7 +3719,7 @@ function App() {
                 marginBottom: "10px",
               }}
             >
-              ANDROID APP · v1.6.0
+              ANDROID APP · v1.7.0
             </span>
             <h2
               style={{
@@ -7547,7 +7547,7 @@ function App() {
                 whiteSpace: "nowrap",
               }}
             >
-              Get Android App v1.6.0
+              Get Android App v1.7.0
             </a>
           </span>
         </div>
@@ -7757,7 +7757,7 @@ function App() {
                 width: "fit-content",
               }}
             >
-              Download Android App v1.6.0 (.apk)
+              Download Android App v1.7.0 (.apk)
             </a>
             <button
               onClick={openAdminPortal}
@@ -8016,7 +8016,7 @@ function App() {
                     className="mobile-apk-download-btn"
                     style={{ background: "#202020", color: "#faf7f2", fontWeight: 700 }}
                   >
-                    <span>Download Android App v1.6.0 (.apk)</span>
+                    <span>Download Android App v1.7.0 (.apk)</span>
                     <Icon name="arrow" size={14} />
                   </a>
                   <p className="mobile-studio-origin">

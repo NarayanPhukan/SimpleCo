@@ -96,6 +96,7 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
                         contract = ActivityResultContracts.RequestPermission()
                     ) { isGranted ->
                         if (isGranted) {
+                            com.babyygurll.store.service.RenderKeepAliveManager.startKeepAlive(this@MainActivity)
                             viewModel.fetchNotifications(silent = true)
                         }
                     }

@@ -1149,18 +1149,24 @@ class AdminViewModel : ViewModel() {
             if (!silent) _uiState.update { it.copy(isLoadingNotifications = true) }
             val result = repository.fetchNotifications()
             result.onSuccess { (list, unread) ->
-                val alreadyNotified = prefs.notifiedNotificationIds
+                val alreadyNotified = prefs.notifiedNotificationIds.toMutableSet()
                 val unnotifiedAlerts = list.filter { !it.isRead && it.id.isNotBlank() && it.id !in alreadyNotified }
                 if (unnotifiedAlerts.isNotEmpty()) {
-                    val latest = unnotifiedAlerts.first()
-                    val displayed = NotificationHelper.showNotification(
-                        BabyyGurllAdminApp.instance,
-                        latest.id.hashCode(),
-                        latest.title,
-                        latest.message
-                    )
-                    if (displayed) {
-                        prefs.notifiedNotificationIds = alreadyNotified + unnotifiedAlerts.map { it.id }
+                    var changed = false
+                    for (notif in unnotifiedAlerts.take(3)) {
+                        val displayed = NotificationHelper.showNotification(
+                            BabyyGurllAdminApp.instance,
+                            notif.id.hashCode(),
+                            notif.title,
+                            notif.message
+                        )
+                        if (displayed) {
+                            alreadyNotified.add(notif.id)
+                            changed = true
+                        }
+                    }
+                    if (changed) {
+                        prefs.notifiedNotificationIds = alreadyNotified
                     }
                 }
                 _uiState.update {

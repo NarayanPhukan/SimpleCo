@@ -3,8 +3,9 @@ const router = express.Router();
 const { requireAuth, requireAdmin, optionalAuth } = require('../middleware/authMiddleware');
 const notificationController = require('../controllers/notificationController');
 
-// List notifications (optionalAuth allows public studio announcements for guests; private/admin require auth)
+// List & stream notifications (optionalAuth allows public studio announcements for guests; private/admin require auth)
 router.get('/', optionalAuth, notificationController.getNotifications);
+router.get('/stream', optionalAuth, notificationController.streamNotifications);
 
 // Create / broadcast notification (Admin only)
 router.post('/', requireAdmin, notificationController.createNotification);

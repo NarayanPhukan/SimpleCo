@@ -33,19 +33,19 @@ const DEFAULT_CONFIG = {
   customBirthdayTemplates: [],
   customBirthdayEmblems: [],
   appVersion: {
-    latestVersionCode: 27,
-    latestVersionName: '1.9.0',
+    latestVersionCode: 28,
+    latestVersionName: '1.10.0',
     minRequiredVersionCode: 1,
-    releaseNotes: '• JWT-authenticated admin sessions with Firebase & PIN exchange\n• Background Keep-Alive sync service keeping Render online 24/7 + instant notifications for all order & custom request alerts\n• Deferred Shiprocket pickup selector, unlinked Razorpay payment recovery, and Bespoke Custom Orders view',
+    releaseNotes: '• Real-time background SSE notification push for orders & custom requests\n• Branded BabyyGurll notification styling with vector crest & monogram emblem\n• JWT-authenticated admin sessions & 24/7 background Render keep-alive',
     downloadUrl: 'https://raw.githubusercontent.com/NarayanPhukan/SimpleCo/main/android-admin/babyygurll-admin.apk',
     releaseDate: '2026-12-12',
     critical: false
   },
   customerAppVersion: {
-    latestVersionCode: 24,
-    latestVersionName: '1.6.0',
+    latestVersionCode: 25,
+    latestVersionName: '1.7.0',
     minRequiredVersionCode: 1,
-    releaseNotes: '• Persistent background Render keep-alive & instant order/dispatch notifications\n• Live global collector reviews & rating submission right inside product pages\n• PendingCheckout Razorpay protection, working Edit Profile save, and faster updates',
+    releaseNotes: '• Instant background notifications via live SSE stream & 30s backup sync\n• Branded BabyyGurll notification icon & large monogram card styling\n• Persistent Render backend keep-alive, reviews & Edit Profile fixes',
     downloadUrl: 'https://raw.githubusercontent.com/NarayanPhukan/SimpleCo/main/android-customer/babyygurll-boutique.apk',
     releaseDate: '2026-12-12',
     critical: false

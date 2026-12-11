@@ -77,6 +77,7 @@ class MainActivity : ComponentActivity() {
                         contract = ActivityResultContracts.RequestPermission()
                     ) { isGranted ->
                         if (isGranted) {
+                            com.babyygurll.admin.service.AdminKeepAliveManager.startKeepAlive(this@MainActivity)
                             viewModel.fetchNotifications(silent = true)
                         }
                     }
@@ -109,6 +110,12 @@ class MainActivity : ComponentActivity() {
                     val navController = rememberNavController()
                     val navBackStackEntry by navController.currentBackStackEntryAsState()
                     val currentRoute = navBackStackEntry?.destination?.route
+
+                    LaunchedEffect(uiState.isAuthenticated) {
+                        if (uiState.isAuthenticated) {
+                            com.babyygurll.admin.service.AdminKeepAliveManager.startKeepAlive(this@MainActivity)
+                        }
+                    }
 
                     if (!uiState.isAuthenticated) {
                         LoginScreen(

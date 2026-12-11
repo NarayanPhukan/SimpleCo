@@ -14,18 +14,23 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.Uri
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.babyygurll.store.MainActivity
+import com.babyygurll.store.R
 import com.babyygurll.store.data.api.ApiClient
+import com.babyygurll.store.data.model.StoreNotification
 import com.babyygurll.store.data.model.User
 import com.babyygurll.store.util.NotificationHelper
 import com.google.gson.Gson
 import kotlinx.coroutines.*
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.BufferedReader
+import java.io.InputStreamReader
 import java.util.concurrent.TimeUnit
 
 object RenderKeepAliveManager {
@@ -33,12 +38,21 @@ object RenderKeepAliveManager {
     private const val JOB_ID = 4102
     private const val PREFS_NAME = "babyygurll_user_prefs"
     private const val KEY_NOTIFIED_IDS = "notified_notification_ids"
+    private const val KEY_TOKEN = "auth_jwt_token"
     private val gson = Gson()
 
     private val pingClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private val sseClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(90, TimeUnit.SECONDS) // Backend sends keepalive every 40s
+            .retryOnConnectionFailure(true)
             .build()
     }
 
@@ -52,7 +66,7 @@ object RenderKeepAliveManager {
                 context.startService(intent)
             }
         } catch (e: Exception) {
-            Log.w(TAG, "Foreground keep-alive defer to JobScheduler: ${e.message}")
+            Log.w(TAG, "Foreground keep-alive deferred to JobScheduler: ${e.message}")
         }
     }
 
@@ -74,8 +88,41 @@ object RenderKeepAliveManager {
         }
     }
 
-    suspend fun pingAndSyncNotifications(context: Context) = withContext(Dispatchers.IO) {
-        // 1. Ping Render backend /api/health so service stays warm
+    private fun resolveUserEmailAndToken(context: Context): Pair<String, String> {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val userJson = prefs.getString("current_user_json", null)
+        val email = try {
+            userJson?.let { gson.fromJson(it, User::class.java)?.email }?.takeIf { it.isNotBlank() }
+        } catch (_: Exception) { null } ?: "guest@babyygurll.in"
+        val token = prefs.getString(KEY_TOKEN, "") ?: ""
+        return Pair(email.trim().lowercase(), token)
+    }
+
+    private fun displayIfNew(context: Context, list: List<StoreNotification>) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val alreadyNotified = prefs.getStringSet(KEY_NOTIFIED_IDS, emptySet())?.toMutableSet() ?: mutableSetOf()
+        val unreadNew = list.filter { !it.isRead && it.id.isNotBlank() && it.id !in alreadyNotified }
+        if (unreadNew.isEmpty()) return
+
+        var changed = false
+        for (notif in unreadNew.take(3)) {
+            val displayed = NotificationHelper.showNotification(
+                context,
+                notif.id.hashCode(),
+                notif.title,
+                notif.message
+            )
+            if (displayed) {
+                alreadyNotified.add(notif.id)
+                changed = true
+            }
+        }
+        if (changed) {
+            prefs.edit().putStringSet(KEY_NOTIFIED_IDS, alreadyNotified).apply()
+        }
+    }
+
+    suspend fun pingHealth(context: Context) = withContext(Dispatchers.IO) {
         try {
             val apiUrl = ApiClient.getServerUrl(context).trimEnd('/')
             val rootHealth = apiUrl.replace("/api", "") + "/api/health"
@@ -86,48 +133,77 @@ object RenderKeepAliveManager {
         } catch (e: Exception) {
             Log.w(TAG, "Health ping warning: ${e.message}")
         }
+    }
 
-        // 2. Poll unread customer notifications & trigger local alerts cleanly
+    suspend fun syncNotifications(context: Context) = withContext(Dispatchers.IO) {
         try {
-            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val userJson = prefs.getString("current_user_json", null)
-            val email = try {
-                userJson?.let { gson.fromJson(it, User::class.java)?.email }?.takeIf { it.isNotBlank() }
-            } catch (_: Exception) { null } ?: "guest@babyygurll.in"
-
+            val (email, _) = resolveUserEmailAndToken(context)
             val res = ApiClient.getService(context).getNotifications(userEmail = email, role = "customer")
             if (res.isSuccessful && res.body() != null) {
-                val list = res.body()!!.data
-                val alreadyNotified = prefs.getStringSet(KEY_NOTIFIED_IDS, emptySet())?.toMutableSet() ?: mutableSetOf()
-                val unreadNew = list.filter { !it.isRead && it.id.isNotBlank() && it.id !in alreadyNotified }
-                if (unreadNew.isNotEmpty()) {
-                    val latest = unreadNew.first()
-                    val displayed = NotificationHelper.showNotification(
-                        context,
-                        latest.id.hashCode(),
-                        latest.title,
-                        latest.message
-                    )
-                    if (displayed) {
-                        alreadyNotified.addAll(unreadNew.map { it.id })
-                        prefs.edit().putStringSet(KEY_NOTIFIED_IDS, alreadyNotified).apply()
-                    }
-                }
+                displayIfNew(context, res.body()!!.data)
             }
         } catch (e: Exception) {
             Log.w(TAG, "Notification sync warning: ${e.message}")
+        }
+    }
+
+    suspend fun runSseStream(context: Context) = withContext(Dispatchers.IO) {
+        val (email, token) = resolveUserEmailAndToken(context)
+        val apiBase = ApiClient.getServerUrl(context).trimEnd('/')
+        val streamUrl = "$apiBase/notifications/stream?role=customer&userEmail=${Uri.encode(email)}"
+
+        val reqBuilder = Request.Builder()
+            .url(streamUrl)
+            .header("Accept", "text/event-stream")
+            .header("Cache-Control", "no-cache")
+        if (token.isNotBlank()) {
+            reqBuilder.header("Authorization", "Bearer $token")
+        }
+
+        sseClient.newCall(reqBuilder.build()).execute().use { response ->
+            if (!response.isSuccessful) {
+                Log.w(TAG, "SSE connect HTTP ${response.code}")
+                return@withContext
+            }
+            val body = response.body ?: return@withContext
+            val reader = BufferedReader(InputStreamReader(body.byteStream()))
+            var currentEvent = ""
+            while (currentCoroutineContext().isActive) {
+                val line = reader.readLine() ?: break
+                when {
+                    line.startsWith("event:") -> currentEvent = line.substringAfter("event:").trim()
+                    line.startsWith("data:") -> {
+                        val jsonStr = line.substringAfter("data:").trim()
+                        if (jsonStr.startsWith("{") && (currentEvent.isEmpty() || currentEvent == "notification")) {
+                            try {
+                                val notif = gson.fromJson(jsonStr, StoreNotification::class.java)
+                                if (notif != null) {
+                                    displayIfNew(context, listOf(notif))
+                                }
+                            } catch (e: Exception) {
+                                Log.w(TAG, "SSE parse note: ${e.message}")
+                            }
+                        }
+                        currentEvent = ""
+                    }
+                    line.isBlank() -> currentEvent = ""
+                }
+            }
         }
     }
 }
 
 class KeepAliveSyncService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var syncJob: Job? = null
+    private var pollJob: Job? = null
+    private var sseJob: Job? = null
+    private var healthJob: Job? = null
 
     companion object {
-        private const val CHANNEL_ID = "babyygurll_keep_alive_sync"
+        private const val CHANNEL_ID = "babyygurll_keep_alive_sync_v2"
         private const val NOTIF_ID = 4101
-        private const val PING_INTERVAL_MS = 7 * 60 * 1000L // 7 minutes (well under Render 15m sleep)
+        private const val NOTIF_POLL_MS = 30_000L // Fast 30s backup poll when SSE disconnects
+        private const val HEALTH_PING_MS = 6 * 60 * 1000L // 6-min Render keep-alive ping
     }
 
     override fun onCreate() {
@@ -140,10 +216,13 @@ class KeepAliveSyncService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_notify_sync)
-            .setContentTitle("BabyyGurll Live Order Updates")
-            .setContentText("Connected for real-time order & dispatch alerts")
+            .setSmallIcon(R.drawable.ic_brand_notif)
+            .setColor(0xFF091E61.toInt())
+            .setContentTitle("BabyyGurll Boutique")
+            .setContentText("Live order & dispatch updates active")
             .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setBadgeIconType(NotificationCompat.BADGE_ICON_NONE)
+            .setShowWhen(false)
             .setSilent(true)
             .setOngoing(true)
             .setContentIntent(openIntent)
@@ -155,10 +234,28 @@ class KeepAliveSyncService : Service() {
             startForeground(NOTIF_ID, notification)
         }
 
-        syncJob = serviceScope.launch {
+        sseJob = serviceScope.launch {
             while (isActive) {
-                RenderKeepAliveManager.pingAndSyncNotifications(applicationContext)
-                delay(PING_INTERVAL_MS)
+                try {
+                    RenderKeepAliveManager.runSseStream(applicationContext)
+                } catch (e: Exception) {
+                    Log.w("StoreKeepAlive", "SSE stream interrupted, reconnecting: ${e.message}")
+                }
+                delay(6_000L)
+            }
+        }
+
+        pollJob = serviceScope.launch {
+            while (isActive) {
+                RenderKeepAliveManager.syncNotifications(applicationContext)
+                delay(NOTIF_POLL_MS)
+            }
+        }
+
+        healthJob = serviceScope.launch {
+            while (isActive) {
+                RenderKeepAliveManager.pingHealth(applicationContext)
+                delay(HEALTH_PING_MS)
             }
         }
     }
@@ -168,7 +265,9 @@ class KeepAliveSyncService : Service() {
     }
 
     override fun onDestroy() {
-        syncJob?.cancel()
+        sseJob?.cancel()
+        pollJob?.cancel()
+        healthJob?.cancel()
         serviceScope.cancel()
         super.onDestroy()
     }
@@ -179,10 +278,10 @@ class KeepAliveSyncService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Background Connection",
+                "Live Order Connection",
                 NotificationManager.IMPORTANCE_MIN
             ).apply {
-                description = "Keeps live order status & boutique drops synced cleanly"
+                description = "Keeps live order alerts & dispatch status connected"
                 setShowBadge(false)
                 setSound(null, null)
             }
@@ -197,7 +296,8 @@ class RenderPingJobService : JobService() {
 
     override fun onStartJob(params: JobParameters?): Boolean {
         scope.launch {
-            RenderKeepAliveManager.pingAndSyncNotifications(applicationContext)
+            RenderKeepAliveManager.pingHealth(applicationContext)
+            RenderKeepAliveManager.syncNotifications(applicationContext)
             jobFinished(params, false)
         }
         return true

@@ -1,5 +1,5 @@
 const CustomRequest = require('../models/CustomRequest');
-const Notification = require('../models/Notification');
+const { createNotificationInternal } = require('./notificationController');
 const { sendCustomerUpdateEmail } = require('../services/emailService');
 
 const generateRequestId = () => {
@@ -65,8 +65,8 @@ exports.createCustomRequest = async (req, res) => {
       createdAt: new Date()
     });
 
-    // Notify Admin Dashboard & Android Admin App
-    Notification.create({
+    // Notify Admin Dashboard & Android Admin App in real-time (SSE + persisted alert)
+    createNotificationInternal({
       recipient: 'admin',
       role: 'admin',
       type: 'custom_request',

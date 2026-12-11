@@ -1,8 +1,8 @@
 {
-  "latestVersionCode": 27,
-  "latestVersionName": "1.9.0",
+  "latestVersionCode": 28,
+  "latestVersionName": "1.10.0",
   "minRequiredVersionCode": 1,
-  "releaseNotes": "• JWT-authenticated admin sessions with Firebase & PIN exchange\n• Background Keep-Alive sync service keeping Render online 24/7 + instant notifications for all order & custom request alerts\n• Deferred Shiprocket pickup selector, unlinked Razorpay payment recovery, and Bespoke Custom Orders view",
+  "releaseNotes": "• Real-time background SSE notification push for orders & custom requests\n• Branded BabyyGurll notification styling with vector crest & monogram emblem\n• JWT-authenticated admin sessions & 24/7 background Render keep-alive",
   "downloadUrl": "https://raw.githubusercontent.com/NarayanPhukan/SimpleCo/main/android-admin/babyygurll-admin.apk",
   "releaseDate": "2026-12-12",
   "critical": false

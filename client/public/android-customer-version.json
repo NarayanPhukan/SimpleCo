@@ -1,8 +1,8 @@
 {
-  "latestVersionCode": 24,
-  "latestVersionName": "1.6.0",
+  "latestVersionCode": 25,
+  "latestVersionName": "1.7.0",
   "minRequiredVersionCode": 1,
-  "releaseNotes": "• Persistent background Render keep-alive & instant order/dispatch notifications\n• Live global collector reviews & rating submission right inside product pages\n• PendingCheckout Razorpay protection, working Edit Profile save, and faster updates",
+  "releaseNotes": "• Instant background notifications via live SSE stream & 30s backup sync\n• Branded BabyyGurll notification icon & large monogram card styling\n• Persistent Render backend keep-alive, reviews & Edit Profile fixes",
   "downloadUrl": "https://raw.githubusercontent.com/NarayanPhukan/SimpleCo/main/android-customer/babyygurll-boutique.apk",
   "releaseDate": "2026-12-12",
   "critical": false

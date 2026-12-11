@@ -1621,7 +1621,7 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                 title="Download BabyyGurll Studio Admin Android App (.apk)"
               >
                 <span>📱</span>
-                {sidebarOpen && <span>Download Admin App (v1.9.0)</span>}
+                {sidebarOpen && <span>Download Admin App (v1.10.0)</span>}
               </a>
 
               <div style={{ display: 'flex', gap: '0.4rem' }}>
@@ -5306,7 +5306,7 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                             Studio Admin Android App
                           </h4>
                           <span style={{ fontSize: '0.7rem', background: '#EEF2FF', color: C.navy, padding: '3px 9px', borderRadius: '999px', fontWeight: 700 }}>
-                            v1.9.0 (.apk)
+                            v1.10.0 (.apk)
                           </span>
                         </div>
                         <p style={{ fontSize: '0.82rem', color: C.textSecondary, margin: '0 0 0.75rem', lineHeight: 1.5 }}>

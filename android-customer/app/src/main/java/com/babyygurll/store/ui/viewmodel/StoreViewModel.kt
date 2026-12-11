@@ -761,15 +761,20 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
                 val alreadyNotified = userPrefs.getStringSet("notified_notification_ids", emptySet())?.toMutableSet() ?: mutableSetOf()
                 val unnotified = list.filter { !it.isRead && it.id.isNotBlank() && it.id !in alreadyNotified }
                 if (unnotified.isNotEmpty()) {
-                    val latest = unnotified.first()
-                    val displayed = NotificationHelper.showNotification(
-                        getApplication(),
-                        latest.id.hashCode(),
-                        latest.title,
-                        latest.message
-                    )
-                    if (displayed) {
-                        alreadyNotified.addAll(unnotified.map { it.id })
+                    var changed = false
+                    for (notif in unnotified.take(3)) {
+                        val displayed = NotificationHelper.showNotification(
+                            getApplication(),
+                            notif.id.hashCode(),
+                            notif.title,
+                            notif.message
+                        )
+                        if (displayed) {
+                            alreadyNotified.add(notif.id)
+                            changed = true
+                        }
+                    }
+                    if (changed) {
                         userPrefs.edit().putStringSet("notified_notification_ids", alreadyNotified).apply()
                     }
                 }
