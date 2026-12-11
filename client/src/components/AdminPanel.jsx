@@ -54,7 +54,13 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
   const [sidebarOpen, setSidebarOpen] = useState(true);
 
   // Navigation View: 'dashboard', 'products', 'orders', 'inventory', 'customers', 'coupons', 'shipping', 'settings', 'reports'
-  const [activeNav, setActiveNav] = useState('dashboard');
+  const [activeNav, setActiveNav] = useState(() => {
+    try {
+      return sessionStorage.getItem('bgc_admin_nav') || 'dashboard';
+    } catch {
+      return 'dashboard';
+    }
+  });
 
   // Global & Search State
   const [globalSearch, setGlobalSearch] = useState('');
@@ -378,6 +384,9 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
   }, []);
 
   useEffect(() => {
+    try {
+      sessionStorage.setItem('bgc_admin_nav', activeNav);
+    } catch {}
     if (isOpen && isAuthenticated && activeNav === 'dashboard') {
       fetchOrders();
       fetchProducts();
@@ -1839,15 +1848,17 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                     <div style={{ background: C.surface, padding: '1.4rem', borderRadius: '14px', border: `1.5px solid ${C.successBg}`, boxShadow: '0 2px 8px rgba(46,125,50,0.06)' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
                         <span style={{ fontSize: '0.76rem', fontWeight: 700, color: C.success, textTransform: 'uppercase', letterSpacing: '0.04em' }}>Net Profit</span>
-                        <span style={{ fontSize: '0.7rem', background: C.successBg, color: C.success, padding: '2px 7px', borderRadius: '12px', fontWeight: 700 }}>
-                          {profitMargin}% Margin
+                        <span style={{ fontSize: '0.7rem', background: rawNetProfit < 0 ? C.dangerBg : C.successBg, color: rawNetProfit < 0 ? C.danger : C.success, padding: '2px 7px', borderRadius: '12px', fontWeight: 700 }}>
+                          {rawNetProfit < 0 ? 'Cost > Sales' : `${profitMargin}% Margin`}
                         </span>
                       </div>
                       <div style={{ fontSize: '1.85rem', fontWeight: 900, color: rawNetProfit < 0 ? C.danger : C.success, letterSpacing: '-0.02em' }}>
                         {rawNetProfit < 0 ? `-${formatPrice(Math.abs(rawNetProfit))}` : formatPrice(totalProfit)}
                       </div>
                       <div style={{ fontSize: '0.73rem', color: C.textSecondary, marginTop: '0.35rem' }}>
-                        ● Formula: Selling Price − Material Cost
+                        {rawNetProfit < 0
+                          ? `● Sales ${formatPrice(totalRevenue)} − Cost ${formatPrice(totalCost)} (test order price below cost)`
+                          : '● Formula: Selling Price − Material Cost'}
                       </div>
                     </div>
 

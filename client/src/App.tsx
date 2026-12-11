@@ -1377,7 +1377,27 @@ function App() {
     };
   } | null>(null);
   const [calculatingShipping, setCalculatingShipping] = useState(false);
-  const [showAdminPanel, setShowAdminPanel] = useState(Boolean(initialRoute.isAdmin));
+  const [showAdminPanel, setShowAdminPanel] = useState<boolean>(() => {
+    if (initialRoute.isAdmin) return true;
+    try {
+      return sessionStorage.getItem("bgc_admin_open") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const openAdminPortal = () => {
+    setShowAdminPanel(true);
+    try {
+      sessionStorage.setItem("bgc_admin_open", "1");
+      if (
+        window.location.pathname !== "/admin" &&
+        window.location.hash !== "#admin" &&
+        window.location.hash !== "#/admin"
+      ) {
+        window.history.pushState(null, "", "/admin");
+      }
+    } catch {}
+  };
   const [storeSettings, setStoreSettings] = useState<{
     announcementText?: string;
     announcementBadge?: string;
@@ -1449,6 +1469,9 @@ function App() {
         window.location.hash === "#/admin" ||
         window.location.pathname === "/admin"
       ) {
+        try {
+          sessionStorage.setItem("bgc_admin_open", "1");
+        } catch {}
         setShowAdminPanel(true);
       }
     };
@@ -5430,7 +5453,7 @@ function App() {
           ))}
           {Boolean(user?.isAdmin) && (
             <button
-              onClick={() => setShowAdminPanel(true)}
+              onClick={openAdminPortal}
               style={{
                 background: "#0F172A",
                 color: "#FFFFFF",
@@ -7172,7 +7195,7 @@ function App() {
               Customer Android App (.apk)
             </a>
             <button
-              onClick={() => setShowAdminPanel(true)}
+              onClick={openAdminPortal}
               style={{
                 fontSize: "10px",
                 color: "var(--muted)",
@@ -7407,7 +7430,7 @@ function App() {
                       className="mobile-nav-link"
                       onClick={() => {
                         setPanel(null);
-                        setShowAdminPanel(true);
+                        openAdminPortal();
                       }}
                       style={{ color: "#0F172A", fontWeight: 600 }}
                     >
@@ -7443,6 +7466,9 @@ function App() {
         isOpen={showAdminPanel}
         onClose={() => {
           setShowAdminPanel(false);
+          try {
+            sessionStorage.removeItem("bgc_admin_open");
+          } catch {}
           if (
             window.location.hash === "#admin" ||
             window.location.hash === "#/admin" ||
