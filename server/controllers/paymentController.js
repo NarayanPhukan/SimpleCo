@@ -32,7 +32,20 @@ exports.createOrder = async (req, res) => {
 
     const { amount, currency = 'INR', receipt, draftId, notes } = req.body;
 
-    const numericAmount = parseInt(amount, 10);
+    let numericAmount = parseInt(amount, 10);
+    // Authoritative server-side amount enforcement when linked to a prepared checkout draft
+    if (draftId) {
+      try {
+        const PendingCheckout = require('../models/PendingCheckout');
+        const pendingDraft = await PendingCheckout.findOne({ draftId: String(draftId).trim() });
+        if (pendingDraft && Number(pendingDraft?.totals?.total) > 0) {
+          numericAmount = Math.round(Number(pendingDraft.totals.total) * 100);
+        }
+      } catch (draftErr) {
+        console.warn('[Payment] Draft amount lookup warning:', draftErr.message);
+      }
+    }
+
     // Validate amount >= 100 paise (₹1.00)
     if (isNaN(numericAmount) || numericAmount < 100) {
       return res.status(400).json({

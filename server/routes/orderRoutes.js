@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const { requireAuth, requireAdmin } = require('../middleware/authMiddleware');
 const {
   createOrder,
   preparePendingCheckout,
@@ -22,28 +23,28 @@ const {
 router.post('/prepare', preparePendingCheckout);
 router.post('/attach-payment', attachPaymentToPendingCheckout);
 router.post('/recover-pending', recoverPendingOrder);
-router.get('/unlinked-payments', getUnlinkedRazorpayPayments);
-router.get('/shiprocket-pickups', getShiprocketPickupAddresses);
-router.post('/record-razorpay-payment', recordUnlinkedRazorpayPayment);
+router.get('/unlinked-payments', requireAdmin, getUnlinkedRazorpayPayments);
+router.get('/shiprocket-pickups', requireAdmin, getShiprocketPickupAddresses);
+router.post('/record-razorpay-payment', requireAdmin, recordUnlinkedRazorpayPayment);
 router.post('/track-verified', trackOrderWithOtp);
 router.post('/', createOrder);
-router.get('/', getOrders);
-router.get('/:orderId', getOrderById);
+router.get('/', requireAuth, getOrders);
+router.get('/:orderId', requireAuth, getOrderById);
 
-// Support both POST and PATCH for advance stage
-router.patch('/:orderId/advance', advanceOrderStage);
-router.post('/:orderId/advance', advanceOrderStage);
+// Support both POST and PATCH for advance stage (Admin only)
+router.patch('/:orderId/advance', requireAdmin, advanceOrderStage);
+router.post('/:orderId/advance', requireAdmin, advanceOrderStage);
 
-// Support PUT, PATCH, and POST for order status & tracking updates
-router.patch('/:orderId/status', updateOrderStatus);
-router.put('/:orderId/status', updateOrderStatus);
-router.patch('/:orderId/tracking', updateOrderStatus);
-router.put('/:orderId/tracking', updateOrderStatus);
-router.post('/:orderId/tracking', updateOrderStatus);
+// Support PUT, PATCH, and POST for order status & tracking updates (Admin only)
+router.patch('/:orderId/status', requireAdmin, updateOrderStatus);
+router.put('/:orderId/status', requireAdmin, updateOrderStatus);
+router.patch('/:orderId/tracking', requireAdmin, updateOrderStatus);
+router.put('/:orderId/tracking', requireAdmin, updateOrderStatus);
+router.post('/:orderId/tracking', requireAdmin, updateOrderStatus);
 
-router.post('/:orderId/sync-shiprocket', syncShiprocket);
-router.post('/:orderId/return', requestOrderReturn);
-router.post('/:orderId/cancel', cancelOrder);
-router.delete('/:orderId', deleteOrder);
+router.post('/:orderId/sync-shiprocket', requireAdmin, syncShiprocket);
+router.post('/:orderId/return', requireAuth, requestOrderReturn);
+router.post('/:orderId/cancel', requireAuth, cancelOrder);
+router.delete('/:orderId', requireAdmin, deleteOrder);
 
 module.exports = router;

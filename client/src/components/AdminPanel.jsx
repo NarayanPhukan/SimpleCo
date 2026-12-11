@@ -34,7 +34,10 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
 
   // Authentication State
   const [isAuthenticated, setIsAuthenticated] = useState(() => {
-    return sessionStorage.getItem('bgc_admin_auth') === 'true';
+    return (
+      sessionStorage.getItem('bgc_admin_auth') === 'true' &&
+      Boolean(sessionStorage.getItem('bgc_admin_token'))
+    );
   });
   const [adminEmail, setAdminEmail] = useState('');
   const [adminPassword, setAdminPassword] = useState('');
@@ -364,6 +367,16 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
     }
   }, [isOpen, isAuthenticated]);
 
+  useEffect(() => {
+    const onExpired = () => {
+      setIsAuthenticated(false);
+      setAdminProfile(null);
+      setAuthError('Your admin session expired. Please sign in again.');
+    };
+    window.addEventListener('bgc:admin-session-expired', onExpired);
+    return () => window.removeEventListener('bgc:admin-session-expired', onExpired);
+  }, []);
+
   // ---------------------------------------------------------------------------
   // Authentication Handlers
   // ---------------------------------------------------------------------------
@@ -416,6 +429,7 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
     setIsAuthenticated(false);
     setAdminProfile(null);
     sessionStorage.removeItem('bgc_admin_auth');
+    sessionStorage.removeItem('bgc_admin_token');
     sessionStorage.removeItem('bgc_admin_profile');
     signOutFirebaseSession();
     onClose();

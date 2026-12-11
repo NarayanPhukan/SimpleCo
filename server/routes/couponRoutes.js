@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const { optionalAuth, requireAdmin } = require('../middleware/authMiddleware');
 const {
   getCoupons,
   validateCoupon,
@@ -9,11 +10,11 @@ const {
   resetDefaultCoupons
 } = require('../controllers/couponController');
 
-router.get('/', getCoupons);
+router.get('/', optionalAuth, getCoupons);
 router.post('/validate', validateCoupon);
-router.post('/reset-defaults', resetDefaultCoupons);
-router.post('/', createCoupon);
-router.put('/:id', updateCoupon);
-router.delete('/:id', deleteCoupon);
+router.post('/reset-defaults', requireAdmin, resetDefaultCoupons);
+router.post('/', requireAdmin, createCoupon);
+router.put('/:id', requireAdmin, updateCoupon);
+router.delete('/:id', requireAdmin, deleteCoupon);
 
 module.exports = router;

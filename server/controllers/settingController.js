@@ -3,6 +3,7 @@ const fs = require('fs');
 const mongoose = require('mongoose');
 const StoreSetting = require('../models/StoreSetting');
 const { getExpectedFirebaseProjectId, verifyFirebaseIdToken } = require('../utils/firebaseAuthVerifier');
+const { signAuthToken } = require('../utils/authToken');
 
 const DEFAULT_CONFIG = {
   key: 'main_store_config',
@@ -152,6 +153,10 @@ exports.getSettings = async (req, res) => {
     const { doc, isMongoose } = await resolveSettingsDoc();
     const safeSettings = isMongoose ? doc.toObject() : { ...doc };
     delete safeSettings.adminPassword;
+    if (req.authUser?.role !== 'admin') {
+      delete safeSettings.adminEmail;
+      delete safeSettings.adminRazorpayAccountId;
+    }
 
     // Guarantee customerAppVersion is always attached
     if (!safeSettings.customerAppVersion || !safeSettings.customerAppVersion.latestVersionCode) {
@@ -179,8 +184,12 @@ exports.getSettings = async (req, res) => {
 exports.updateSettings = async (req, res) => {
   try {
     const { doc, isMongoose } = await resolveSettingsDoc();
+    const payload = { ...(req.body || {}) };
+    delete payload.key;
+    delete payload.adminPassword;
+    delete payload._id;
     if (isMongoose) {
-      Object.assign(doc, req.body);
+      Object.assign(doc, payload);
       if (req.body.socialLinks) {
         doc.markModified('socialLinks');
       }
@@ -199,7 +208,7 @@ exports.updateSettings = async (req, res) => {
         data: safe
       });
     } else {
-      Object.assign(inMemorySettings, req.body);
+      Object.assign(inMemorySettings, payload);
       const safe = { ...inMemorySettings };
       delete safe.adminPassword;
       return res.json({
@@ -237,10 +246,18 @@ exports.verifyAdmin = async (req, res) => {
     const emailMatches = !configuredEmail || !cleanInputEmail || cleanInputEmail === configuredEmail;
 
     if (passwordMatches && emailMatches) {
+      const adminEmail = configuredEmail || cleanInputEmail;
+      const token = signAuthToken({
+        sub: adminEmail,
+        email: adminEmail,
+        role: 'admin',
+        name: 'Tanaya Narayan'
+      });
       return res.json({
         success: true,
         message: 'Admin verified successfully',
-        admin: { email: configuredEmail || cleanInputEmail }
+        token,
+        admin: { email: adminEmail, name: 'Tanaya Narayan' }
       });
     }
     return res.status(401).json({ success: false, message: 'Invalid admin credentials' });
@@ -298,12 +315,21 @@ exports.verifyAdminGoogle = async (req, res) => {
       });
     }
 
+    const adminName = payload.name || 'BabyyGurll Studio';
+    const token = signAuthToken({
+      sub: payload.sub || cleanEmail,
+      email: cleanEmail,
+      role: 'admin',
+      name: adminName
+    });
+
     return res.json({
       success: true,
       message: 'Admin Google account verified successfully',
+      token,
       admin: {
         email: cleanEmail,
-        name: payload.name || 'BabyyGurll Studio',
+        name: adminName,
         picture: payload.picture || ''
       }
     });

@@ -2,6 +2,31 @@ const crypto = require('crypto');
 const User = require('../models/User');
 const Order = require('../models/Order');
 const { verifyFirebaseIdToken } = require('../utils/firebaseAuthVerifier');
+const { signAuthToken } = require('../utils/authToken');
+
+function sanitizeUser(user) {
+  if (!user) return user;
+  const obj = typeof user.toObject === 'function' ? user.toObject() : { ...user };
+  delete obj.password;
+  return obj;
+}
+
+function buildUserAuthToken(user, isAdmin = false) {
+  const cleanEmail = String(user?.email || '').trim().toLowerCase();
+  const isAdminRole = Boolean(isAdmin || user?.memberTier === 'Master Artisan & Admin');
+  return signAuthToken({
+    sub: String(user?._id || cleanEmail),
+    email: cleanEmail,
+    role: isAdminRole ? 'admin' : 'customer',
+    name: user?.name || ''
+  });
+}
+
+function isAuthorizedForEmail(req, targetEmail) {
+  if (!req.authUser) return false;
+  if (req.authUser.role === 'admin') return true;
+  return req.authUser.email === String(targetEmail || '').trim().toLowerCase();
+}
 const {
   sendOtpEmail,
   sendWelcomeEmail,
@@ -87,11 +112,15 @@ exports.register = async (req, res) => {
       console.warn('[Email] Welcome email skipped:', err.message);
     });
 
+    const safeUser = sanitizeUser(user);
+    const token = buildUserAuthToken(user, false);
+
     res.status(201).json({
       success: true,
       message: 'Account created and email verified successfully!',
-      data: user,
-      user: user
+      token,
+      data: safeUser,
+      user: safeUser
     });
   } catch (error) {
     if (error.code === 11000) {
@@ -160,11 +189,15 @@ exports.login = async (req, res) => {
         await user.save();
       }
 
+      const safeAdmin = sanitizeUser(user);
+      const token = buildUserAuthToken(user, true);
+
       return res.json({
         success: true,
         message: 'Logged in successfully as Administrator',
-        data: user,
-        user: user,
+        token,
+        data: safeAdmin,
+        user: safeAdmin,
         isAdmin: true
       });
     }
@@ -193,11 +226,16 @@ exports.login = async (req, res) => {
       await user.save();
     }
 
+    const safeUser = sanitizeUser(user);
+    const isAdminUser = user?.memberTier === 'Master Artisan & Admin';
+    const token = buildUserAuthToken(user, isAdminUser);
+
     res.json({
       success: true,
       message: 'Logged in successfully',
-      data: user,
-      user: user
+      token,
+      data: safeUser,
+      user: safeUser
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -252,7 +290,7 @@ exports.googleLogin = async (req, res) => {
         savedAddresses: []
       });
 
-      sendWelcomeEmail({ name: user.name, email: user.email }).catch((err) => {
+      sendWelcomeEmail({ to: user.email, name: user.name }).catch((err) => {
         console.warn('[Email] Google welcome email skipped:', err.message);
       });
     } else if (ensureSingleDefaultAddress(user) && typeof user.save === 'function') {
@@ -262,13 +300,16 @@ exports.googleLogin = async (req, res) => {
     const isAdmin = Boolean(
       (adminEmail && cleanEmail === adminEmail) || user?.memberTier === 'Master Artisan & Admin'
     );
+    const safeUser = sanitizeUser(user);
+    const token = buildUserAuthToken(user, isAdmin);
 
     return res.json({
       success: true,
       isNewUser,
       message: isNewUser ? 'Account created with Google! Welcome to BabyyGurll.' : 'Signed in with Google',
-      data: user,
-      user,
+      token,
+      data: safeUser,
+      user: safeUser,
       isAdmin
     });
   } catch (error) {
@@ -280,30 +321,25 @@ exports.googleLogin = async (req, res) => {
 // @route   GET /api/auth/me
 exports.getMe = async (req, res) => {
   try {
-    const email = req.query.email ? req.query.email.trim().toLowerCase() : null;
+    const email = (req.query.email || req.authUser?.email || '').trim().toLowerCase() || null;
     if (!email) {
       return res.status(400).json({ success: false, message: 'Email query parameter required' });
     }
+    if (!isAuthorizedForEmail(req, email)) {
+      return res.status(403).json({ success: false, message: 'Forbidden: cannot access another customer account' });
+    }
     let user = await User.findOne({ email });
     if (!user) {
-      const displayName = email.split('@')[0].replace(/[._]/g, ' ').replace(/\b\w/g, (l) => l.toUpperCase());
-      user = await User.create({
-        name: displayName,
-        email,
-        phone: '+91 98765 43210',
-        password: 'session_user',
-        memberTier: 'VIP Collector Club',
-        memberSince: new Date().toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }),
-        savedAddresses: []
-      });
+      return res.status(404).json({ success: false, message: 'Account not found' });
     }
     if (ensureSingleDefaultAddress(user) && typeof user.save === 'function') {
       await user.save();
     }
+    const safeUser = sanitizeUser(user);
     res.json({
       success: true,
-      data: user,
-      user: user
+      data: safeUser,
+      user: safeUser
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -315,10 +351,14 @@ exports.getMe = async (req, res) => {
 exports.addAddress = async (req, res) => {
   try {
     const { email, address } = req.body;
-    if (!email) {
+    const targetEmail = email || req.authUser?.email;
+    if (!targetEmail) {
       return res.status(400).json({ success: false, message: 'Email is required' });
     }
-    const cleanEmail = email.trim().toLowerCase();
+    const cleanEmail = targetEmail.trim().toLowerCase();
+    if (!isAuthorizedForEmail(req, cleanEmail)) {
+      return res.status(403).json({ success: false, message: 'Forbidden: cannot modify another customer addresses' });
+    }
     const user = await User.findOne({ email: cleanEmail });
     if (!user) {
       return res.status(404).json({ success: false, message: 'User not found' });
@@ -348,10 +388,14 @@ exports.addAddress = async (req, res) => {
 exports.updateAddress = async (req, res) => {
   try {
     const { email, address } = req.body;
-    if (!email) {
+    const targetEmail = email || req.authUser?.email;
+    if (!targetEmail) {
       return res.status(400).json({ success: false, message: 'Email is required' });
     }
-    const cleanEmail = email.trim().toLowerCase();
+    const cleanEmail = targetEmail.trim().toLowerCase();
+    if (!isAuthorizedForEmail(req, cleanEmail)) {
+      return res.status(403).json({ success: false, message: 'Forbidden: cannot modify another customer addresses' });
+    }
     const user = await User.findOne({ email: cleanEmail });
     if (!user) {
       return res.status(404).json({ success: false, message: 'User not found' });
@@ -385,9 +429,12 @@ exports.updateAddress = async (req, res) => {
 // @route   DELETE /api/auth/addresses/:id
 exports.deleteAddress = async (req, res) => {
   try {
-    const email = req.query.email ? req.query.email.trim().toLowerCase() : null;
+    const email = (req.query.email || req.authUser?.email || '').trim().toLowerCase() || null;
     if (!email) {
       return res.status(400).json({ success: false, message: 'Email query parameter required' });
+    }
+    if (!isAuthorizedForEmail(req, email)) {
+      return res.status(403).json({ success: false, message: 'Forbidden: cannot delete another customer addresses' });
     }
     const user = await User.findOne({ email });
     if (!user) {
@@ -424,10 +471,14 @@ exports.deleteAddress = async (req, res) => {
 exports.setDefaultAddress = async (req, res) => {
   try {
     const { email } = req.body;
-    if (!email) {
+    const targetEmail = email || req.authUser?.email;
+    if (!targetEmail) {
       return res.status(400).json({ success: false, message: 'Email is required' });
     }
-    const cleanEmail = email.trim().toLowerCase();
+    const cleanEmail = targetEmail.trim().toLowerCase();
+    if (!isAuthorizedForEmail(req, cleanEmail)) {
+      return res.status(403).json({ success: false, message: 'Forbidden: cannot modify another customer addresses' });
+    }
     const user = await User.findOne({ email: cleanEmail });
     if (!user) {
       return res.status(404).json({ success: false, message: 'User not found' });

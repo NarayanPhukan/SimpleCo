@@ -1,6 +1,7 @@
 const Order = require('../models/Order');
 const Product = require('../models/Product');
 const User = require('../models/User');
+const Coupon = require('../models/Coupon');
 const PendingCheckout = require('../models/PendingCheckout');
 const shiprocketService = require('../services/shiprocketService');
 const { calculateShipping } = require('../services/shippingService');
@@ -467,6 +468,195 @@ async function generateUniqueOrderId() {
   return `${prefix}-${datePart}-${Date.now().toString().slice(-6)}`;
 }
 
+function isAuthorizedOrderAccess(req, orderOrEmail) {
+  if (!req.authUser) return false;
+  if (req.authUser.role === 'admin') return true;
+  const target = String(
+    typeof orderOrEmail === 'string'
+      ? orderOrEmail
+      : (orderOrEmail?.userEmail || orderOrEmail?.shippingAddress?.email || '')
+  ).trim().toLowerCase();
+  return Boolean(target && req.authUser.email === target);
+}
+
+async function resolveAuthoritativePricing({
+  items = [],
+  couponCode = '',
+  totals = {},
+  shippingMethod = 'standard',
+  deliveryZip = '787001',
+  isCOD = false,
+  estimatedDelivery = '',
+  fallbackEstDate = '',
+  trustTotals = false
+} = {}) {
+  const itemIdsAndSkus = Array.from(
+    new Set(
+      (items || []).flatMap(it =>
+        [it.id, it.productId, it.sku, it.itemNumber]
+          .map(v => String(v || '').trim())
+          .filter(Boolean)
+      )
+    )
+  );
+  let matchedProducts = [];
+  try {
+    matchedProducts = await Product.find({
+      $or: [
+        { id: { $in: itemIdsAndSkus } },
+        { sku: { $in: itemIdsAndSkus.map(s => s.toUpperCase()) } }
+      ]
+    });
+  } catch (_) {}
+  if ((!matchedProducts || matchedProducts.length === 0) && itemIdsAndSkus.length > 0) {
+    try {
+      const upperSet = new Set(itemIdsAndSkus.map(s => s.toUpperCase()));
+      const allProds = await Product.find({});
+      matchedProducts = (allProds || []).filter(
+        p =>
+          itemIdsAndSkus.includes(String(p.id || '')) ||
+          (p._id && itemIdsAndSkus.includes(String(p._id))) ||
+          (p.sku && upperSet.has(String(p.sku).trim().toUpperCase()))
+      );
+    } catch (_) {}
+  }
+
+  const normalizedItems = (items || []).map((it, idx) => {
+    const itemNum = it.itemNumber || it.itemCode || `ITEM-${(idx + 1).toString().padStart(3, '0')}`;
+    const itemSku = it.sku || (it.id ? `SKU-${String(it.id).replace(/[^a-zA-Z0-9]/g, '').slice(-8).toUpperCase()}` : `SKU-PROD-${idx + 1}`);
+    const reqSkuUpper = String(it.sku || it.itemNumber || '').trim().toUpperCase();
+    const foundProduct = (matchedProducts || []).find(
+      p =>
+        String(p.id || '') === String(it.id || it.productId || '') ||
+        (p._id && String(p._id) === String(it.id || it.productId || '')) ||
+        (reqSkuUpper && p.sku && String(p.sku).trim().toUpperCase() === reqSkuUpper)
+    );
+    const requestedColor = String(it.color || (it.selectedColor && it.selectedColor.name) || '').trim();
+    const matchedVariant = foundProduct && Array.isArray(foundProduct.variants)
+      ? foundProduct.variants.find(
+          v =>
+            (it.variantId && String(v.id || '') === String(it.variantId)) ||
+            (requestedColor && String(v.color || v.name || '').trim().toLowerCase() === requestedColor.toLowerCase())
+        )
+      : null;
+
+    const unitPrice = foundProduct
+      ? Number(matchedVariant?.price ?? foundProduct.price ?? 0)
+      : Math.max(0, Number(it.price) || 0);
+    const resolvedCostPrice = Number(foundProduct?.costPrice ?? it.costPrice ?? 0);
+    const safeQty = Math.max(1, Math.floor(Number(it.quantity) || 1));
+
+    return {
+      id: String(it.id || it.productId || `item-${idx + 1}`),
+      itemNumber: itemNum,
+      sku: itemSku,
+      name: foundProduct?.name || it.name || 'Handmade Crochet Piece',
+      color: requestedColor || 'Pastel Harmony',
+      quantity: safeQty,
+      price: unitPrice,
+      costPrice: resolvedCostPrice,
+      image: it.image || foundProduct?.image || '/assets/images/strawberry-cow.jpg',
+      customNote: it.customNote || ''
+    };
+  });
+
+  const subtotalVal = normalizedItems.reduce((sum, it) => sum + (it.price * it.quantity), 0);
+  const totalCostVal = normalizedItems.reduce((sum, it) => sum + ((it.costPrice || 0) * it.quantity), 0);
+  const totalProfitVal = Math.max(0, subtotalVal - totalCostVal);
+
+  const cleanCouponCode = String(couponCode || totals?.couponCode || '').trim().toUpperCase();
+  let discountVal = trustTotals ? Math.max(0, Math.round(Number(totals?.discount || 0))) : 0;
+  let couponFreeShipping = false;
+
+  if (!trustTotals && cleanCouponCode) {
+    try {
+      const coupon = await Coupon.findOne({ code: cleanCouponCode });
+      const isCouponUsable = Boolean(
+        coupon &&
+        coupon.isActive !== false &&
+        !(coupon.isOneTimeUse && (coupon.usageCount || 0) >= 1) &&
+        !(coupon.expiryDate && new Date() > new Date(coupon.expiryDate)) &&
+        subtotalVal >= Number(coupon.minOrderValue || 0)
+      );
+      if (isCouponUsable) {
+        if (coupon.discountType === 'percentage') {
+          discountVal = Math.min(subtotalVal, Math.round(subtotalVal * (Number(coupon.discountValue || 0) / 100)));
+        } else if (coupon.discountType === 'flat') {
+          discountVal = Math.min(subtotalVal, Math.max(0, Math.round(Number(coupon.discountValue || 0))));
+        } else if (coupon.discountType === 'free_shipping') {
+          couponFreeShipping = true;
+          discountVal = 0;
+        }
+      }
+    } catch (_) {}
+  }
+
+  const rawShippingMethod = String(shippingMethod || 'standard').toLowerCase();
+  const normalizedShippingMethod = (rawShippingMethod === 'express' || rawShippingMethod === 'fastest') ? 'express' : 'standard';
+  const hasExplicitShipping = totals && totals.shipping !== undefined && totals.shipping !== null;
+  let shippingVal = hasExplicitShipping ? Math.max(0, Math.ceil(Number(totals.shipping) || 0)) : 0;
+  let resolvedEstDate = estimatedDelivery || fallbackEstDate;
+  const explicitHandling = totals && totals.handling !== undefined && totals.handling !== null
+    ? Math.max(0, Math.ceil(Number(totals.handling) || 0))
+    : null;
+  let codHandlingFee = explicitHandling !== null ? explicitHandling : (isCOD ? 48 : 0);
+
+  if (couponFreeShipping || (normalizedShippingMethod === 'standard' && subtotalVal >= 2500)) {
+    shippingVal = 0;
+  } else if (!trustTotals || !hasExplicitShipping) {
+    try {
+      const shipCalc = await calculateShipping({
+        deliveryPostcode: String(deliveryZip || '787001'),
+        shippingMethod: normalizedShippingMethod,
+        weightKg: Math.max(0.4, normalizedItems.length * 0.25),
+        subtotal: subtotalVal,
+        cod: isCOD ? 1 : 0
+      });
+      if (shipCalc) {
+        if (shipCalc.shippingCost !== undefined && shipCalc.shippingCost !== null) {
+          shippingVal = Math.max(0, Math.ceil(Number(shipCalc.shippingCost) || 0));
+        }
+        if (explicitHandling === null && isCOD && shipCalc.codCharges !== undefined) {
+          codHandlingFee = Math.max(0, Math.ceil(Number(shipCalc.codCharges) || 0));
+        }
+        if (!estimatedDelivery && (shipCalc.expectedDate || shipCalc.partner?.expectedDate)) {
+          resolvedEstDate = shipCalc.expectedDate || shipCalc.partner.expectedDate;
+        }
+      }
+    } catch (shipErr) {
+      console.warn('Auto shipping calculation fallback in orderController:', shipErr.message);
+    }
+  }
+
+  const taxVal = Math.max(0, Math.round(Number(totals?.tax || 0)));
+  const finalTotal = (trustTotals && Number(totals?.total) > 0)
+    ? Math.ceil(Number(totals.total))
+    : Math.max(0, subtotalVal - discountVal + shippingVal + codHandlingFee + taxVal);
+
+  return {
+    normalizedItems,
+    normalizedShippingMethod,
+    subtotalVal,
+    totalCostVal,
+    totalProfitVal,
+    discountVal,
+    shippingVal,
+    codHandlingFee,
+    taxVal,
+    finalTotal,
+    couponCode: cleanCouponCode,
+    resolvedEstDate,
+    totalsSummary: {
+      subtotal: subtotalVal,
+      shipping: shippingVal,
+      handling: codHandlingFee,
+      discount: discountVal,
+      tax: taxVal,
+      total: finalTotal
+    }
+  };
+}
+
 async function createOrderInternal(payload = {}) {
   const {
     userEmail,
@@ -477,7 +667,8 @@ async function createOrderInternal(payload = {}) {
     razorpayOrderId,
     draftId,
     items,
-    totals
+    totals,
+    trustTotals = false
   } = payload;
 
   const existing = await findExistingOrderByPayment({ razorpayPaymentId, razorpayOrderId });
@@ -495,10 +686,6 @@ async function createOrderInternal(payload = {}) {
     (paymentMethod && (paymentMethod.toLowerCase().includes('cod') || paymentMethod.toLowerCase().includes('cash on delivery'))) ||
     payload.isCOD
   );
-  const explicitHandling = totals && totals.handling !== undefined && totals.handling !== null
-    ? Math.ceil(Number(totals.handling) || 0)
-    : null;
-  let codHandlingFee = explicitHandling !== null ? explicitHandling : (isCOD ? 48 : 0);
 
   // Guaranteed unique order number distinct from product/item codes
   const newOrderId = payload.orderId && String(payload.orderId).startsWith('BGC-ORD-')
@@ -509,6 +696,29 @@ async function createOrderInternal(payload = {}) {
   const dateFormatted = now.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric', year: 'numeric' });
   const estDate = new Date(now.getTime() + 4 * 24 * 60 * 60 * 1000).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric', year: 'numeric' });
 
+  const normalizedAddress = {
+    recipientName: shippingAddress?.recipientName || shippingAddress?.name || 'Valued Customer',
+    phone: shippingAddress?.phone || '+91 98200 00000',
+    street: shippingAddress?.street || shippingAddress?.addressLine1 || shippingAddress?.address || 'Delivery Address',
+    city: shippingAddress?.city || 'North Lakhimpur',
+    state: shippingAddress?.state || 'Assam',
+    zip: String(shippingAddress?.zip || shippingAddress?.pincode || '787001'),
+    country: shippingAddress?.country || 'India'
+  };
+
+  const pricing = await resolveAuthoritativePricing({
+    items,
+    couponCode: payload.couponCode || totals?.couponCode || '',
+    totals,
+    shippingMethod: payload.shippingMethod,
+    deliveryZip: normalizedAddress.zip,
+    isCOD,
+    estimatedDelivery: payload.estimatedDelivery,
+    fallbackEstDate: estDate,
+    trustTotals
+  });
+
+  const assignedCarrier = '';
   const timeline = [
     {
       stage: 'received',
@@ -545,101 +755,12 @@ async function createOrderInternal(payload = {}) {
     {
       stage: 'delivered',
       title: 'Delivered to Doorstep',
-      time: 'Est. ' + estDate,
+      time: 'Est. ' + pricing.resolvedEstDate,
       completed: false,
       current: false,
       desc: 'Artisan package will be gently delivered to your doorstep across India.'
     }
   ];
-
-  const normalizedAddress = {
-    recipientName: shippingAddress?.recipientName || shippingAddress?.name || 'Valued Customer',
-    phone: shippingAddress?.phone || '+91 98200 00000',
-    street: shippingAddress?.street || shippingAddress?.addressLine1 || shippingAddress?.address || 'Delivery Address',
-    city: shippingAddress?.city || 'North Lakhimpur',
-    state: shippingAddress?.state || 'Assam',
-    zip: String(shippingAddress?.zip || shippingAddress?.pincode || '787001'),
-    country: shippingAddress?.country || 'India'
-  };
-
-  // Look up live product records to resolve artisan costPrice for profit tracking
-  const itemIdsAndSkus = (items || []).map(it => String(it.id || it.sku || '')).filter(Boolean);
-  let matchedProducts = [];
-  try {
-    matchedProducts = await Product.find({
-      $or: [
-        { id: { $in: itemIdsAndSkus } },
-        { sku: { $in: itemIdsAndSkus } }
-      ]
-    });
-  } catch (_) { }
-
-  const normalizedItems = (items || []).map((it, idx) => {
-    const itemNum = it.itemNumber || it.itemCode || `ITEM-${(idx + 1).toString().padStart(3, '0')}`;
-    const itemSku = it.sku || (it.id ? `SKU-${String(it.id).replace(/[^a-zA-Z0-9]/g, '').slice(-8).toUpperCase()}` : `SKU-PROD-${idx + 1}`);
-    const foundProduct = matchedProducts.find(p => p.id === String(it.id) || (p.sku && p.sku === it.sku));
-    const resolvedCostPrice = Number(it.costPrice ?? foundProduct?.costPrice ?? 0);
-
-    return {
-      id: String(it.id || it.productId || `item-${idx + 1}`),
-      itemNumber: itemNum,
-      sku: itemSku,
-      name: it.name || 'Handmade Crochet Piece',
-      color: it.color || (it.selectedColor && it.selectedColor.name) || 'Pastel Harmony',
-      quantity: Number(it.quantity) || 1,
-      price: Number(it.price) || 0,
-      costPrice: resolvedCostPrice,
-      image: it.image || '/assets/images/strawberry-cow.jpg',
-      customNote: it.customNote || ''
-    };
-  });
-
-  // Auto-detect and calculate shipping charge based on distance and delivery partner
-  let subtotalVal = Number(totals?.subtotal || 0);
-  if (!subtotalVal) {
-    subtotalVal = normalizedItems.reduce((sum, it) => sum + (it.price * it.quantity), 0);
-  }
-  const totalCostVal = normalizedItems.reduce((sum, it) => sum + ((it.costPrice || 0) * it.quantity), 0);
-  const totalProfitVal = Math.max(0, subtotalVal - totalCostVal);
-  const discountVal = Number(totals?.discount || 0);
-  const rawShippingMethod = String(payload.shippingMethod || 'standard').toLowerCase();
-  const normalizedShippingMethod = (rawShippingMethod === 'express' || rawShippingMethod === 'fastest') ? 'express' : 'standard';
-  const hasExplicitShipping = totals && totals.shipping !== undefined && totals.shipping !== null;
-  let shippingVal = hasExplicitShipping ? Math.ceil(Number(totals.shipping) || 0) : 0;
-  let assignedCarrier = '';
-  let resolvedEstDate = payload.estimatedDelivery || estDate;
-
-  try {
-    const shipCalc = await calculateShipping({
-      deliveryPostcode: normalizedAddress.zip,
-      shippingMethod: normalizedShippingMethod,
-      weightKg: Math.max(0.4, normalizedItems.length * 0.25),
-      subtotal: subtotalVal,
-      cod: isCOD ? 1 : 0
-    });
-
-    if (shipCalc) {
-      if (!hasExplicitShipping && shipCalc.shippingCost) {
-        shippingVal = Math.ceil(Number(shipCalc.shippingCost));
-      }
-      if (explicitHandling === null && isCOD && shipCalc.codCharges !== undefined) {
-        codHandlingFee = Math.ceil(Number(shipCalc.codCharges) || 0);
-      }
-      if (!payload.estimatedDelivery && (shipCalc.expectedDate || shipCalc.partner?.expectedDate)) {
-        resolvedEstDate = shipCalc.expectedDate || shipCalc.partner.expectedDate;
-        if (timeline.length > 0) {
-          timeline[timeline.length - 1].time = 'Est. ' + resolvedEstDate;
-        }
-      }
-    }
-  } catch (shipErr) {
-    console.warn('Auto shipping calculation fallback in orderController:', shipErr.message);
-  }
-
-  const calculatedGrandTotal = Math.max(0, subtotalVal - discountVal + shippingVal + codHandlingFee + Number(totals?.tax || 0));
-  const finalTotal = totals?.total ? Math.ceil(Number(totals.total)) : calculatedGrandTotal;
-
-  const couponCode = String(payload.couponCode || totals?.couponCode || '').trim().toUpperCase();
 
   const order = await Order.create({
     orderId: newOrderId,
@@ -648,25 +769,25 @@ async function createOrderInternal(payload = {}) {
     statusStage: 0,
     statusLabel: 'Order Placed & Yarn Selected',
     statusCode: 'received',
-    shippingMethod: normalizedShippingMethod,
+    shippingMethod: pricing.normalizedShippingMethod,
     carrier: assignedCarrier,
     trackingNumber,
-    estimatedDelivery: resolvedEstDate,
+    estimatedDelivery: pricing.resolvedEstDate,
     shippingAddress: normalizedAddress,
     paymentMethod: paymentMethod || (isCOD ? 'Cash on Delivery' : 'Online Payment'),
     paymentStatus: paymentStatus || (isCOD ? 'Pending (Cash on Delivery)' : 'Paid'),
     razorpayPaymentId: razorpayPaymentId || '',
     razorpayOrderId: razorpayOrderId || '',
-    subtotal: subtotalVal,
-    costTotal: totalCostVal,
-    profitTotal: totalProfitVal,
-    discount: discountVal,
-    couponCode,
-    shippingCost: shippingVal,
-    handlingFee: codHandlingFee,
-    tax: totals?.tax || 0,
-    total: finalTotal,
-    items: normalizedItems,
+    subtotal: pricing.subtotalVal,
+    costTotal: pricing.totalCostVal,
+    profitTotal: pricing.totalProfitVal,
+    discount: pricing.discountVal,
+    couponCode: pricing.couponCode,
+    shippingCost: pricing.shippingVal,
+    handlingFee: pricing.codHandlingFee,
+    tax: pricing.taxVal,
+    total: pricing.finalTotal,
+    items: pricing.normalizedItems,
     timeline
   });
 
@@ -678,8 +799,8 @@ async function createOrderInternal(payload = {}) {
   });
 
   // Mark coupon used & auto-expire if it is a one-time-use promo code
-  if (couponCode) {
-    await redeemCouponInternal(couponCode, order.orderId, order.userEmail);
+  if (pricing.couponCode) {
+    await redeemCouponInternal(pricing.couponCode, order.orderId, order.userEmail);
   }
 
   // Send automatic notifications to Admin & Customer
@@ -756,16 +877,26 @@ exports.preparePendingCheckout = async (req, res) => {
       }
     }
 
+    const verifiedPricing = await resolveAuthoritativePricing({
+      items,
+      couponCode,
+      totals,
+      shippingMethod,
+      deliveryZip: shippingAddress?.zip || shippingAddress?.pincode || '787001',
+      isCOD: false,
+      estimatedDelivery
+    });
+
     const draftId = String(incomingDraftId || '').trim() || `draft_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     const draftPayload = {
       draftId,
       userEmail: cleanEmail,
-      shippingMethod,
-      estimatedDelivery,
+      shippingMethod: verifiedPricing.normalizedShippingMethod,
+      estimatedDelivery: verifiedPricing.resolvedEstDate || estimatedDelivery,
       shippingAddress: shippingAddress || {},
-      items,
-      totals: totals || {},
-      couponCode: String(couponCode || '').trim().toUpperCase(),
+      items: verifiedPricing.normalizedItems,
+      totals: verifiedPricing.totalsSummary,
+      couponCode: verifiedPricing.couponCode,
       status: 'pending',
       expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
     };
@@ -777,7 +908,7 @@ exports.preparePendingCheckout = async (req, res) => {
       await PendingCheckout.create(draftPayload);
     }
 
-    return res.status(200).json({ success: true, draftId });
+    return res.status(200).json({ success: true, draftId, totals: verifiedPricing.totalsSummary });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message });
   }
@@ -839,6 +970,17 @@ exports.finalizeOrRecoverPendingOrder = async ({
       recovered: false,
       captured: true,
       missingCheckoutData: true,
+      payment: capturedPayment
+    };
+  }
+
+  const expectedPaise = Math.round(Number(source.totals?.total || 0) * 100);
+  if (expectedPaise > 0 && Number(capturedPayment.amount || 0) < expectedPaise - 100) {
+    console.warn(`[Orders] Captured payment amount (${capturedPayment.amount}p) is lower than expected (${expectedPaise}p) for draft ${pendingDoc?.draftId || draftId}`);
+    return {
+      recovered: false,
+      captured: true,
+      amountMismatch: true,
       payment: capturedPayment
     };
   }
@@ -1021,6 +1163,7 @@ exports.recordUnlinkedRazorpayPayment = async (req, res) => {
       razorpayPaymentId: captured.id,
       razorpayOrderId: captured.order_id || razorpayOrderId || '',
       items,
+      trustTotals: true,
       totals: totals || {
         subtotal: Math.round((captured.amount || 0) / 100),
         shipping: 0,
@@ -1145,10 +1288,23 @@ exports.getOrders = async (req, res) => {
   try {
     const rawEmail = req.query.email ? req.query.email.trim().toLowerCase() : null;
     if (req.query.all === 'true' || !rawEmail) {
+      if (req.authUser?.role !== 'admin') {
+        return res.status(403).json({
+          success: false,
+          message: 'Administrator access is required to list all studio orders.'
+        });
+      }
       const orders = await Order.find({}).sort({ createdAt: -1 });
       await refreshShiprocketAssignmentsBatch(orders);
       const sanitized = orders.map(sanitizeOrderShippingFields);
       return res.json({ success: true, count: sanitized.length, data: sanitized });
+    }
+
+    if (!isAuthorizedOrderAccess(req, rawEmail)) {
+      return res.status(403).json({
+        success: false,
+        message: 'Forbidden: cannot view another customer orders.'
+      });
     }
 
     const emailPattern = new RegExp(`^${rawEmail.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
@@ -1430,6 +1586,13 @@ exports.getOrderById = async (req, res) => {
       return res.status(404).json({ success: false, message: `Order #${rawId} not found in the atelier` });
     }
 
+    if (!isAuthorizedOrderAccess(req, order)) {
+      return res.status(403).json({
+        success: false,
+        message: 'Forbidden: you are not authorized to view this order.'
+      });
+    }
+
     // Pull live Shiprocket courier, AWB, and live transit scans if active
     if (
       !order.shiprocketCourier ||
@@ -1545,6 +1708,9 @@ exports.requestOrderReturn = async (req, res) => {
     if (!order) {
       return res.status(404).json({ success: false, message: 'Order not found' });
     }
+    if (!isAuthorizedOrderAccess(req, order)) {
+      return res.status(403).json({ success: false, message: 'Forbidden: you are not authorized to modify this order.' });
+    }
 
     const { reason } = req.body;
     order.statusCode = 'returned';
@@ -1625,6 +1791,9 @@ exports.cancelOrder = async (req, res) => {
     const order = await Order.findOne({ orderId: cleanId });
     if (!order) {
       return res.status(404).json({ success: false, message: 'Order not found' });
+    }
+    if (!isAuthorizedOrderAccess(req, order)) {
+      return res.status(403).json({ success: false, message: 'Forbidden: you are not authorized to cancel this order.' });
     }
 
     if (order.statusCode === 'delivered') {

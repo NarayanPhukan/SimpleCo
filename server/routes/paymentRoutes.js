@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const { requireAdmin } = require('../middleware/authMiddleware');
 const {
   createOrder,
   verifyPayment,
@@ -15,7 +16,7 @@ router.post('/verify-payment', verifyPayment);
 router.post('/webhook', handleWebhook);
 router.get('/razorpay-key', getKey);
 router.get('/key', getKey);
-router.get('/refunds', getAllRefunds);
-router.post('/refund', issueOrderRefund);
+router.get('/refunds', requireAdmin, getAllRefunds);
+router.post('/refund', requireAdmin, issueOrderRefund);
 
 module.exports = router;

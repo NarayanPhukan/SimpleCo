@@ -31,20 +31,27 @@ exports.createNotificationInternal = async ({ recipient, role, title, message, t
 exports.getNotifications = async (req, res) => {
   try {
     const { role, userEmail, limit = 50 } = req.query;
+    const isAdmin = req.authUser?.role === 'admin';
     let query = {};
 
     if (role === 'admin') {
+      if (!isAdmin) {
+        return res.status(403).json({ success: false, message: 'Admin privileges required.' });
+      }
       query = {
         $or: [
           { role: 'admin' },
           { recipient: 'admin' }
         ]
       };
-    } else if (userEmail) {
-      const email = userEmail.trim().toLowerCase();
+    } else if (userEmail || req.authUser?.email) {
+      const requestedEmail = String(userEmail || req.authUser.email).trim().toLowerCase();
+      if (!isAdmin && requestedEmail !== req.authUser.email) {
+        return res.status(403).json({ success: false, message: 'Forbidden: cannot access another user notifications' });
+      }
       query = {
         $or: [
-          { recipient: email },
+          { recipient: requestedEmail },
           { recipient: 'all' },
           { role: 'all' }
         ]
@@ -168,6 +175,11 @@ exports.markAsRead = async (req, res) => {
     if (!notif) {
       return res.status(404).json({ success: false, message: 'Notification not found' });
     }
+    const isAdmin = req.authUser?.role === 'admin';
+    const isOwner = notif.recipient === req.authUser?.email || notif.recipient === 'all' || notif.role === 'all';
+    if (!isAdmin && !isOwner) {
+      return res.status(403).json({ success: false, message: 'Forbidden' });
+    }
 
     notif.isRead = true;
     notif.readAt = new Date();
@@ -184,12 +196,19 @@ exports.markAsRead = async (req, res) => {
 exports.markAllAsRead = async (req, res) => {
   try {
     const { role, userEmail } = req.body;
+    const isAdmin = req.authUser?.role === 'admin';
     let query = { isRead: false };
 
     if (role === 'admin') {
+      if (!isAdmin) {
+        return res.status(403).json({ success: false, message: 'Admin privileges required.' });
+      }
       query.$or = [{ role: 'admin' }, { recipient: 'admin' }];
-    } else if (userEmail) {
-      const email = userEmail.trim().toLowerCase();
+    } else if (userEmail || req.authUser?.email) {
+      const email = String(userEmail || req.authUser.email).trim().toLowerCase();
+      if (!isAdmin && email !== req.authUser.email) {
+        return res.status(403).json({ success: false, message: 'Forbidden' });
+      }
       query.$or = [{ recipient: email }, { recipient: 'all' }, { role: 'all' }];
     }
 

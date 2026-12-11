@@ -1414,6 +1414,20 @@ function App() {
   };
 
   useEffect(() => {
+    const onCustomerSessionExpired = () => {
+      setUser(null);
+      setCustomer("");
+      try {
+        localStorage.removeItem("bgc_auth_user_v2");
+        localStorage.removeItem("bgc_auth_token_v2");
+      } catch {}
+      setAuthNotice("Your session expired for security. Please sign in again.");
+    };
+    window.addEventListener("bgc:customer-session-expired", onCustomerSessionExpired);
+    return () => window.removeEventListener("bgc:customer-session-expired", onCustomerSessionExpired);
+  }, []);
+
+  useEffect(() => {
     fetchStoreSettings();
     // Auto-recover paid order if customer switched back from UPI app (GPay/PhonePe/Paytm) or reloaded tab
     const rawPending = (() => {
@@ -3070,8 +3084,13 @@ function App() {
 
     try {
       // Persist checkout draft in MongoDB & browser storage BEFORE launching Razorpay / UPI app switch
+      let verifiedAmountRupees = grandTotal;
       try {
-        await api.preparePendingCheckout(baseOrderPayload);
+        const prepRes: any = await api.preparePendingCheckout(baseOrderPayload);
+        if (prepRes?.totals && typeof prepRes.totals.total === "number" && prepRes.totals.total > 0) {
+          baseOrderPayload.totals = prepRes.totals;
+          verifiedAmountRupees = prepRes.totals.total;
+        }
       } catch (prepErr: any) {
         setOrderError(prepErr.message || "Could not verify checkout session before payment.");
         setPlacingOrder(false);
@@ -3091,7 +3110,7 @@ function App() {
       } catch {}
 
       await openRazorpayStandardCheckout({
-        amountInRupees: grandTotal,
+        amountInRupees: verifiedAmountRupees,
         draftId,
         notes: {
           customerName: recipientFullName.slice(0, 80),
@@ -5433,7 +5452,10 @@ function App() {
               setUser(null);
               setCustomer("");
               localStorage.removeItem("bgc_auth_user_v2");
+              localStorage.removeItem("bgc_auth_token_v2");
               sessionStorage.removeItem("bgc_admin_auth");
+              sessionStorage.removeItem("bgc_admin_token");
+              sessionStorage.removeItem("bgc_admin_profile");
               signOutFirebaseSession();
               navigate("home");
               setToast("You have been signed out.");

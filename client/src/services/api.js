@@ -7,30 +7,80 @@ const isLocalhost = typeof window !== 'undefined' &&
 // When deployed on Vercel or preview, connect directly to Render cloud backend
 export const API_BASE = isLocalhost ? '/api' : ((typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_URL) || CLOUD_API_BASE);
 
+const ADMIN_TOKEN_KEY = 'bgc_admin_token';
+const CUSTOMER_TOKEN_KEY = 'bgc_auth_token_v2';
+
+export function getStoredToken(scope = 'auto') {
+  if (typeof window === 'undefined') return '';
+  try {
+    const adminTok = sessionStorage.getItem(ADMIN_TOKEN_KEY) || '';
+    const custTok = localStorage.getItem(CUSTOMER_TOKEN_KEY) || '';
+    if (scope === 'admin') return adminTok || custTok;
+    if (scope === 'customer') return custTok || adminTok;
+    return adminTok || custTok;
+  } catch {
+    return '';
+  }
+}
+
 export async function requestWithFallback(path, options = {}) {
   const primaryUrl = `${API_BASE}${path}`;
+  const { authScope = 'auto', ...restOptions } = options || {};
+  const token = authScope === 'none' ? '' : getStoredAuthHeaderToken(authScope);
+
+  const mergedHeaders = { ...(restOptions.headers || {}) };
+  if (token && !mergedHeaders.Authorization && !mergedHeaders.authorization) {
+    mergedHeaders.Authorization = `Bearer ${token}`;
+  }
+  const fetchOptions = { ...restOptions, headers: mergedHeaders };
+
   const runFetch = async (url) => {
-    if (options.signal) return fetch(url, options);
+    if (fetchOptions.signal) return fetch(url, fetchOptions);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 14000);
     try {
-      return await fetch(url, { ...options, signal: controller.signal });
+      return await fetch(url, { ...fetchOptions, signal: controller.signal });
     } finally {
       clearTimeout(timer);
     }
   };
+  let res;
   try {
-    const res = await runFetch(primaryUrl);
+    res = await runFetch(primaryUrl);
     if (!res.ok && [502, 503, 504].includes(res.status) && API_BASE !== CLOUD_API_BASE) {
-      return await runFetch(`${CLOUD_API_BASE}${path}`);
+      res = await runFetch(`${CLOUD_API_BASE}${path}`);
     }
-    return res;
   } catch (err) {
     if (API_BASE !== CLOUD_API_BASE) {
-      return await runFetch(`${CLOUD_API_BASE}${path}`);
+      res = await runFetch(`${CLOUD_API_BASE}${path}`);
+    } else {
+      throw err;
     }
-    throw err;
   }
+
+  if (res && res.status === 401 && typeof window !== 'undefined') {
+    const isVerifyEndpoint = /^\/(settings\/verify-admin|auth\/(login|register|google))/.test(path);
+    if (!isVerifyEndpoint) {
+      if (authScope === 'admin') {
+        try {
+          sessionStorage.removeItem(ADMIN_TOKEN_KEY);
+          sessionStorage.removeItem('bgc_admin_auth');
+          sessionStorage.removeItem('bgc_admin_profile');
+        } catch {}
+        window.dispatchEvent(new Event('bgc:admin-session-expired'));
+      } else if (authScope === 'customer') {
+        try {
+          localStorage.removeItem(CUSTOMER_TOKEN_KEY);
+        } catch {}
+        window.dispatchEvent(new Event('bgc:customer-session-expired'));
+      }
+    }
+  }
+  return res;
+}
+
+function getStoredAuthHeaderToken(scope = 'auto') {
+  return getStoredToken(scope);
 }
 
 export const api = {
@@ -57,6 +107,7 @@ export const api = {
   async createProduct(productData) {
     const res = await requestWithFallback('/products', {
       method: 'POST',
+      authScope: 'admin',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(productData)
     });
@@ -74,6 +125,7 @@ export const api = {
   async updateProduct(id, productData) {
     const res = await requestWithFallback(`/products/${encodeURIComponent(id)}`, {
       method: 'PUT',
+      authScope: 'admin',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(productData)
     });
@@ -86,7 +138,8 @@ export const api = {
 
   async deleteProduct(id) {
     const res = await requestWithFallback(`/products/${encodeURIComponent(id)}`, {
-      method: 'DELETE'
+      method: 'DELETE',
+      authScope: 'admin'
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
@@ -99,6 +152,7 @@ export const api = {
   async login(email, password, extra = {}) {
     const res = await requestWithFallback('/auth/login', {
       method: 'POST',
+      authScope: 'none',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password, ...(extra || {}) })
     });
@@ -106,18 +160,32 @@ export const api = {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.message || 'Login failed');
     }
-    return res.json();
+    const data = await res.json();
+    if (data?.token && typeof window !== 'undefined') {
+      try {
+        localStorage.setItem(CUSTOMER_TOKEN_KEY, data.token);
+        if (data.isAdmin) sessionStorage.setItem(ADMIN_TOKEN_KEY, data.token);
+      } catch {}
+    }
+    return data;
   },
 
   async googleSignIn(idToken) {
     const res = await requestWithFallback('/auth/google', {
       method: 'POST',
+      authScope: 'none',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ idToken })
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       throw new Error(data.message || 'Google sign-in failed');
+    }
+    if (data?.token && typeof window !== 'undefined') {
+      try {
+        localStorage.setItem(CUSTOMER_TOKEN_KEY, data.token);
+        if (data.isAdmin) sessionStorage.setItem(ADMIN_TOKEN_KEY, data.token);
+      } catch {}
     }
     return data;
   },
@@ -176,6 +244,7 @@ export const api = {
   async sendTestEmail(to) {
     const res = await requestWithFallback('/auth/test-email', {
       method: 'POST',
+      authScope: 'admin',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ to })
     });
@@ -198,6 +267,7 @@ export const api = {
   async register(userData) {
     const res = await requestWithFallback('/auth/register', {
       method: 'POST',
+      authScope: 'none',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(userData)
     });
@@ -205,7 +275,13 @@ export const api = {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.message || 'Registration failed');
     }
-    return res.json();
+    const data = await res.json();
+    if (data?.token && typeof window !== 'undefined') {
+      try {
+        localStorage.setItem(CUSTOMER_TOKEN_KEY, data.token);
+      } catch {}
+    }
+    return data;
   },
 
   async forgotPassword(email, newPassword) {
@@ -222,7 +298,7 @@ export const api = {
   },
 
   async getMe(email) {
-    const res = await requestWithFallback(`/auth/me?email=${encodeURIComponent(email)}`);
+    const res = await requestWithFallback(`/auth/me?email=${encodeURIComponent(email)}`, { authScope: 'customer' });
     if (!res.ok) throw new Error('Failed to fetch user profile');
     return res.json();
   },
@@ -230,6 +306,7 @@ export const api = {
   async addAddress(email, address) {
     const res = await requestWithFallback('/auth/addresses', {
       method: 'POST',
+      authScope: 'customer',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, address })
     });
@@ -240,6 +317,7 @@ export const api = {
   async updateAddress(email, addressId, address) {
     const res = await requestWithFallback(`/auth/addresses/${encodeURIComponent(addressId)}`, {
       method: 'PUT',
+      authScope: 'customer',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, address })
     });
@@ -249,7 +327,8 @@ export const api = {
 
   async deleteAddress(email, addressId) {
     const res = await requestWithFallback(`/auth/addresses/${encodeURIComponent(addressId)}?email=${encodeURIComponent(email)}`, {
-      method: 'DELETE'
+      method: 'DELETE',
+      authScope: 'customer'
     });
     if (!res.ok) throw new Error('Failed to delete address');
     return res.json();
@@ -258,6 +337,7 @@ export const api = {
   async setDefaultAddress(email, addressId) {
     const res = await requestWithFallback(`/auth/addresses/${encodeURIComponent(addressId)}/default`, {
       method: 'PATCH',
+      authScope: 'customer',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email })
     });
@@ -298,7 +378,7 @@ export const api = {
   },
 
   async getUnlinkedRazorpayPayments() {
-    const res = await requestWithFallback('/orders/unlinked-payments');
+    const res = await requestWithFallback('/orders/unlinked-payments', { authScope: 'admin' });
     if (!res.ok) return { success: false, data: [] };
     return res.json().catch(() => ({ success: false, data: [] }));
   },
@@ -306,6 +386,7 @@ export const api = {
   async recordUnlinkedRazorpayPayment(payload) {
     const res = await requestWithFallback('/orders/record-razorpay-payment', {
       method: 'POST',
+      authScope: 'admin',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload || {})
     });
@@ -331,20 +412,20 @@ export const api = {
 
   async getOrders(email) {
     const url = email ? `/orders?email=${encodeURIComponent(email)}` : `/orders?all=true`;
-    const res = await requestWithFallback(url);
+    const res = await requestWithFallback(url, { authScope: email ? 'customer' : 'admin' });
     if (!res.ok) throw new Error('Failed to fetch orders');
     return res.json();
   },
 
   async getAllOrders() {
-    const res = await requestWithFallback('/orders?all=true');
+    const res = await requestWithFallback('/orders?all=true', { authScope: 'admin' });
     if (!res.ok) throw new Error('Failed to fetch all orders');
     return res.json();
   },
 
   async getOrderById(orderId) {
     const clean = String(orderId || '').trim().replace(/^#/, '');
-    const res = await requestWithFallback(`/orders/${encodeURIComponent(clean)}`);
+    const res = await requestWithFallback(`/orders/${encodeURIComponent(clean)}`, { authScope: 'customer' });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.message || 'Order not found');
@@ -373,7 +454,8 @@ export const api = {
 
   async advanceOrderStage(orderId) {
     const res = await requestWithFallback(`/orders/${encodeURIComponent(orderId)}/advance`, {
-      method: 'PATCH'
+      method: 'PATCH',
+      authScope: 'admin'
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
@@ -390,6 +472,7 @@ export const api = {
     const payload = typeof statusData === 'string' ? { statusCode: statusData } : (statusData || {});
     const res = await requestWithFallback(`/orders/${encodeURIComponent(orderId)}/status`, {
       method: 'PATCH',
+      authScope: 'admin',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
     });
@@ -403,6 +486,7 @@ export const api = {
   async updateOrderTracking(orderId, trackingData) {
     const res = await requestWithFallback(`/orders/${encodeURIComponent(orderId)}/tracking`, {
       method: 'PATCH',
+      authScope: 'admin',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(trackingData || {})
     });
@@ -414,21 +498,23 @@ export const api = {
   },
 
   async requestReturn(orderId, reason) {
-    const res = await fetch(`${API_BASE}/orders/${encodeURIComponent(orderId)}/return`, {
+    const res = await requestWithFallback(`/orders/${encodeURIComponent(orderId)}/return`, {
       method: 'POST',
+      authScope: 'customer',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ reason })
     });
     if (!res.ok) {
-      const err = await res.json();
+      const err = await res.json().catch(() => ({}));
       throw new Error(err.message || 'Failed to submit return request');
     }
     return res.json();
   },
 
   async cancelOrder(orderId, reason) {
-    const res = await fetch(`${API_BASE}/orders/${encodeURIComponent(orderId)}/cancel`, {
+    const res = await requestWithFallback(`/orders/${encodeURIComponent(orderId)}/cancel`, {
       method: 'POST',
+      authScope: 'customer',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ reason })
     });
@@ -440,8 +526,9 @@ export const api = {
   },
 
   async deleteOrder(orderId) {
-    const res = await fetch(`${API_BASE}/orders/${encodeURIComponent(orderId)}`, {
-      method: 'DELETE'
+    const res = await requestWithFallback(`/orders/${encodeURIComponent(orderId)}`, {
+      method: 'DELETE',
+      authScope: 'admin'
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
@@ -452,7 +539,7 @@ export const api = {
 
   async getShiprocketPickupAddresses(refresh = false) {
     const suffix = refresh ? '?refresh=true' : '';
-    const res = await requestWithFallback(`/orders/shiprocket-pickups${suffix}`);
+    const res = await requestWithFallback(`/orders/shiprocket-pickups${suffix}`, { authScope: 'admin' });
     if (!res.ok) return { success: false, data: [] };
     return res.json().catch(() => ({ success: false, data: [] }));
   },
@@ -460,6 +547,7 @@ export const api = {
   async syncShiprocket(orderId, pickupLocation = '') {
     const res = await requestWithFallback(`/orders/${encodeURIComponent(orderId)}/sync-shiprocket`, {
       method: 'POST',
+      authScope: 'admin',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(pickupLocation ? { pickupLocation } : {})
     });
@@ -493,6 +581,7 @@ export const api = {
   async createCoupon(couponData) {
     const res = await requestWithFallback('/coupons', {
       method: 'POST',
+      authScope: 'admin',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(couponData)
     });
@@ -506,6 +595,7 @@ export const api = {
   async updateCoupon(id, couponData) {
     const res = await requestWithFallback(`/coupons/${encodeURIComponent(id)}`, {
       method: 'PUT',
+      authScope: 'admin',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(couponData)
     });
@@ -518,7 +608,8 @@ export const api = {
 
   async deleteCoupon(id) {
     const res = await requestWithFallback(`/coupons/${encodeURIComponent(id)}`, {
-      method: 'DELETE'
+      method: 'DELETE',
+      authScope: 'admin'
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
@@ -528,8 +619,9 @@ export const api = {
   },
 
   async resetDefaultCoupons() {
-    const res = await fetch(`${API_BASE}/coupons/reset-defaults`, {
-      method: 'POST'
+    const res = await requestWithFallback('/coupons/reset-defaults', {
+      method: 'POST',
+      authScope: 'admin'
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
@@ -540,14 +632,15 @@ export const api = {
 
   // Store Settings & Admin Auth
   async getSettings() {
-    const res = await fetch(`${API_BASE}/settings`);
+    const res = await requestWithFallback('/settings');
     if (!res.ok) throw new Error('Failed to fetch store settings');
     return res.json();
   },
 
   async updateSettings(settingsData) {
-    const res = await fetch(`${API_BASE}/settings`, {
+    const res = await requestWithFallback('/settings', {
       method: 'PUT',
+      authScope: 'admin',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(settingsData)
     });
@@ -561,6 +654,7 @@ export const api = {
   async verifyAdminPassword(password, email) {
     const res = await requestWithFallback('/settings/verify-admin', {
       method: 'POST',
+      authScope: 'none',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ password, email })
     });
@@ -568,18 +662,30 @@ export const api = {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.message || 'Invalid administrator credentials');
     }
-    return res.json();
+    const data = await res.json();
+    if (data?.token && typeof window !== 'undefined') {
+      try {
+        sessionStorage.setItem(ADMIN_TOKEN_KEY, data.token);
+      } catch {}
+    }
+    return data;
   },
 
   async verifyAdminGoogleToken(idToken) {
     const res = await requestWithFallback('/settings/verify-admin-google', {
       method: 'POST',
+      authScope: 'none',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ idToken })
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       throw new Error(data.message || 'Google account is not authorized for Studio Portal.');
+    }
+    if (data?.token && typeof window !== 'undefined') {
+      try {
+        sessionStorage.setItem(ADMIN_TOKEN_KEY, data.token);
+      } catch {}
     }
     return data;
   },
@@ -679,22 +785,26 @@ export const api = {
     if (params.role) query.append('role', params.role);
     if (params.limit) query.append('limit', params.limit);
 
-    const res = await fetch(`${API_BASE}/notifications?${query.toString()}`);
+    const scope = params.role === 'admin' ? 'admin' : 'customer';
+    const res = await requestWithFallback(`/notifications?${query.toString()}`, { authScope: scope });
     if (!res.ok) throw new Error('Failed to fetch notifications');
     return res.json();
   },
 
   async markNotificationRead(id) {
-    const res = await fetch(`${API_BASE}/notifications/${id}/read`, {
-      method: 'PATCH'
+    const res = await requestWithFallback(`/notifications/${id}/read`, {
+      method: 'PATCH',
+      authScope: 'auto'
     });
     if (!res.ok) throw new Error('Failed to mark notification as read');
     return res.json();
   },
 
   async markAllNotificationsRead(payload = {}) {
-    const res = await fetch(`${API_BASE}/notifications/read-all`, {
+    const scope = payload?.role === 'admin' ? 'admin' : 'customer';
+    const res = await requestWithFallback('/notifications/read-all', {
       method: 'POST',
+      authScope: scope,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
     });
@@ -703,8 +813,9 @@ export const api = {
   },
 
   async createNotification(payload) {
-    const res = await fetch(`${API_BASE}/notifications`, {
+    const res = await requestWithFallback('/notifications', {
       method: 'POST',
+      authScope: 'admin',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
     });

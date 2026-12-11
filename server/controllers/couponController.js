@@ -77,7 +77,11 @@ exports.getCoupons = async (req, res) => {
   try {
     await ensureDefaultCoupons();
     const coupons = await Coupon.find().sort({ createdAt: -1 });
-    res.json({ success: true, count: coupons.length, data: coupons });
+    const isAdmin = req.authUser?.role === 'admin';
+    const data = isAdmin
+      ? coupons
+      : (coupons || []).filter((c) => c && c.isPublic !== false && c.isActive !== false);
+    res.json({ success: true, count: data.length, data });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
