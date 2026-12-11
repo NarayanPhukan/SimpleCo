@@ -4,6 +4,7 @@ const {
   getSettings,
   updateSettings,
   verifyAdmin,
+  verifyAdminGoogle,
   getAppVersion,
   updateAppVersion,
   downloadApk,
@@ -15,6 +16,7 @@ const {
 router.get('/', getSettings);
 router.put('/', updateSettings);
 router.post('/verify-admin', verifyAdmin);
+router.post('/verify-admin-google', verifyAdminGoogle);
 
 // Auto-Update Detection & Direct APK Distribution
 router.get('/app-version', getAppVersion);

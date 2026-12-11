@@ -546,7 +546,7 @@ export const api = {
   },
 
   async verifyAdminPassword(password, email) {
-    const res = await fetch(`${API_BASE}/settings/verify-admin`, {
+    const res = await requestWithFallback('/settings/verify-admin', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ password, email })
@@ -556,6 +556,19 @@ export const api = {
       throw new Error(err.message || 'Invalid administrator credentials');
     }
     return res.json();
+  },
+
+  async verifyAdminGoogleToken(idToken) {
+    const res = await requestWithFallback('/settings/verify-admin-google', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.message || 'Google account is not authorized for Studio Portal.');
+    }
+    return data;
   },
 
   // Shiprocket Shipping Client API

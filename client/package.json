@@ -13,6 +13,7 @@
     "@rolldown/binding-linux-x64-gnu": "^1.2.13",
     "@tailwindcss/vite": "^4.3.5",
     "@vitejs/plugin-react": "^6.1.1",
+    "firebase": "^13.5.0",
     "qrcode": "^1.5.4",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",

@@ -1,0 +1,16 @@
+{
+  "auth": {
+    "authorizedDomains": [
+      "localhost",
+      "127.0.0.1",
+      "babyygurlcrochet.vercel.app",
+      "babygurl-crochet-dev.firebaseapp.com"
+    ],
+    "providers": {
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "BabyyGurll Crochet",
+        "supportEmail": "babygurlcrochet@gmail.com"
+      }
+    }
+  }
+}
