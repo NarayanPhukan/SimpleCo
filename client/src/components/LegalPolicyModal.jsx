@@ -74,7 +74,7 @@ export const LegalPolicyModal = ({ isOpen, onClose, initialTab = 'terms' }) => {
               
               <h5 style={{ fontWeight: 700, color: '#0F172A', marginTop: '1rem', marginBottom: '0.3rem' }}>1. Order Cancellation Window</h5>
               <p>
-                You may cancel your order at any time before it has been dispatched by visiting <strong>My Account &gt; My Orders &gt; Order Details</strong> in our mobile app or web storefront, or by contacting our concierge via WhatsApp/Email within 24 hours of placing the order.
+                You may cancel your order at any time before it has been dispatched by visiting <strong>My Account &gt; My Orders &gt; Order Details</strong> on our web storefront, or by contacting our concierge via WhatsApp/Email within 24 hours of placing the order.
               </p>
 
               <h5 style={{ fontWeight: 700, color: '#0F172A', marginTop: '1rem', marginBottom: '0.3rem' }}>2. 100% Full Refund via Razorpay</h5>
@@ -115,7 +115,7 @@ export const LegalPolicyModal = ({ isOpen, onClose, initialTab = 'terms' }) => {
 
               <h5 style={{ fontWeight: 700, color: '#0F172A', marginTop: '1rem', marginBottom: '0.3rem' }}>3. Live Tracking</h5>
               <p>
-                Once handed over to the logistics courier, you will receive a tracking Airway Bill (AWB) number via email/SMS. You can track your parcel live anytime in the <strong>Track Order</strong> section of our website or mobile app.
+                Once handed over to the logistics courier, you will receive a tracking Airway Bill (AWB) number via email/SMS. You can track your parcel live anytime in the <strong>Track Order</strong> section of our website.
               </p>
             </div>
           )}
@@ -126,7 +126,7 @@ export const LegalPolicyModal = ({ isOpen, onClose, initialTab = 'terms' }) => {
                 Terms and Conditions
               </h4>
               <p>
-                Welcome to <strong>BabyyGurll Boutique</strong> (accessible at <a href="https://babyygurlcrochet.vercel.app/" target="_blank" rel="noopener noreferrer">https://babyygurlcrochet.vercel.app/</a> and the BabyyGurll Boutique Android App). By placing an order, browsing our collection, or making a payment, you agree to the following terms:
+                Welcome to <strong>BabyyGurll Boutique</strong> (accessible at <a href="https://babyygurlcrochet.vercel.app/" target="_blank" rel="noopener noreferrer">https://babyygurlcrochet.vercel.app/</a>). By placing an order, browsing our collection, or making a payment, you agree to the following terms:
               </p>
               <ul>
                 <li>All products displayed are handmade; slight variations in yarn dye lots, stitching tension, and handcrafted nuances are inherent characteristics of artisan crochet.</li>

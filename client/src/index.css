@@ -1650,22 +1650,6 @@ select.studio-select {
   flex-direction: column;
   gap: 12px;
 }
-.mobile-apk-download-btn {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 16px;
-  background: #202020;
-  color: #faf9f6;
-  border-radius: 8px;
-  font-size: 12.5px;
-  font-weight: 600;
-  text-decoration: none;
-  transition: background 0.2s ease;
-}
-.mobile-apk-download-btn:active {
-  background: #403e3a;
-}
 .mobile-studio-origin {
   font-size: 11px;
   color: #8c8479;

@@ -1,9 +1,0 @@
-{
-  "latestVersionCode": 28,
-  "latestVersionName": "1.10.0",
-  "minRequiredVersionCode": 1,
-  "releaseNotes": "• Real-time background SSE notification push for orders & custom requests\n• Branded BabyyGurll notification styling with vector crest & monogram emblem\n• JWT-authenticated admin sessions & 24/7 background Render keep-alive",
-  "downloadUrl": "https://raw.githubusercontent.com/NarayanPhukan/SimpleCo/main/android-admin/babyygurll-admin.apk",
-  "releaseDate": "2026-12-12",
-  "critical": false
-}

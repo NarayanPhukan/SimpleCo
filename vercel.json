@@ -1,44 +1,17 @@
 {
   "version": 2,
   "installCommand": "if [ -d \"client\" ]; then npm install && npm install --prefix client; else npm install; fi",
-  "buildCommand": "cp android-customer/babyygurll-boutique.apk client/public/ 2>/dev/null || true; cp android-admin/babyygurll-admin.apk client/public/ 2>/dev/null || true; if [ -d \"client\" ]; then npm run build --prefix client; else npm run build; fi",
+  "buildCommand": "if [ -d \"client\" ]; then npm run build --prefix client; else npm run build; fi",
   "outputDirectory": "client/dist",
   "functions": {
     "api/index.js": {
       "includeFiles": "server/**"
     }
   },
-  "headers": [
-    {
-      "source": "/(.*)\\.apk",
-      "headers": [
-        {
-          "key": "Content-Type",
-          "value": "application/vnd.android.package-archive"
-        },
-        {
-          "key": "Content-Disposition",
-          "value": "attachment; filename=\"babyygurll-boutique.apk\""
-        },
-        {
-          "key": "X-Content-Type-Options",
-          "value": "nosniff"
-        },
-        {
-          "key": "Cache-Control",
-          "value": "public, max-age=3600, must-revalidate"
-        }
-      ]
-    }
-  ],
   "rewrites": [
     {
       "source": "/api/(.*)",
       "destination": "https://simpleco.onrender.com/api/$1"
-    },
-    {
-      "source": "/download/app",
-      "destination": "/babyygurll-boutique.apk"
     },
     {
       "source": "/(.*)",
