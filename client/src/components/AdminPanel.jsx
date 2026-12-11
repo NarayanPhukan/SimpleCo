@@ -148,12 +148,14 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
   const [invoiceOrder, setInvoiceOrder] = useState(null);
   const [labelViewMode, setLabelViewMode] = useState('shipping_label'); // 'shipping_label' or 'packing_slip'
 
-  // Customer Management & Reviews Moderation State
+  // Reviews Moderation & Custom Order Enquiries State
   const [customerSearch, setCustomerSearch] = useState('');
   const [selectedCustomer, setSelectedCustomer] = useState(null);
   const [birthdayCardPreset, setBirthdayCardPreset] = useState(null);
   const [reviewsList, setReviewsList] = useState([]);
   const [loadingReviews, setLoadingReviews] = useState(false);
+  const [customRequestsList, setCustomRequestsList] = useState([]);
+  const [loadingCustomRequests, setLoadingCustomRequests] = useState(false);
 
   // System Diagnostics & Webhook Status
   const [diagnosticsData, setDiagnosticsData] = useState(null);
@@ -394,6 +396,17 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
     }
   };
 
+  const fetchCustomRequestsAdmin = async () => {
+    try {
+      setLoadingCustomRequests(true);
+      const res = await api.getCustomOrderRequests();
+      setCustomRequestsList(Array.isArray(res?.data) ? res.data : []);
+    } catch (_) {
+    } finally {
+      setLoadingCustomRequests(false);
+    }
+  };
+
   useEffect(() => {
     if (isOpen && isAuthenticated) {
       fetchProducts();
@@ -403,6 +416,7 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
       fetchShiprocketPickups();
       fetchReviewsAdmin();
       fetchDiagnosticsAdmin();
+      fetchCustomRequestsAdmin();
     }
   }, [isOpen, isAuthenticated]);
 
@@ -1448,6 +1462,7 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                 { id: 'dashboard', label: 'Overview', icon: <IconChart size={18} /> },
                 { id: 'products', label: 'Products', icon: <IconStudio size={18} />, badge: products.length },
                 { id: 'orders', label: 'Orders', icon: <IconPackage size={18} />, badge: orders.filter(o => o.statusCode !== 'cancelled').length },
+                { id: 'custom_orders', label: 'Custom Orders', icon: <IconEdit size={18} />, badge: customRequestsList.filter(r => r.status === 'new').length },
                 { id: 'inventory', label: 'Inventory', icon: <IconTruck size={18} />, alert: outOfStockProducts.length > 0 },
                 { id: 'customers', label: 'Customers', icon: <IconUser size={18} />, badge: customersList.length },
                 { id: 'coupons', label: 'Coupons & Promo', icon: <IconTag size={18} />, badge: coupons.filter(c => c.isActive).length },
@@ -5339,6 +5354,135 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                     C={C}
                   />
                 </Suspense>
+              )}
+
+              {/* ============================================================= */}
+              {/* VIEW 11: BESPOKE CUSTOM ORDERS & COMMISSIONS */}
+              {/* ============================================================= */}
+              {activeNav === 'custom_orders' && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+                    <div>
+                      <h3 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 800, color: C.navy }}>
+                        Bespoke Custom Order Enquiries ({customRequestsList.length})
+                      </h3>
+                      <span style={{ fontSize: '0.82rem', color: C.textSecondary }}>
+                        Customer commission requests with selected demo or uploaded photo, Name, WhatsApp &amp; Location
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={fetchCustomRequestsAdmin}
+                      style={{ padding: '0.5rem 0.9rem', borderRadius: '8px', border: `1px solid ${C.border}`, background: C.surface, fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer' }}
+                    >
+                      {loadingCustomRequests ? 'Refreshing...' : '↻ Refresh Requests'}
+                    </button>
+                  </div>
+
+                  {customRequestsList.length === 0 ? (
+                    <div style={{ background: C.surface, padding: '2.5rem', borderRadius: '14px', border: `1px solid ${C.border}`, textAlign: 'center', color: C.textSecondary }}>
+                      No custom order enquiries submitted yet.
+                    </div>
+                  ) : (
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(330px, 1fr))', gap: '1rem' }}>
+                      {customRequestsList.map((req) => {
+                        const imgSrc = req.referenceImage || req.demoImage || '/images/bouquet-editorial.png';
+                        const waDigits = String(req.whatsapp || '').replace(/\D/g, '');
+                        const waHref = waDigits
+                          ? `https://wa.me/${waDigits.length === 10 ? `91${waDigits}` : waDigits}?text=${encodeURIComponent(
+                              `Hi ${req.name}! This is BabyyGurll Crochet regarding your Custom Order enquiry ${req.requestId} (${req.demoTitle || req.category}).`
+                            )}`
+                          : null;
+                        return (
+                          <div key={req._id || req.requestId} style={{ background: C.surface, borderRadius: '14px', border: `1px solid ${C.border}`, padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                            <div style={{ display: 'flex', gap: '0.85rem', alignItems: 'flex-start' }}>
+                              <img
+                                src={imgSrc}
+                                alt={req.demoTitle || 'Custom inspiration'}
+                                style={{ width: '76px', height: '76px', objectFit: 'cover', borderRadius: '10px', border: `1px solid ${C.border}`, flexShrink: 0 }}
+                              />
+                              <div style={{ flex: 1, minWidth: 0 }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+                                  <strong style={{ fontSize: '0.86rem', color: C.navy }}>{req.requestId}</strong>
+                                  <span style={{ fontSize: '0.7rem', color: C.textSecondary }}>
+                                    {req.createdAt ? new Date(req.createdAt).toLocaleDateString('en-IN') : ''}
+                                  </span>
+                                </div>
+                                <div style={{ fontSize: '0.92rem', fontWeight: 800, color: C.textPrimary, marginTop: '2px' }}>{req.name}</div>
+                                <div style={{ fontSize: '0.76rem', color: C.textSecondary }}>
+                                  WhatsApp: <strong style={{ color: C.navy }}>{req.whatsapp}</strong>
+                                </div>
+                                <div style={{ fontSize: '0.76rem', color: C.textSecondary }}>
+                                  Location: <strong>{req.location}</strong>
+                                </div>
+                                {req.email && (
+                                  <div style={{ fontSize: '0.72rem', color: C.textSecondary }}>{req.email}</div>
+                                )}
+                              </div>
+                            </div>
+
+                            <div style={{ background: C.bg, padding: '0.65rem 0.8rem', borderRadius: '8px', fontSize: '0.78rem', color: C.textPrimary }}>
+                              <div><strong>Style:</strong> {req.demoTitle || req.category} · <strong>Budget:</strong> {req.budget}</div>
+                              {req.description && <div style={{ marginTop: '4px', color: C.textSecondary }}>{req.description}</div>}
+                            </div>
+
+                            <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', marginTop: 'auto' }}>
+                              <select
+                                value={req.status || 'new'}
+                                onChange={async (e) => {
+                                  const nextStatus = e.target.value;
+                                  try {
+                                    await api.updateCustomOrderRequest(req._id, { status: nextStatus });
+                                    setCustomRequestsList(prev => prev.map(item => (item._id === req._id ? { ...item, status: nextStatus } : item)));
+                                    onShowToast?.(`Updated ${req.requestId} to ${nextStatus}`, '✓');
+                                  } catch (err) {
+                                    onShowToast?.(err.message || 'Could not update status', '!');
+                                  }
+                                }}
+                                style={{ padding: '0.38rem 0.6rem', borderRadius: '8px', border: `1px solid ${C.border}`, fontSize: '0.76rem', fontWeight: 700 }}
+                              >
+                                <option value="new">New Enquiry</option>
+                                <option value="contacted">Contacted on WhatsApp</option>
+                                <option value="quoted">Quoted</option>
+                                <option value="in_progress">Crafting</option>
+                                <option value="completed">Completed</option>
+                                <option value="archived">Archived</option>
+                              </select>
+
+                              <div style={{ display: 'flex', gap: '0.45rem' }}>
+                                {waHref && (
+                                  <a
+                                    href={waHref}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    style={{ background: '#ECFDF5', color: '#047857', border: '1px solid #A7F3D0', padding: '0.38rem 0.7rem', borderRadius: '8px', fontSize: '0.74rem', fontWeight: 700, textDecoration: 'none' }}
+                                  >
+                                    💬 WhatsApp
+                                  </a>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    try {
+                                      await api.deleteCustomOrderRequest(req._id);
+                                      setCustomRequestsList(prev => prev.filter(item => item._id !== req._id));
+                                      onShowToast?.(`Removed ${req.requestId}`, '✓');
+                                    } catch (err) {
+                                      onShowToast?.(err.message || 'Could not delete', '!');
+                                    }
+                                  }}
+                                  style={{ background: '#FEF2F2', color: '#B91C1C', border: '1px solid #FECACA', padding: '0.38rem 0.6rem', borderRadius: '8px', fontSize: '0.74rem', fontWeight: 700, cursor: 'pointer' }}
+                                >
+                                  Delete
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
               )}
 
             </div>

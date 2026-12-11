@@ -1313,6 +1313,72 @@ function App() {
   const [studioFlowers, setStudioFlowers] = useState("Roses");
   const [studioPalette, setStudioPalette] = useState("Ivory & sage");
   const [studioSize, setStudioSize] = useState("Classic · 5 stems");
+  const customDemoSamples = [
+    {
+      id: "demo-bouquet",
+      title: "Forever Rose & Tulip Bouquet",
+      category: "A bespoke crochet bouquet",
+      image: "/images/bouquet-editorial.png",
+      priceHint: "₹1,490 – ₹3,490",
+      notes: "Everlasting roses & tulips wrapped with pastel tissue and satin ribbon.",
+    },
+    {
+      id: "demo-tote",
+      title: "Daisy Granny Square Tote",
+      category: "A wearable or carry piece",
+      image: "/images/bag.jpg",
+      priceHint: "₹1,200 – ₹2,400",
+      notes: "Hand-joined floral cotton squares with sturdy shoulder straps.",
+    },
+    {
+      id: "demo-bear",
+      title: "Pastel Amigurumi Bear Plushie",
+      category: "A one-of-a-kind gift",
+      image: "/images/bear.jpg",
+      priceHint: "₹850 – ₹1,800",
+      notes: "Soft milk-cotton cuddle buddy crafted in your chosen yarn shades.",
+    },
+    {
+      id: "demo-cardigan",
+      title: "Heirloom Lace Cardigan",
+      category: "A wearable or carry piece",
+      image: "/images/cardigan.jpg",
+      priceHint: "₹2,800 – ₹5,500",
+      notes: "Custom-fitted handmade cardigan tailored to your preferred colours.",
+    },
+    {
+      id: "demo-cow",
+      title: "Strawberry Cow Companion",
+      category: "A one-of-a-kind gift",
+      image: "/assets/images/strawberry-cow.jpg",
+      priceHint: "₹950 – ₹1,950",
+      notes: "Berry-toned crochet keepsake with delicate stitched berry leaves.",
+    },
+    {
+      id: "demo-basket",
+      title: "Bloom Basket & Home Set",
+      category: "Something for my home",
+      image: "/images/basket.jpg",
+      priceHint: "₹650 – ₹1,600",
+      notes: "Tabletop floral basket, coasters, or bedside organizer crocheted to match your decor.",
+    },
+  ];
+  const [selectedCustomDemoId, setSelectedCustomDemoId] = useState<string>("demo-bouquet");
+  const [customName, setCustomName] = useState<string>("");
+  const [customWhatsapp, setCustomWhatsapp] = useState<string>("");
+  const [customLocation, setCustomLocation] = useState<string>("");
+  const [customEmail, setCustomEmail] = useState<string>("");
+  const [customCategory, setCustomCategory] = useState<string>("A bespoke crochet bouquet");
+  const [customBudget, setCustomBudget] = useState<string>("₹1,000 – ₹2,500");
+  const [customNotes, setCustomNotes] = useState<string>("");
+  const [customRefImage, setCustomRefImage] = useState<string>("");
+  const [customSubmitting, setCustomSubmitting] = useState<boolean>(false);
+  const [customReceipt, setCustomReceipt] = useState<any | null>(null);
+
+  useEffect(() => {
+    if (user?.name && !customName) setCustomName(user.name);
+    if (user?.email && !customEmail) setCustomEmail(user.email);
+  }, [user?.name, user?.email]);
   const [policy, setPolicy] = useState(initialRoute.policy || "Shipping & delivery");
   const [tracking, setTracking] = useState(false);
   const [trackOrderNumber, setTrackOrderNumber] = useState(initialRoute.orderId || "");
@@ -1406,6 +1472,7 @@ function App() {
     announcementBadge?: string;
     announcementActive?: boolean;
     customOrdersEnabled?: boolean;
+    supportPhone?: string;
     instagramUrl?: string;
     socialLinks?: {
       instagram?: string;
@@ -4297,6 +4364,65 @@ function App() {
     </form>
   );
 
+  const activeCustomDemo =
+    customDemoSamples.find((d) => d.id === selectedCustomDemoId) || customDemoSamples[0];
+
+  const handleSubmitCustomEnquiry = async (event: React.FormEvent, mode: "bouquet" | "commission") => {
+    event.preventDefault();
+    const resolvedName = (customName || user?.name || "").trim();
+    const resolvedWhatsapp = (customWhatsapp || "").trim();
+    const resolvedLocation = (customLocation || "").trim();
+    const resolvedEmail = (customEmail || user?.email || "").trim();
+
+    if (!resolvedName) {
+      setToast("Please enter your name.");
+      return;
+    }
+    if (resolvedWhatsapp.replace(/\D/g, "").length < 8) {
+      setToast("Please enter a valid WhatsApp number so we can share yarn swatches & quote.");
+      return;
+    }
+    if (!resolvedLocation) {
+      setToast("Please enter your city / delivery location.");
+      return;
+    }
+
+    const bouquetNotePrefix =
+      mode === "bouquet"
+        ? `Bouquet Choice: ${studioFlowers} · ${studioPalette} · ${studioSize}. `
+        : "";
+    const composedNotes = `${bouquetNotePrefix}${(customNotes || "").trim() || activeCustomDemo.notes}`;
+
+    setCustomSubmitting(true);
+    try {
+      const res = await api.submitCustomOrderRequest({
+        name: resolvedName,
+        whatsapp: resolvedWhatsapp,
+        location: resolvedLocation,
+        email: resolvedEmail,
+        category: mode === "bouquet" ? `Custom Bouquet (${studioFlowers})` : customCategory,
+        budget: customBudget,
+        description: composedNotes,
+        demoId: activeCustomDemo.id,
+        demoTitle: activeCustomDemo.title,
+        demoImage: activeCustomDemo.image,
+        referenceImage: customRefImage || "",
+      });
+      setCustomReceipt(res?.data || {
+        requestId: "BGC-CUST",
+        name: resolvedName,
+        whatsapp: resolvedWhatsapp,
+        location: resolvedLocation,
+        demoTitle: activeCustomDemo.title,
+      });
+      setToast("Custom order request sent! Our studio will WhatsApp you shortly.");
+    } catch (err: any) {
+      setToast(err?.message || "Could not submit your custom request right now.");
+    } finally {
+      setCustomSubmitting(false);
+    }
+  };
+
   const studioPage = (
     <main className="studio-page">
       <div className="studio-heading">
@@ -4304,9 +4430,27 @@ function App() {
         <h1>{page === "bouquet" ? "The Bouquet Studio." : "The Commission Studio."}</h1>
         <p>
           {page === "bouquet"
-            ? "Pick your blooms. Find your colours. Make it yours, forever."
-            : "Your imagination, our hands. Let’s make something meaningful."}
+            ? "Browse handcrafted demos, pick your blooms & palette, and share your WhatsApp & location for your bespoke piece."
+            : "Pick a demo inspiration or upload your own photo, and share your WhatsApp details so our maker can stitch it for you."}
         </p>
+        <div style={{ display: "flex", justifyContent: "center", gap: "10px", marginTop: "18px", flexWrap: "wrap" }}>
+          <button
+            type="button"
+            className={page === "commission" ? "button button-dark" : "button button-outline"}
+            style={{ minHeight: "38px", padding: "0 18px", fontSize: "12.5px" }}
+            onClick={() => navigate("commission")}
+          >
+            Custom Commission Form
+          </button>
+          <button
+            type="button"
+            className={page === "bouquet" ? "button button-dark" : "button button-outline"}
+            style={{ minHeight: "38px", padding: "0 18px", fontSize: "12.5px" }}
+            onClick={() => navigate("bouquet")}
+          >
+            Bouquet Studio
+          </button>
+        </div>
       </div>
 
       {storeSettings.customOrdersEnabled === false ? (
@@ -4337,168 +4481,377 @@ function App() {
         </div>
       ) : (
         <div className="studio-layout">
-        <div className="studio-preview">
-          <img
-            src={
-              page === "bouquet" ? "/images/bouquet-editorial.png" : "/images/craft-editorial.png"
-            }
-            alt={
-              page === "bouquet"
-                ? "Inspiration for your bespoke crochet bouquet"
-                : "Your bespoke piece begins in our atelier"
-            }
-          />
-          <span>Every creation begins with a little inspiration.</span>
-        </div>
-        {page === "bouquet" ? (
-          <div className="studio-controls">
-            <span className="eyebrow">YOUR FOREVER FLOWERS</span>
-            <h2>A little more you.</h2>
-            <p>Handcrafted to order, in the colours you love.</p>
-            <fieldset>
-              <legend>
-                01 <span>Choose your blooms</span>
-              </legend>
-              <div className="choice-buttons">
-                {["Roses", "Tulips", "A little of both"].map((option) => (
-                  <button
-                    className={studioFlowers === option ? "selected" : ""}
-                    key={option}
-                    onClick={() => setStudioFlowers(option)}
-                  >
-                    {option}
-                  </button>
-                ))}
-              </div>
-            </fieldset>
-            <fieldset>
-              <legend>
-                02 <span>Find your palette</span>
-              </legend>
-              <div className="choice-buttons">
-                {["Ivory & sage", "Butter & cream", "Earthy neutrals"].map((option) => (
-                  <button
-                    className={studioPalette === option ? "selected" : ""}
-                    key={option}
-                    onClick={() => setStudioPalette(option)}
-                  >
-                    {option}
-                  </button>
-                ))}
-              </div>
-            </fieldset>
-            <fieldset>
-              <legend>
-                03 <span>Make room for love</span>
-              </legend>
-              <select
-                className="field"
-                value={studioSize}
-                onChange={(event) => setStudioSize(event.target.value)}
-              >
-                <option>Petite · 3 stems</option>
-                <option>Classic · 5 stems</option>
-                <option>Abundant · 9 stems</option>
-              </select>
-            </fieldset>
-            <label className="studio-note">
-              A note for our maker
-              <textarea
-                className="field"
-                placeholder="Tell us who it’s for, or what you’re dreaming of…"
+          <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
+            <div className="studio-preview">
+              <img
+                src={customRefImage || activeCustomDemo.image}
+                alt={customRefImage ? "Your uploaded custom crochet reference" : activeCustomDemo.title}
+                style={{ width: "100%", borderRadius: "10px", objectFit: "cover", maxHeight: "420px" }}
               />
-            </label>
-            <div className="studio-total">
-              <span>Made just for you</span>
-              <strong>
-                {money(
-                  studioSize.startsWith("Petite")
-                    ? 1490
-                    : studioSize.startsWith("Classic")
-                      ? 2290
-                      : 3490,
+              <div style={{ marginTop: "10px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+                <span style={{ fontWeight: 600, color: "#202020" }}>
+                  {customRefImage ? "Your Uploaded Inspiration Photo" : activeCustomDemo.title}
+                </span>
+                {!customRefImage && (
+                  <span style={{ fontSize: "12px", color: "#6e6659", fontWeight: 600 }}>
+                    Est. {activeCustomDemo.priceHint}
+                  </span>
                 )}
-              </strong>
+              </div>
+              <p style={{ margin: "6px 0 0", fontSize: "12.5px", color: "#6e6659", lineHeight: 1.5 }}>
+                {customRefImage
+                  ? "Uploaded photo will be sent straight to our maker with your WhatsApp details."
+                  : activeCustomDemo.notes}
+              </p>
             </div>
-            <button
-              className="button button-dark"
-              onClick={() =>
-                addToBag(
-                  {
-                    id: 100,
-                    name: `Your ${studioFlowers} Bouquet`,
-                    category: "Custom creation",
-                    price: studioSize.startsWith("Petite")
-                      ? 1490
-                      : studioSize.startsWith("Classic")
-                        ? 2290
-                        : 3490,
-                    image:
-                      products.find((p) => p.category.toLowerCase().includes("flower"))?.image ||
-                      "/images/bouquet-editorial.png",
-                  },
-                  1,
-                  `${studioPalette} · ${studioSize}`,
-                )
-              }
+
+            {/* Interactive Demo Gallery */}
+            <div
+              style={{
+                background: "#fbf9f5",
+                border: "1px solid #e4ddd3",
+                borderRadius: "10px",
+                padding: "16px",
+              }}
             >
-              Add your creation to bag
-              <Icon name="arrow" size={17} />
-            </button>
-            <span className="small-note">
-              Preview selections only. Each real piece would be made to order.
-            </span>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px", flexWrap: "wrap", gap: "6px" }}>
+                <span className="eyebrow" style={{ margin: 0 }}>DEMO INSPIRATION GALLERY</span>
+                <span style={{ fontSize: "11.5px", color: "#6e6659" }}>Tap any demo to preview &amp; select</span>
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: "10px" }}>
+                {customDemoSamples.map((demo) => {
+                  const isSel = !customRefImage && selectedCustomDemoId === demo.id;
+                  return (
+                    <button
+                      key={demo.id}
+                      type="button"
+                      onClick={() => {
+                        setCustomRefImage("");
+                        setSelectedCustomDemoId(demo.id);
+                        setCustomCategory(demo.category);
+                        if (demo.id === "demo-bouquet") {
+                          setStudioFlowers("Roses");
+                        }
+                      }}
+                      style={{
+                        textAlign: "left",
+                        background: "#ffffff",
+                        border: isSel ? "2px solid #202020" : "1px solid #e4ddd3",
+                        borderRadius: "8px",
+                        padding: "6px",
+                        cursor: "pointer",
+                        transition: "border-color 0.15s ease",
+                      }}
+                    >
+                      <img
+                        src={demo.image}
+                        alt={demo.title}
+                        loading="lazy"
+                        style={{
+                          width: "100%",
+                          height: "84px",
+                          objectFit: "cover",
+                          borderRadius: "5px",
+                          display: "block",
+                        }}
+                      />
+                      <div style={{ fontSize: "11px", fontWeight: 700, color: "#202020", marginTop: "6px", lineHeight: 1.25 }}>
+                        {demo.title}
+                      </div>
+                      <div style={{ fontSize: "10.5px", color: "#6e6659", marginTop: "2px" }}>
+                        {demo.priceHint}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
-        ) : (
-          <form
-            className="stack-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              setToast("Your commission preview is ready. Enquiries are not sent in this demo.");
-            }}
-          >
-            <h2>Let’s bring it to life.</h2>
-            <label>
-              Your name
-              <input required />
-            </label>
-            <label>
-              Email address
-              <input type="email" required />
-            </label>
-            <label>
-              What are you dreaming of?
-              <select>
-                <option>A one-of-a-kind gift</option>
-                <option>A wearable piece</option>
-                <option>Something for my home</option>
-                <option>Something entirely different</option>
-              </select>
-            </label>
-            <label>
-              Tell us a little more
-              <textarea
-                rows={4}
-                placeholder="Colours, inspiration, the story behind it…"
-                required
-              />
-            </label>
-            <label>
-              Your budget
-              <select>
-                <option>₹1,000 – ₹2,500</option>
-                <option>₹2,500 – ₹5,000</option>
-                <option>₹5,000+</option>
-              </select>
-            </label>
-            <button className="button button-dark">
-              Preview your enquiry
-              <Icon name="arrow" size={17} />
-            </button>
-            <span className="small-note">Design demo — no enquiry is sent.</span>
-          </form>
-        )}
-      </div>
+
+          {customReceipt ? (
+            <div
+              style={{
+                background: "#fbf9f5",
+                border: "1px solid #dfd8cd",
+                borderRadius: "12px",
+                padding: "28px",
+                display: "flex",
+                flexDirection: "column",
+                gap: "12px",
+              }}
+            >
+              <span className="eyebrow" style={{ color: "#166534" }}>CUSTOM REQUEST SAVED</span>
+              <h2 style={{ margin: 0, fontFamily: "var(--serif)", fontSize: "1.6rem" }}>
+                We&apos;ve received your idea, {customReceipt.name}!
+              </h2>
+              <p style={{ margin: 0, color: "#524c45", fontSize: "13.5px", lineHeight: 1.6 }}>
+                Request ID: <strong>{customReceipt.requestId}</strong>
+                <br />
+                WhatsApp: <strong>{customReceipt.whatsapp}</strong>
+                <br />
+                Location: <strong>{customReceipt.location}</strong>
+                <br />
+                Style: <strong>{customReceipt.demoTitle || customCategory}</strong>
+              </p>
+              <p style={{ margin: 0, color: "#6e6659", fontSize: "13px" }}>
+                Our maker has been notified and will reach out on WhatsApp with yarn colours, exact quote &amp; timeline.
+              </p>
+              <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", marginTop: "8px" }}>
+                <a
+                  href={`https://wa.me/${String(storeSettings.socialLinks?.whatsapp || storeSettings.supportPhone || "919820012345").replace(/\D/g, "")}?text=${encodeURIComponent(
+                    `Hi BabyyGurll! I just submitted Custom Order Request ${customReceipt.requestId} (${customReceipt.demoTitle || customCategory}) from ${customReceipt.location}. My name is ${customReceipt.name}.`
+                  )}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="button button-dark"
+                  style={{ textDecoration: "none" }}
+                >
+                  Message Studio on WhatsApp
+                  <Icon name="arrow" size={16} />
+                </a>
+                <button
+                  type="button"
+                  className="button button-outline"
+                  onClick={() => {
+                    setCustomReceipt(null);
+                    setCustomNotes("");
+                    setCustomRefImage("");
+                  }}
+                >
+                  Submit Another Request
+                </button>
+              </div>
+            </div>
+          ) : (
+            <form
+              className="stack-form"
+              onSubmit={(ev) => handleSubmitCustomEnquiry(ev, page === "bouquet" ? "bouquet" : "commission")}
+            >
+              {page === "bouquet" ? (
+                <>
+                  <span className="eyebrow">YOUR FOREVER FLOWERS</span>
+                  <h2 style={{ marginTop: 0 }}>Customize &amp; send your order details.</h2>
+                  <fieldset>
+                    <legend>
+                      01 <span>Choose your blooms</span>
+                    </legend>
+                    <div className="choice-buttons">
+                      {["Roses", "Tulips", "A little of both"].map((option) => (
+                        <button
+                          type="button"
+                          className={studioFlowers === option ? "selected" : ""}
+                          key={option}
+                          onClick={() => setStudioFlowers(option)}
+                        >
+                          {option}
+                        </button>
+                      ))}
+                    </div>
+                  </fieldset>
+                  <fieldset>
+                    <legend>
+                      02 <span>Find your palette</span>
+                    </legend>
+                    <div className="choice-buttons">
+                      {["Ivory & sage", "Butter & cream", "Earthy neutrals", "Pastel rose & lavender"].map((option) => (
+                        <button
+                          type="button"
+                          className={studioPalette === option ? "selected" : ""}
+                          key={option}
+                          onClick={() => setStudioPalette(option)}
+                        >
+                          {option}
+                        </button>
+                      ))}
+                    </div>
+                  </fieldset>
+                  <fieldset>
+                    <legend>
+                      03 <span>Make room for love</span>
+                    </legend>
+                    <select
+                      className="field"
+                      value={studioSize}
+                      onChange={(event) => setStudioSize(event.target.value)}
+                    >
+                      <option>Petite · 3 stems (₹1,490)</option>
+                      <option>Classic · 5 stems (₹2,290)</option>
+                      <option>Abundant · 9 stems (₹3,490)</option>
+                    </select>
+                  </fieldset>
+                  <div className="studio-total" style={{ marginBottom: "6px" }}>
+                    <span>Estimated Bouquet Price</span>
+                    <strong>
+                      {money(
+                        studioSize.startsWith("Petite")
+                          ? 1490
+                          : studioSize.startsWith("Classic")
+                            ? 2290
+                            : 3490,
+                      )}
+                    </strong>
+                  </div>
+                  <button
+                    type="button"
+                    className="button button-outline"
+                    style={{ marginBottom: "10px" }}
+                    onClick={() =>
+                      addToBag(
+                        {
+                          id: 100,
+                          name: `Your ${studioFlowers} Bouquet`,
+                          category: "Custom creation",
+                          price: studioSize.startsWith("Petite")
+                            ? 1490
+                            : studioSize.startsWith("Classic")
+                              ? 2290
+                              : 3490,
+                          image: activeCustomDemo.image || "/images/bouquet-editorial.png",
+                        },
+                        1,
+                        `${studioPalette} · ${studioSize}`,
+                      )
+                    }
+                  >
+                    Quick Add Bouquet to Bag
+                  </button>
+                </>
+              ) : (
+                <>
+                  <span className="eyebrow">BESPOKE COMMISSION</span>
+                  <h2 style={{ marginTop: 0 }}>Let&apos;s bring it to life.</h2>
+                </>
+              )}
+
+              <div className="form-row">
+                <label>
+                  Your name *
+                  <input
+                    required
+                    placeholder="e.g. Ananya Das"
+                    value={customName}
+                    onChange={(e) => setCustomName(e.target.value)}
+                  />
+                </label>
+                <label>
+                  WhatsApp number *
+                  <input
+                    type="tel"
+                    required
+                    placeholder="e.g. +91 98765 43210"
+                    value={customWhatsapp}
+                    onChange={(e) => setCustomWhatsapp(e.target.value)}
+                  />
+                </label>
+              </div>
+
+              <div className="form-row">
+                <label>
+                  Your location (City / Area / PIN) *
+                  <input
+                    required
+                    placeholder="e.g. Guwahati, Assam - 781001"
+                    value={customLocation}
+                    onChange={(e) => setCustomLocation(e.target.value)}
+                  />
+                </label>
+                <label>
+                  Email address (Optional)
+                  <input
+                    type="email"
+                    placeholder="For email updates"
+                    value={customEmail}
+                    onChange={(e) => setCustomEmail(e.target.value)}
+                  />
+                </label>
+              </div>
+
+              {page !== "bouquet" && (
+                <div className="form-row">
+                  <label>
+                    What are you dreaming of?
+                    <select
+                      value={customCategory}
+                      onChange={(e) => setCustomCategory(e.target.value)}
+                    >
+                      <option value="A bespoke crochet bouquet">A bespoke crochet bouquet</option>
+                      <option value="A one-of-a-kind gift">A one-of-a-kind gift / plushie</option>
+                      <option value="A wearable or carry piece">A wearable or tote bag</option>
+                      <option value="Something for my home">Something for my home</option>
+                      <option value="Something entirely different">Something entirely different</option>
+                    </select>
+                  </label>
+                  <label>
+                    Your budget
+                    <select
+                      value={customBudget}
+                      onChange={(e) => setCustomBudget(e.target.value)}
+                    >
+                      <option>Under ₹1,000</option>
+                      <option>₹1,000 – ₹2,500</option>
+                      <option>₹2,500 – ₹5,000</option>
+                      <option>₹5,000+</option>
+                    </select>
+                  </label>
+                </div>
+              )}
+
+              <label>
+                Upload reference / demo photo (Optional)
+                <div style={{ display: "flex", alignItems: "center", gap: "10px", marginTop: "6px", flexWrap: "wrap" }}>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    style={{ fontSize: "12px" }}
+                    onChange={async (ev) => {
+                      const file = ev.target.files?.[0];
+                      if (!file || !file.type.startsWith("image/")) return;
+                      try {
+                        const { prepareCompressedImage } = await import("./services/firebaseStorage");
+                        const compressed = await prepareCompressedImage(file, { maxSide: 960, quality: 0.78 });
+                        setCustomRefImage(compressed.dataUrl);
+                        setToast("Reference photo attached!");
+                      } catch {
+                        setToast("Could not read image file.");
+                      }
+                    }}
+                  />
+                  {customRefImage && (
+                    <button
+                      type="button"
+                      onClick={() => setCustomRefImage("")}
+                      style={{ fontSize: "11.5px", padding: "4px 10px", borderRadius: "999px", border: "1px solid #fecdd3", background: "#fff1f2", color: "#be123c", cursor: "pointer" }}
+                    >
+                      Use studio demo photo instead
+                    </button>
+                  )}
+                </div>
+              </label>
+
+              <label>
+                Colours, inspiration &amp; custom notes
+                <textarea
+                  rows={3}
+                  placeholder="Tell us colours, preferred size, occasion date, or anything special..."
+                  value={customNotes}
+                  onChange={(e) => setCustomNotes(e.target.value)}
+                />
+              </label>
+
+              <button
+                type="submit"
+                disabled={customSubmitting}
+                className="button button-dark"
+              >
+                {customSubmitting ? "Sending to Studio..." : "Send Custom Order Request"}
+                <Icon name="arrow" size={17} />
+              </button>
+              <span className="small-note">
+                Saved directly to BabyyGurll Studio — we&apos;ll message you on WhatsApp with yarn previews &amp; exact quote.
+              </span>
+            </form>
+          )}
+        </div>
       )}
     </main>
   );

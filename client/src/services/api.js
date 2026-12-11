@@ -877,6 +877,50 @@ export const api = {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.message || 'Failed to run diagnostics');
     return data;
+  },
+
+  // Bespoke Custom Orders & Commissions
+  async submitCustomOrderRequest(payload) {
+    const res = await requestWithFallback('/custom-orders', {
+      method: 'POST',
+      authScope: 'customer',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.message || 'Failed to submit custom order enquiry');
+    return data;
+  },
+
+  async getCustomOrderRequests() {
+    const res = await requestWithFallback('/custom-orders', {
+      authScope: 'admin'
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.message || 'Failed to load custom order requests');
+    return data;
+  },
+
+  async updateCustomOrderRequest(id, payload) {
+    const res = await requestWithFallback(`/custom-orders/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      authScope: 'admin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.message || 'Failed to update custom order request');
+    return data;
+  },
+
+  async deleteCustomOrderRequest(id) {
+    const res = await requestWithFallback(`/custom-orders/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      authScope: 'admin'
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.message || 'Failed to delete custom order request');
+    return data;
   }
 };
 
