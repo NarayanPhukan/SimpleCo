@@ -33,19 +33,19 @@ const DEFAULT_CONFIG = {
   customBirthdayTemplates: [],
   customBirthdayEmblems: [],
   appVersion: {
-    latestVersionCode: 28,
-    latestVersionName: '1.10.0',
+    latestVersionCode: 29,
+    latestVersionName: '1.10.1',
     minRequiredVersionCode: 1,
-    releaseNotes: '• Real-time background SSE notification push for orders & custom requests\n• Branded BabyyGurll notification styling with vector crest & monogram emblem\n• JWT-authenticated admin sessions & 24/7 background Render keep-alive',
+    releaseNotes: '• Uses BabyyGurll app icon image directly in notifications & status bar\n• Real-time background SSE notification push for orders & custom requests\n• JWT-authenticated admin sessions & 24/7 background Render keep-alive',
     downloadUrl: 'https://raw.githubusercontent.com/NarayanPhukan/SimpleCo/main/android-admin/babyygurll-admin.apk',
     releaseDate: '2026-12-12',
     critical: false
   },
   customerAppVersion: {
-    latestVersionCode: 25,
-    latestVersionName: '1.7.0',
+    latestVersionCode: 26,
+    latestVersionName: '1.7.1',
     minRequiredVersionCode: 1,
-    releaseNotes: '• Instant background notifications via live SSE stream & 30s backup sync\n• Branded BabyyGurll notification icon & large monogram card styling\n• Persistent Render backend keep-alive, reviews & Edit Profile fixes',
+    releaseNotes: '• Uses BabyyGurll app icon image directly in notifications & status bar\n• Instant background notifications via live SSE stream & 30s backup sync\n• Persistent Render backend keep-alive, reviews & Edit Profile fixes',
     downloadUrl: 'https://raw.githubusercontent.com/NarayanPhukan/SimpleCo/main/android-customer/babyygurll-boutique.apk',
     releaseDate: '2026-12-12',
     critical: false
