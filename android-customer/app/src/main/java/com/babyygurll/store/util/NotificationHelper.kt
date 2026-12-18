@@ -27,28 +27,22 @@ object NotificationHelper {
     fun getBrandLargeIcon(context: Context): Bitmap? {
         cachedBrandBitmap?.let { if (!it.isRecycled) return it }
         return try {
-            val raw = BitmapFactory.decodeResource(context.resources, R.drawable.ic_launcher_monogram)
-                ?: BitmapFactory.decodeResource(context.resources, R.drawable.brand_logo_emblem)
-                ?: return null
             val size = 192
             val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(out)
-            val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#FAF7F2") }
-            val rect = RectF(0f, 0f, size.toFloat(), size.toFloat())
-            canvas.drawRoundRect(rect, 38f, 38f, bgPaint)
-
-            val pad = (size * 0.14f).toInt()
-            val scaled = Bitmap.createScaledBitmap(raw, size - pad * 2, size - pad * 2, true)
-            canvas.drawBitmap(scaled, pad.toFloat(), pad.toFloat(), Paint(Paint.FILTER_BITMAP_FLAG))
-
-            val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = 3f
-                color = Color.parseColor("#E4DDD3")
+            val launcherDrawable = ContextCompat.getDrawable(context, R.mipmap.ic_launcher)
+            if (launcherDrawable != null) {
+                launcherDrawable.setBounds(0, 0, size, size)
+                launcherDrawable.draw(canvas)
+                cachedBrandBitmap = out
+                return out
             }
-            canvas.drawRoundRect(RectF(1.5f, 1.5f, size - 1.5f, size - 1.5f), 36f, 36f, borderPaint)
-            cachedBrandBitmap = out
-            out
+            val raw = BitmapFactory.decodeResource(context.resources, R.mipmap.ic_launcher)
+                ?: BitmapFactory.decodeResource(context.resources, R.drawable.ic_launcher_monogram)
+                ?: return null
+            val scaled = Bitmap.createScaledBitmap(raw, size, size, true)
+            cachedBrandBitmap = scaled
+            scaled
         } catch (_: Exception) {
             null
         }

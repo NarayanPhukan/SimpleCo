@@ -205,6 +205,9 @@ class KeepAliveSyncService : Service() {
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_brand_notif)
             .setColor(0xFF091E61.toInt())
+            .apply {
+                NotificationHelper.getBrandLargeIcon(this@KeepAliveSyncService)?.let { setLargeIcon(it) }
+            }
             .setContentTitle("BabyyGurll Studio Admin")
             .setContentText("Listening in real-time for orders & custom requests")
             .setPriority(NotificationCompat.PRIORITY_MIN)

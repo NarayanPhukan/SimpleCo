@@ -6236,13 +6236,20 @@ function App() {
                           flexWrap: "wrap",
                         }}
                       >
-                        <div>
-                          <strong style={{ fontSize: "13px", color: "#202020", display: "block" }}>
-                            {notif.title}
-                          </strong>
-                          <p style={{ margin: "3px 0 0", fontSize: "12px", color: "#555047" }}>
-                            {notif.message}
-                          </p>
+                        <div style={{ display: "flex", alignItems: "flex-start", gap: "10px" }}>
+                          <img
+                            src="/app-icon.png"
+                            alt="BabyyGurll"
+                            style={{ width: "32px", height: "32px", borderRadius: "8px", border: "1px solid #e4ddd3", flexShrink: 0, objectFit: "cover" }}
+                          />
+                          <div>
+                            <strong style={{ fontSize: "13px", color: "#202020", display: "block" }}>
+                              {notif.title}
+                            </strong>
+                            <p style={{ margin: "3px 0 0", fontSize: "12px", color: "#555047" }}>
+                              {notif.message}
+                            </p>
+                          </div>
                         </div>
                         <span style={{ fontSize: "11px", color: "#77736e", whiteSpace: "nowrap" }}>
                           {formatIstDateTime(notif.createdAt)}
@@ -6365,12 +6372,21 @@ function App() {
                             {formatIstDateTime(notif.createdAt)}
                           </span>
                         </div>
-                        <strong style={{ display: "block", fontSize: "14px", color: "#202020" }}>
-                          {notif.title}
-                        </strong>
-                        <p style={{ margin: "5px 0 0", fontSize: "13px", lineHeight: 1.55, color: "#555047" }}>
-                          {notif.message}
-                        </p>
+                        <div style={{ display: "flex", alignItems: "flex-start", gap: "10px" }}>
+                          <img
+                            src="/app-icon.png"
+                            alt="BabyyGurll"
+                            style={{ width: "36px", height: "36px", borderRadius: "8px", border: "1px solid #e4ddd3", flexShrink: 0, objectFit: "cover" }}
+                          />
+                          <div style={{ flex: 1 }}>
+                            <strong style={{ display: "block", fontSize: "14px", color: "#202020" }}>
+                              {notif.title}
+                            </strong>
+                            <p style={{ margin: "5px 0 0", fontSize: "13px", lineHeight: 1.55, color: "#555047" }}>
+                              {notif.message}
+                            </p>
+                          </div>
+                        </div>
                         <div style={{ display: "flex", gap: "10px", marginTop: "10px", flexWrap: "wrap" }}>
                           {orderIdRef && (
                             <button

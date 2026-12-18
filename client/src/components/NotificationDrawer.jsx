@@ -159,8 +159,8 @@ export const NotificationDrawer = ({ isOpen, onClose, onShowToast, onOpenOrder }
             </div>
           ) : filteredList.length === 0 ? (
             <div style={{ textAlign: 'center', padding: '3.5rem 1.5rem' }}>
-              <div style={{ width: '56px', height: '56px', background: '#EEF2FF', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1rem', fontSize: '1.6rem' }}>
-                🌸
+              <div style={{ width: '56px', height: '56px', background: '#FAF7F2', borderRadius: '14px', border: '1px solid #E2E8F0', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1rem', overflow: 'hidden' }}>
+                <img src="/app-icon.png" alt="BabyyGurll" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
               </div>
               <h4 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: '#0F172A' }}>
                 All caught up!
@@ -212,13 +212,22 @@ export const NotificationDrawer = ({ isOpen, onClose, onShowToast, onOpenOrder }
                     )}
                   </div>
 
-                  <h5 style={{ margin: '0 0 3px', fontSize: '0.92rem', fontWeight: 700, color: '#0F172A' }}>
-                    {notif.title}
-                  </h5>
+                  <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
+                    <img
+                      src="/app-icon.png"
+                      alt="BabyyGurll"
+                      style={{ width: '34px', height: '34px', borderRadius: '8px', border: '1px solid #E2E8F0', flexShrink: 0, objectFit: 'cover' }}
+                    />
+                    <div style={{ flex: 1 }}>
+                      <h5 style={{ margin: '0 0 3px', fontSize: '0.92rem', fontWeight: 700, color: '#0F172A' }}>
+                        {notif.title}
+                      </h5>
 
-                  <p style={{ margin: 0, fontSize: '0.82rem', color: '#475569', lineHeight: '1.45' }}>
-                    {notif.message}
-                  </p>
+                      <p style={{ margin: 0, fontSize: '0.82rem', color: '#475569', lineHeight: '1.45' }}>
+                        {notif.message}
+                      </p>
+                    </div>
+                  </div>
 
                   {orderId && (
                     <button
