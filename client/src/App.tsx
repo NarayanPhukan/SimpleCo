@@ -6085,7 +6085,7 @@ function App() {
                         if (p.gstAmount !== undefined && Number(p.gstAmount) >= 0 && Number(p.basePrice) > 0) {
                           return sum + Number(p.gstAmount) * qty;
                         }
-                        const rate = Number(p.gstRate) || (p.price > Math.round(2500 * 1.05) ? 18 : 5);
+                        const rate = Number(p.gstRate) || (p.price >= 2500 ? 18 : 5);
                         const itemGst = Math.max(0, Math.round(p.price - p.price / (1 + rate / 100)));
                         return sum + itemGst * qty;
                       }, 0);
