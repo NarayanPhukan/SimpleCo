@@ -10,6 +10,7 @@ const { createNotificationInternal } = require('./notificationController');
 const { redeemCouponInternal } = require('./couponController');
 const { sendOrderConfirmationEmail, sendOrderStatusEmail } = require('../services/emailService');
 const { isOtpTokenValid, consumeVerifiedOtp } = require('../models/OtpVerification');
+const { extractIncludedGstFromTotalPrice } = require('../utils/gstHelper');
 
 function isRealRazorpayPaymentId(val) {
   if (!val) return false;
@@ -545,6 +546,12 @@ async function resolveAuthoritativePricing({
       : Math.max(0, Number(it.price) || 0);
     const resolvedCostPrice = Number(foundProduct?.costPrice ?? it.costPrice ?? 0);
     const safeQty = Math.max(1, Math.floor(Number(it.quantity) || 1));
+    const itemGst = extractIncludedGstFromTotalPrice(
+      unitPrice,
+      foundProduct?.basePrice ?? it.basePrice,
+      foundProduct?.gstRate ?? it.gstRate,
+      foundProduct?.gstAmount ?? it.gstAmount
+    );
 
     return {
       id: String(it.id || it.productId || `item-${idx + 1}`),
@@ -554,6 +561,9 @@ async function resolveAuthoritativePricing({
       color: requestedColor || 'Pastel Harmony',
       quantity: safeQty,
       price: unitPrice,
+      basePrice: itemGst.basePrice,
+      gstRate: itemGst.gstRate,
+      gstAmount: itemGst.gstAmount,
       costPrice: resolvedCostPrice,
       image: it.image || foundProduct?.image || '/assets/images/strawberry-cow.jpg',
       customNote: it.customNote || ''
@@ -561,6 +571,7 @@ async function resolveAuthoritativePricing({
   });
 
   const subtotalVal = normalizedItems.reduce((sum, it) => sum + (it.price * it.quantity), 0);
+  const gstIncludedVal = normalizedItems.reduce((sum, it) => sum + ((it.gstAmount || 0) * it.quantity), 0);
   const totalCostVal = normalizedItems.reduce((sum, it) => sum + ((it.costPrice || 0) * it.quantity), 0);
   const totalProfitVal = Math.max(0, subtotalVal - totalCostVal);
 
@@ -643,6 +654,7 @@ async function resolveAuthoritativePricing({
     shippingVal,
     codHandlingFee,
     taxVal,
+    gstIncludedVal,
     finalTotal,
     couponCode: cleanCouponCode,
     resolvedEstDate,
@@ -652,6 +664,7 @@ async function resolveAuthoritativePricing({
       handling: codHandlingFee,
       discount: discountVal,
       tax: taxVal,
+      gstIncluded: gstIncludedVal,
       total: finalTotal
     }
   };
@@ -786,6 +799,7 @@ async function createOrderInternal(payload = {}) {
     shippingCost: pricing.shippingVal,
     handlingFee: pricing.codHandlingFee,
     tax: pricing.taxVal,
+    gstIncluded: pricing.gstIncludedVal || 0,
     total: pricing.finalTotal,
     items: pricing.normalizedItems,
     timeline
@@ -2231,9 +2245,18 @@ exports.getOrderInvoice = async (req, res) => {
     const items = Array.isArray(safeOrder.items) ? safeOrder.items : [];
     const totals = safeOrder.totals || {};
     const subtotalVal = Number(totals.subtotal ?? safeOrder.subtotal ?? items.reduce((s, i) => s + Number(i.price || 0) * Number(i.quantity || 1), 0));
-    const discountVal = Number(totals.discount ?? 0);
+    const discountVal = Number(safeOrder.discount ?? totals.discount ?? 0);
     const giftFee = safeOrder.giftPackaging?.enabled ? Number(safeOrder.giftPackaging?.price ?? 99) : 0;
-    const shippingFee = Number(totals.shippingFee ?? (safeOrder.shippingMethod === 'express' ? 120 : 0));
+    const shippingFee = Number(totals.shippingFee ?? safeOrder.shippingCost ?? (safeOrder.shippingMethod === 'express' ? 120 : 0));
+    const gstIncludedAmt = Number(
+      safeOrder.gstIncluded ??
+      totals.gstIncluded ??
+      items.reduce((sum, it) => {
+        const q = Math.max(1, Number(it.quantity || 1));
+        const g = extractIncludedGstFromTotalPrice(it.price, it.basePrice, it.gstRate, it.gstAmount).gstAmount;
+        return sum + g * q;
+      }, 0)
+    );
     const grandTotal = Number(safeOrder.total ?? totals.total ?? Math.max(0, subtotalVal - discountVal + giftFee + shippingFee));
 
     const addr = safeOrder.shippingAddress || {};
@@ -2347,6 +2370,7 @@ exports.getOrderInvoice = async (req, res) => {
       ${giftFee > 0 ? `<div class="totals-row"><span>Gift Wrapping</span><span>${formatInr(giftFee)}</span></div>` : ''}
       <div class="totals-row"><span>Delivery</span><span>${shippingFee > 0 ? formatInr(shippingFee) : 'Complimentary'}</span></div>
       <div class="totals-row totals-grand"><span>Total Paid</span><span>${formatInr(grandTotal)}</span></div>
+      <div style="text-align:right;font-size:11.5px;color:#524c45;margin-top:4px;">GST included${gstIncludedAmt > 0 ? ` (${formatInr(gstIncludedAmt)})` : ''}</div>
     </div>
 
     <div style="margin-top:28px;padding-top:16px;border-top:1px solid #ece5db;font-size:12px;color:#6b655d;text-align:center;">

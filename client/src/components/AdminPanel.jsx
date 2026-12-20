@@ -29,6 +29,53 @@ const BirthdayCardStudio = lazy(() =>
   import('./BirthdayCardStudio').then((m) => ({ default: m.BirthdayCardStudio }))
 );
 
+function calculateProductGst(rawBasePrice) {
+  const rawStr = rawBasePrice === undefined || rawBasePrice === null ? '' : String(rawBasePrice);
+  const base = Number(rawBasePrice);
+  if (!rawStr.trim() || !Number.isFinite(base) || base <= 0) {
+    return { basePrice: rawStr, gstRate: 5, gstAmount: 0, price: '' };
+  }
+  const gstRate = base > 2500 ? 18 : 5;
+  const gstAmount = Math.round((base * gstRate) / 100);
+  const totalPrice = Math.round(base + gstAmount);
+  return {
+    basePrice: rawStr,
+    gstRate,
+    gstAmount,
+    price: String(totalPrice)
+  };
+}
+
+function deriveEditProductGstState(p) {
+  const total = Number(p?.price) || 0;
+  if (Number(p?.basePrice) > 0) {
+    const base = Number(p.basePrice);
+    const rate = Number(p.gstRate) || (base > 2500 ? 18 : 5);
+    const gstAmt =
+      p.gstAmount !== undefined && Number(p.gstAmount) >= 0
+        ? Math.round(Number(p.gstAmount))
+        : Math.max(0, Math.round(total - base));
+    return {
+      basePrice: String(base),
+      gstRate: rate,
+      gstAmount: gstAmt,
+      price: String(total || Math.round(base + gstAmt))
+    };
+  }
+  if (total > 0) {
+    const rate = total > Math.round(2500 * 1.05) ? 18 : 5;
+    const derivedBase = Math.round(total / (1 + rate / 100));
+    const derivedGst = Math.max(0, Math.round(total - derivedBase));
+    return {
+      basePrice: String(derivedBase),
+      gstRate: rate,
+      gstAmount: derivedGst,
+      price: String(total)
+    };
+  }
+  return { basePrice: '', gstRate: 5, gstAmount: 0, price: '' };
+}
+
 export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdated, onSettingsUpdated }) => {
   const cartCtx = useCart();
   const formatPrice = cartCtx?.formatPrice || ((val) => '₹' + Math.round(Number(val) || 0).toLocaleString('en-IN'));
@@ -84,6 +131,9 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
     subcategory: 'shoulder-bags',
     subcategoryName: 'Shoulder Bags',
     price: '',
+    basePrice: '',
+    gstRate: 5,
+    gstAmount: 0,
     originalPrice: '',
     costPrice: '',
     weight: '150',
@@ -813,9 +863,17 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
     try {
       setSavingProduct(true);
       const title = productForm.name.trim();
+      const baseNum = Number(productForm.basePrice);
+      const gstBreakdown = baseNum > 0
+        ? calculateProductGst(baseNum)
+        : calculateProductGst(productForm.price);
+      const resolvedTotalPrice = Number(productForm.price) || Number(gstBreakdown.price) || 0;
       const payload = {
         name: title,
-        price: Number(productForm.price),
+        price: resolvedTotalPrice,
+        basePrice: baseNum > 0 ? baseNum : undefined,
+        gstRate: Number(gstBreakdown.gstRate || productForm.gstRate || (resolvedTotalPrice > 2500 ? 18 : 5)),
+        gstAmount: Number(gstBreakdown.gstAmount || productForm.gstAmount || 0),
         originalPrice: productForm.originalPrice ? Number(productForm.originalPrice) : undefined,
         costPrice: productForm.costPrice ? Number(productForm.costPrice) : 0,
         sku: productForm.sku?.trim() || `BGC-${Date.now().toString().slice(-4)}`,
@@ -862,6 +920,9 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
       const copyPayload = {
         name: `${p.name} (Copy)`,
         price: p.price,
+        basePrice: p.basePrice || undefined,
+        gstRate: p.gstRate,
+        gstAmount: p.gstAmount,
         originalPrice: p.originalPrice,
         costPrice: p.costPrice || 0,
         sku: `${p.sku || 'BGC'}-CPY`,
@@ -1834,6 +1895,9 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                       subcategory: 'shoulder-bags',
                       subcategoryName: 'Shoulder Bags',
                       price: '',
+                      basePrice: '',
+                      gstRate: 5,
+                      gstAmount: 0,
                       originalPrice: '',
                       costPrice: '',
                       weight: '150',
@@ -2450,7 +2514,12 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                                 <span style={{ fontSize: '0.72rem', color: C.textSecondary }}>SKU: {p.sku || p.id}</span>
                               </td>
                               <td style={{ padding: '0.85rem 1rem', color: C.textSecondary }}>{p.categoryName || p.category}</td>
-                              <td style={{ padding: '0.85rem 1rem', fontWeight: 700, color: C.navy }}>{formatPrice(p.price)}</td>
+                              <td style={{ padding: '0.85rem 1rem', fontWeight: 700, color: C.navy }}>
+                                {formatPrice(p.price)}
+                                <span style={{ fontSize: '0.68rem', color: C.textSecondary, display: 'block', fontWeight: 500 }}>
+                                  Incl. {p.gstRate || (p.price > 2500 ? 18 : 5)}% GST{p.gstAmount ? ` (${formatPrice(p.gstAmount)})` : ''}
+                                </span>
+                              </td>
                               <td style={{ padding: '0.85rem 1rem', color: C.textSecondary }}>{formatPrice(p.costPrice || 0)}</td>
                               <td style={{ padding: '0.85rem 1rem' }}>
                                 <button
@@ -2485,6 +2554,7 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                                     type="button"
                                     onClick={() => {
                                       setModalTab('essentials');
+                                      const editGst = deriveEditProductGstState(p);
                                       setProductForm({
                                         _id: p._id || p.id,
                                         id: p.id || p._id,
@@ -2494,7 +2564,10 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                                         categoryName: p.categoryName || 'Bags & Purses',
                                         subcategory: p.subcategory || '',
                                         subcategoryName: p.subcategoryName || '',
-                                        price: p.price || '',
+                                        price: editGst.price,
+                                        basePrice: editGst.basePrice,
+                                        gstRate: editGst.gstRate,
+                                        gstAmount: editGst.gstAmount,
                                         originalPrice: p.originalPrice || '',
                                         costPrice: p.costPrice || '',
                                         weight: p.weight || '150',
@@ -2602,7 +2675,9 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '1rem' }}>
                               <div>
                                 <span style={{ fontSize: '1.05rem', fontWeight: 800, color: C.navy }}>{formatPrice(p.price)}</span>
-                                <span style={{ fontSize: '0.72rem', color: C.textSecondary, display: 'block' }}>Cost: {formatPrice(p.costPrice || 0)}</span>
+                                <span style={{ fontSize: '0.7rem', color: C.textSecondary, display: 'block' }}>
+                                  Incl. {p.gstRate || (p.price > 2500 ? 18 : 5)}% GST • Cost: {formatPrice(p.costPrice || 0)}
+                                </span>
                               </div>
                               <button
                                 type="button"
@@ -2725,15 +2800,74 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                                   </select>
                                 </div>
                                 <div>
-                                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: '0.35rem' }}>Retail Selling Price (₹) *</label>
+                                  <label htmlFor="admin-product-base-price" style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: '0.35rem' }}>
+                                    Product Price Before GST (₹) *
+                                  </label>
                                   <input
+                                    id="admin-product-base-price"
                                     type="number"
                                     min="0"
+                                    step="1"
                                     placeholder="e.g. 1499"
-                                    value={productForm.price}
-                                    onChange={e => setProductForm({ ...productForm, price: e.target.value })}
+                                    value={productForm.basePrice}
+                                    onChange={e => {
+                                      const gstCalc = calculateProductGst(e.target.value);
+                                      setProductForm({
+                                        ...productForm,
+                                        basePrice: gstCalc.basePrice,
+                                        gstRate: gstCalc.gstRate,
+                                        gstAmount: gstCalc.gstAmount,
+                                        price: gstCalc.price
+                                      });
+                                    }}
                                     style={{ width: '100%', padding: '0.65rem 0.85rem', borderRadius: '8px', border: `1px solid ${C.border}` }}
                                   />
+                                  <span style={{ fontSize: '0.7rem', color: C.textSecondary, display: 'block', marginTop: '3px' }}>
+                                    {Number(productForm.basePrice) > 2500
+                                      ? 'Slab: Above ₹2,500 → 18% GST applied'
+                                      : 'Slab: Up to ₹2,500 → 5% GST | Above ₹2,500 → 18% GST'}
+                                  </span>
+                                </div>
+                              </div>
+
+                              {/* Auto-Calculated GST & Final Selling Price Breakdown */}
+                              <div
+                                style={{
+                                  display: 'grid',
+                                  gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                                  gap: '0.75rem',
+                                  background: '#F8FAFC',
+                                  border: `1px solid ${C.border}`,
+                                  borderRadius: '10px',
+                                  padding: '0.85rem 1rem'
+                                }}
+                              >
+                                <div>
+                                  <span style={{ fontSize: '0.7rem', fontWeight: 600, color: C.textSecondary, display: 'block', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                                    GST Slab Rate
+                                  </span>
+                                  <strong style={{ fontSize: '0.95rem', color: C.navy }}>
+                                    {productForm.gstRate || (Number(productForm.basePrice) > 2500 ? 18 : 5)}%
+                                  </strong>
+                                </div>
+                                <div>
+                                  <span style={{ fontSize: '0.7rem', fontWeight: 600, color: C.textSecondary, display: 'block', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                                    GST Amount (Auto)
+                                  </span>
+                                  <strong style={{ fontSize: '0.95rem', color: '#B45309' }}>
+                                    {formatPrice(productForm.gstAmount || 0)}
+                                  </strong>
+                                </div>
+                                <div>
+                                  <span style={{ fontSize: '0.7rem', fontWeight: 700, color: C.success, display: 'block', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                                    Total Product Price
+                                  </span>
+                                  <strong style={{ fontSize: '1.05rem', color: C.success }}>
+                                    {productForm.price ? formatPrice(productForm.price) : '₹0'}
+                                  </strong>
+                                  <span style={{ fontSize: '0.67rem', color: C.textSecondary, display: 'block' }}>
+                                    GST included
+                                  </span>
                                 </div>
                               </div>
 
@@ -2998,7 +3132,7 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                                   />
                                   {productForm.price && productForm.costPrice && (
                                     <span style={{ fontSize: '0.72rem', color: C.success, fontWeight: 700, marginTop: '3px', display: 'block' }}>
-                                      Estimated Profit: {formatPrice(Math.max(0, productForm.price - productForm.costPrice))}
+                                      Estimated Profit (excl. GST): {formatPrice(Math.max(0, (Number(productForm.basePrice) || Number(productForm.price)) - Number(productForm.costPrice)))}
                                     </span>
                                   )}
                                 </div>
@@ -4144,7 +4278,12 @@ export const AdminPanel = ({ isOpen, onClose, onShowToast, onProductCatalogUpdat
                                 <strong style={{ color: C.textPrimary }}>{p.name}</strong>
                               </td>
                               <td style={{ padding: '0.85rem 1rem', color: C.textSecondary, fontFamily: 'monospace' }}>{p.sku || p.id}</td>
-                              <td style={{ padding: '0.85rem 1rem', fontWeight: 700, color: C.navy }}>{formatPrice(p.price)}</td>
+                              <td style={{ padding: '0.85rem 1rem', fontWeight: 700, color: C.navy }}>
+                                {formatPrice(p.price)}
+                                <span style={{ fontSize: '0.68rem', color: C.textSecondary, display: 'block', fontWeight: 500 }}>
+                                  Incl. {p.gstRate || (p.price > 2500 ? 18 : 5)}% GST{p.gstAmount ? ` (${formatPrice(p.gstAmount)})` : ''}
+                                </span>
+                              </td>
                               <td style={{ padding: '0.85rem 1rem', color: C.textSecondary }}>{formatPrice(p.costPrice || 0)}</td>
                               <td style={{ padding: '0.85rem 1rem' }}>
                                 <span style={{ background: C.successBg, color: C.success, padding: '2px 8px', borderRadius: '4px', fontSize: '0.74rem', fontWeight: 700 }}>

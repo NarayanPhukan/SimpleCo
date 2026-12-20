@@ -133,6 +133,9 @@ export type Product = {
   subcategory?: string;
   subcategoryName?: string;
   price: number;
+  basePrice?: number;
+  gstRate?: number;
+  gstAmount?: number;
   originalPrice?: number;
   image: string;
   images?: string[];
@@ -865,6 +868,9 @@ const mapApiProduct = (p: any): Product => ({
   subcategory: p.subcategory || "",
   subcategoryName: p.subcategoryName || "",
   price: Number(p.price) || 0,
+  basePrice: p.basePrice ? Number(p.basePrice) : undefined,
+  gstRate: p.gstRate ? Number(p.gstRate) : undefined,
+  gstAmount: p.gstAmount !== undefined ? Number(p.gstAmount) : undefined,
   originalPrice: p.originalPrice ? Number(p.originalPrice) : undefined,
   image: p.image || "/images/craft-editorial.png",
   images:
@@ -6001,7 +6007,7 @@ function App() {
                 className="small-note"
                 style={{ display: "block", textAlign: "center", marginTop: "10px" }}
               >
-                100% Encrypted & Secure 256-Bit SSL Checkout
+                All prices include applicable GST · 256-Bit SSL Encrypted Checkout
               </span>
             </form>
             <aside className="checkout-summary">
@@ -6063,15 +6069,38 @@ function App() {
                         {calculatingShipping ? "Checking…" : activeExpectedDate}
                       </span>
                     </div>
-                    <div className="summary-line total">
-                      <span>Total amount</span>
+                    <div className="summary-line total" style={{ alignItems: "baseline" }}>
+                      <span>
+                        Total amount{" "}
+                        <small style={{ fontSize: "11px", fontWeight: 600, color: "#5f584d" }}>
+                          (GST included)
+                        </small>
+                      </span>
                       <span>{money(grandTotal)}</span>
                     </div>
+                    {total > 0 && (() => {
+                      const includedGstSum = cart.reduce((sum, item) => {
+                        const qty = Math.max(1, Number(item.quantity) || 1);
+                        const p = item.product;
+                        if (p.gstAmount !== undefined && Number(p.gstAmount) >= 0 && Number(p.basePrice) > 0) {
+                          return sum + Number(p.gstAmount) * qty;
+                        }
+                        const rate = Number(p.gstRate) || (p.price > Math.round(2500 * 1.05) ? 18 : 5);
+                        const itemGst = Math.max(0, Math.round(p.price - p.price / (1 + rate / 100)));
+                        return sum + itemGst * qty;
+                      }, 0);
+                      return (
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "11px", color: "#5f584d", marginTop: "6px" }}>
+                          <span>Taxes (GST included in product prices)</span>
+                          <span>{includedGstSum > 0 ? `Includes ${money(includedGstSum)} GST` : "GST included"}</span>
+                        </div>
+                      );
+                    })()}
                     {(effectiveShipping > 0 || couponDiscount > 0) && total > 0 && (
                       <div className="shipping-calculation-callout">
                         <Icon name="truck" size={16} />
                         <span>
-                          {`₹${total} (Product price)${couponDiscount > 0 ? ` - ₹${couponDiscount} (${appliedCoupon?.code})` : ""} + ₹${effectiveShipping} (Delivery) = ₹${grandTotal} (Total amount)`}
+                          {`₹${total} (Product price, GST included)${couponDiscount > 0 ? ` - ₹${couponDiscount} (${appliedCoupon?.code})` : ""} + ₹${effectiveShipping} (Delivery) = ₹${grandTotal} (Total amount)`}
                         </span>
                       </div>
                     )}

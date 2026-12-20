@@ -156,7 +156,7 @@ export const PrintReceiptModal = ({ order, isOpen, onClose }) => {
                 <span>{totals.shipping === 0 ? 'FREE' : formatPrice(totals.shipping)}</span>
               </div>
               <div className="receipt-sum-row receipt-grand-total">
-                <span>Total Paid:</span>
+                <span>Total Paid (GST included):</span>
                 <span>{formatPrice(totals.total || order.totalAmount)}</span>
               </div>
             </div>

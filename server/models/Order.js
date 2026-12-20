@@ -9,6 +9,9 @@ const orderItemSchema = new mongoose.Schema({
   color: { type: String, default: 'Default' },
   quantity: { type: Number, required: true, min: 1 },
   price: { type: Number, required: true },
+  basePrice: { type: Number, default: 0 },
+  gstRate: { type: Number, default: 5 },
+  gstAmount: { type: Number, default: 0 },
   costPrice: { type: Number, default: 0 },
   image: { type: String, required: true },
   customNote: { type: String, default: '' }
@@ -55,6 +58,7 @@ const orderSchema = new mongoose.Schema({
   shippingCost: { type: Number, default: 0 },
   handlingFee: { type: Number, default: 0 },
   tax: { type: Number, default: 0 },
+  gstIncluded: { type: Number, default: 0 },
   total: { type: Number, required: true },
   items: [orderItemSchema],
   timeline: [timelineStepSchema],

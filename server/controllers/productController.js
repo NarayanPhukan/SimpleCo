@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const Product = require('../models/Product');
 const { generateAutomatedTags } = require('../utils/tagAutomation');
+const { computeGstFromBasePrice, extractIncludedGstFromTotalPrice } = require('../utils/gstHelper');
 
 // Helper to construct robust query matching by SKU product code, slug ID, or MongoDB _id
 const buildProductQuery = (rawId) => {
@@ -126,6 +127,9 @@ exports.createProduct = async (req, res) => {
       subcategory,
       subcategoryName,
       price,
+      basePrice,
+      gstRate,
+      gstAmount,
       originalPrice,
       image,
       images,
@@ -146,8 +150,14 @@ exports.createProduct = async (req, res) => {
       specs
     } = req.body;
 
-    if (!name || !price) {
-      return res.status(400).json({ success: false, message: 'Name and price are required' });
+    const hasBasePrice = basePrice !== undefined && basePrice !== null && basePrice !== '' && Number(basePrice) > 0;
+    const gstBreakdown = hasBasePrice
+      ? computeGstFromBasePrice(basePrice)
+      : extractIncludedGstFromTotalPrice(price, undefined, gstRate, gstAmount);
+    const resolvedPrice = hasBasePrice ? gstBreakdown.totalPrice : Number(price);
+
+    if (!name || !resolvedPrice || resolvedPrice <= 0) {
+      return res.status(400).json({ success: false, message: 'Name and a valid price are required' });
     }
 
     const imagesList = Array.isArray(images) && images.length > 0 
@@ -201,7 +211,10 @@ exports.createProduct = async (req, res) => {
       categoryName: categoryName || (category ? category.charAt(0).toUpperCase() + category.slice(1) : 'Handcrafted Accessories'),
       subcategory: subcategory || '',
       subcategoryName: subcategoryName || '',
-      price: Number(price),
+      price: resolvedPrice,
+      basePrice: gstBreakdown.basePrice,
+      gstRate: gstBreakdown.gstRate,
+      gstAmount: gstBreakdown.gstAmount,
       originalPrice: originalPrice ? Number(originalPrice) : undefined,
       image: primaryImage,
       images: validImages.length > 0 ? validImages : (primaryImage ? [primaryImage] : []),
@@ -252,7 +265,20 @@ exports.updateProduct = async (req, res) => {
     }
 
     const updates = { ...req.body };
-    if (updates.price !== undefined) updates.price = Number(updates.price);
+    if (updates.basePrice !== undefined && updates.basePrice !== null && updates.basePrice !== '' && Number(updates.basePrice) > 0) {
+      const gstBreakdown = computeGstFromBasePrice(updates.basePrice);
+      updates.basePrice = gstBreakdown.basePrice;
+      updates.gstRate = gstBreakdown.gstRate;
+      updates.gstAmount = gstBreakdown.gstAmount;
+      updates.price = gstBreakdown.totalPrice;
+    } else if (updates.price !== undefined) {
+      const resolvedTotal = Number(updates.price);
+      const gstBreakdown = extractIncludedGstFromTotalPrice(resolvedTotal);
+      updates.price = resolvedTotal;
+      updates.basePrice = gstBreakdown.basePrice;
+      updates.gstRate = gstBreakdown.gstRate;
+      updates.gstAmount = gstBreakdown.gstAmount;
+    }
     if (updates.originalPrice !== undefined) updates.originalPrice = Number(updates.originalPrice);
     if (updates.costPrice !== undefined) updates.costPrice = Number(updates.costPrice);
     if (updates.weight !== undefined) updates.weight = Number(updates.weight);
